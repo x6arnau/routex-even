@@ -73,12 +73,52 @@ export interface WalkProgress {
   jump?: { segIndex: number; progressM: number; count: number };
 }
 
+/**
+ * Walking pace (§3.3) from the good fixes of the walking states. Feeds `v_eta`, the speed of the
+ * remaining-walk time (§4.3) and of the §14 only-just formula. Not persisted (§18.1).
+ */
+export interface PaceState {
+  /** EMA (α = 0.3) of the speed samples: `fix.speed`, else derived over ≥ 5 s. */
+  v?: number;
+  /** `v_user`: EMA (α = 0.3) of the samples taken while moving. */
+  user?: number;
+  /** Seconds spent moving (w = min(1, movingS / 60)). */
+  movingS: number;
+  moving: boolean;
+  /** Since when `v` < 0.3 m/s (stationary after 5 s). */
+  slowSince?: number;
+  /** Time of the last sample. */
+  lastAt?: number;
+  /** Reference fix for the derived speed (re-anchored every ≥ 5 s). */
+  ref?: { lat: number; lon: number; at: number };
+}
+
 /** The departure the user is aiming for (§10.2). */
 export interface TargetDeparture {
   legIndex: number;
   at: number;
   realtime: boolean;
+  /** Locked in WAITING (§10.2): moves only if the train vanishes early or on menu Next train. */
   locked: boolean;
+  /** Menu Next train before WAITING (#19b): only trains after this instant may be tracked. */
+  floorAt?: number;
+}
+
+export type DepartureStatus = 'ok' | 'only_just' | 'run' | 'missed';
+
+/** "Only just / run" status of the tracked departure with hysteresis (§14.2). */
+export interface DepartureTracking {
+  /** SUBWAY leg the status belongs to. */
+  legIndex: number;
+  /** Applied status (what the HUD shows). */
+  status: DepartureStatus;
+  /** A different instant status waiting out the hysteresis: worse after 2 evaluations, better after 5 s. */
+  pending?: { status: DepartureStatus; since: number; count: number };
+  /**
+   * The departure was lost and the next known train delays the trip by more than REPLAN_DELAY_S
+   * or is more than MAX_WAIT_S away (§14.3): "Other route available" (the re-plan is slice 10).
+   */
+  otherRoute?: boolean;
 }
 
 /** On-board timeline (§11). Offsets are recomputed from the leg (pure), so only anchors live here. */
@@ -128,7 +168,11 @@ export interface JourneyState {
   startedAt?: number;
   arrivedAt?: number;
   walk?: WalkProgress;
+  /** Walking pace of this journey (§3.3). */
+  pace?: PaceState;
   target?: TargetDeparture;
+  /** §14 status of `target` in WALK (to a station), AT_STATION and TRANSFER. */
+  departure?: DepartureTracking;
   ride?: RideState;
   /** TRANSFER started. */
   transferStartedAt?: number;
@@ -139,6 +183,8 @@ export interface JourneyState {
   stations: Record<string, StationData>;
   /** Realtime arrivals by realtime key (`realtimeKey`). */
   arrivals: Record<string, ArrivalsEntry>;
+  /** Key of the menu-3 one-shot fetch (S4 / S10) still to answer: its answer repeats the banner. */
+  nextTrainReq?: string;
   /** Alert dedupe: alert id → stage/marker (§5.3, §16). */
   announced: Record<string, string>;
   serviceAlerts?: ServiceAlert[];
@@ -202,6 +248,13 @@ export type Effect =
   | { type: 'fetchWalk'; requestId: number; legIndex: number; from: LatLon; to: LatLon }
   | { type: 'fetchStationData'; stationId: StationId }
   | { type: 'startRealtime'; key: string; station: RealtimeStation; line: string; legIndex: number; everyS: number }
+  /** Poll `key` now (menu Next train, #19b); the poll set itself follows the state (runtime/pollers.ts). */
+  | { type: 'refreshRealtime'; key: string }
+  /**
+   * One user-initiated fetch outside the poll set (menu Next train on S4 / S10, hud-design §10):
+   * the answer comes back as an `arrivals` (or `arrivalsError`) event for `key`.
+   */
+  | { type: 'fetchRealtimeOnce'; key: string; station: RealtimeStation; legIndex: number }
   /** `key` omitted = stop every realtime poll. */
   | { type: 'stopRealtime'; key?: string }
   /** `lines` empty = stop polling alerts. */
@@ -223,7 +276,13 @@ export type EngineAlertKind =
   | 'get_off_next'
   | 'transfer'
   | 'plan_failed'
-  | 'arrived';
+  | 'arrived'
+  /** §14.3: the tracked train can no longer be caught; data.nextAt = the train retargeted to. */
+  | 'departure_missed'
+  /** §14.3: re-plan advisable (delay > REPLAN_DELAY_S or nothing within MAX_WAIT_S). */
+  | 'other_route'
+  /** Menu item 3 answer: data.outcome = retarget | none | missed | info | onTrain | noMetro. */
+  | 'next_train';
 
 export interface EngineAlert {
   /** Dedupe id, e.g. `m:0:2:near`, `getoff:1`. */

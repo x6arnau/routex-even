@@ -10,7 +10,7 @@ import { MockGps } from '../../../src/location/mock-gps';
 import { GPS_WAIT_SHOW_MS, MENU_TAP_GUARD_MS, RoutexApp } from '../../../src/runtime/app';
 import { replayScenario } from '../../../src/dev/scenario-runner';
 import type { LocationSource } from '../../../src/location/types';
-import type { Fix } from '../../../src/engine/types';
+import type { Fix, JourneyState } from '../../../src/engine/types';
 import { createStore, memoryBackend } from '../../../src/store/storage';
 
 const flush = async () => {
@@ -246,6 +246,85 @@ describe('RoutexApp', () => {
       t.advance(1000);
       await wait(50);
       expect(t.app.journey.name).toBe('IDLE');
+    });
+  });
+
+  describe('real time on the HUD (hud-design S4, S6, S7, S9, §10, §11)', () => {
+    async function loaded(checkpoint: string, patch: (state: JourneyState) => JourneyState = (x) => x) {
+      const data = new FixtureData(await loadScenario('espanya-sagrada'));
+      const replayed = replayScenario(data, checkpoint);
+      const t = await setup({ startMs: replayed.now });
+      t.app.load(patch(replayed.state), { page: 'journey' });
+      await flush();
+      return { ...t, replayed };
+    }
+    const count = (logs: string[], re: RegExp) => logs.filter((l) => re.test(l)).length;
+
+    it('a loaded checkpoint fetches its station at once, with the clock frozen (no tick)', async () => {
+      const t = await loaded('approach');
+      await flush();
+      expect(t.logs.filter((l) => l.startsWith('realtime fetch key=1:322:L3 '))).toHaveLength(1);
+      expect(t.logs).not.toContain('effect=refreshRealtime');
+    });
+
+    for (const [checkpoint, screen] of [['approach', 'approach'], ['platform-l3', 'platform'], ['transfer', 'transfer']] as const) {
+      it(`long press on ${screen} refreshes the station’s real time at once`, async () => {
+        const t = await loaded(checkpoint);
+        expect(t.label()).toBe(screen);
+        await t.cmd({ type: 'longPress' });
+        expect(t.logs).toContain('effect=refreshRealtime');
+        await flush();
+        expect(t.logs.some((l) => /^realtime fetch key=\d+:\d+:L\d+ /.test(l))).toBe(true);
+      });
+    }
+
+    it('long press elsewhere (S4, S1, the overview) does not poll', async () => {
+      const t = await loaded('walk-start');
+      await t.cmd({ type: 'longPress' });
+      await t.cmd({ type: 'doubleClick' });
+      await t.cmd({ type: 'longPress' });
+      const s = await loaded('approach');
+      await s.cmd({ type: 'menu', itemID: 1 });
+      expect(s.label()).toBe('overview');
+      await s.cmd({ type: 'longPress' });
+      expect([...t.logs, ...s.logs]).not.toContain('effect=refreshRealtime');
+    });
+
+    it('menu 3 on S4: answers at once, fetches the upcoming boarding station once, then answers with that data', async () => {
+      const t = await loaded('walk-start');
+      await t.cmd({ type: 'menu', itemID: 3 });
+      expect(t.logs).toContain('effect=fetchRealtimeOnce');
+      await flush();
+      expect(t.logs.some((l) => /^realtime fetch key=1:322:L3 once=1 /.test(l))).toBe(true);
+      expect(count(t.logs, /^alert=next_train outcome=(info|none)$/)).toBe(2);
+      expect(t.app.journey.nextTrainReq).toBeUndefined();
+    });
+
+    /** Ticks until the engine reports a missed train (schedule only: an empty real-time answer). */
+    async function untilMissed(t: Awaited<ReturnType<typeof loaded>>) {
+      const key = '1:322:L3';
+      t.app.dispatch({ type: 'arrivals', now: t.replayed.now, key, arrivals: [] });
+      for (let i = 1; i < 1500 && !t.logs.some((l) => l.startsWith('alert=departure_missed')); i++) {
+        t.app.dispatch({ type: 'tick', now: t.replayed.now + i * 1000 });
+      }
+      await flush();
+      return t.logs.find((l) => l.startsWith('alert=departure_missed'));
+    }
+    const shown = (t: { frames: HudRenderState[] }) => t.frames.some((f) => Object.values(f.textContents).some((x) => /miss it/.test(x)));
+
+    it('S6: a missed train logs `alert=departure_missed next=hh:mm` and shows `You’ll miss it · next …`', async () => {
+      const t = await loaded('approach');
+      expect(await untilMissed(t)).toMatch(/^alert=departure_missed next=\d{2}:\d{2}$/);
+      expect(shown(t)).toBe(true);
+    });
+
+    it('S4 (WALK, e.g. after leaving the station area): the retarget stays silent, no missed banner', async () => {
+      // Back on the walk, far enough from the station that the tick does not re-enter AT_STATION.
+      const t = await loaded('approach', (state) => ({ ...state, name: 'WALK', walk: { ...state.walk!, progressM: 0 } }));
+      expect(t.label()).toBe('walk');
+      expect(await untilMissed(t)).toMatch(/^alert=departure_missed next=\d{2}:\d{2} shown=0$/);
+      expect(t.app.journey.name).toBe('WALK');
+      expect(shown(t)).toBe(false);
     });
   });
 });
