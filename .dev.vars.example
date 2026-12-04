@@ -1,0 +1,4 @@
+# Copy to .dev.vars (gitignored) and fill in your TMB developer keys.
+# Get them at https://developer.tmb.cat (create an application -> app_id / app_key).
+TMB_APP_ID=
+TMB_APP_KEY=

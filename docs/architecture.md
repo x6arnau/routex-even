@@ -1,0 +1,998 @@
+# Routex: architecture
+
+> **Status:** Draft v0.1 — 2026-12-04. Design only; no feature code exists yet. The scaffold in `src/` is the unchanged output of `scripts/create-app.js`.
+
+This document describes how Routex is built: the runtime pieces, how they talk to each other, where state lives, and how the Cloudflare Worker sits between the app and the public transit APIs. It is the reference for anyone implementing v1 (walking + metro in Catalunya).
+
+Related documents:
+
+| Document | What it covers |
+|---|---|
+| [`../README.md`](../README.md) | What Routex is, how to run it |
+| [`./api-contract.md`](./api-contract.md) | Normalized types (`Itinerary`, `Leg`, `Maneuver`, `Arrival`, …), Worker routes, envelope and error format. **Source of truth for every type named here** |
+| [`./data-sources.md`](./data-sources.md) | Every upstream API with URL, licence and verification status |
+| [`./decisions.md`](./decisions.md) | Why each choice was made, with alternatives |
+| Monorepo platform docs | [`display`](../../../docs/display.md), [`page-lifecycle`](../../../docs/page-lifecycle.md), [`input-events`](../../../docs/input-events.md), [`contextual-menu`](../../../docs/contextual-menu.md), [`device-apis`](../../../docs/device-apis.md), [`background-lifecycle`](../../../docs/background-lifecycle.md), [`networking`](../../../docs/networking.md), [`simulator`](../../../docs/simulator.md), [`submission`](../../../docs/submission.md) |
+
+Scope reminders:
+
+- **v1 = WALK + METRO.** "Metro" means TMB L1–L5, L9–L11 and FGC L6, L7, L8, L12. Not FGC S-lines (Metro del Vallès), Rodalies, tram or bus.
+- **Catalunya only, free public APIs only.**
+- Routex is **not an emergency-routing tool** (Even Hub review rule).
+
+---
+
+## 1. System context
+
+```
+                                    ┌──────────────────────────────────────────────────────────────┐
+┌─────────────────────┐  BLE 5.2    │ Phone: Even Realities App (Flutter) hosting the Routex WebView│
+│ G2 glasses          │◀──────────▶│                                                                │
+│ - text/list/image   │  containers │  ┌───────────────┐   ┌─────────────────────────────────────┐  │
+│   containers        │  + input    │  │ Phone UI      │   │ Glasses runtime (plain TS)          │  │
+│ - temple touchpads, │  events     │  │ React +       │   │  glasses-main.ts  (bootstrap/runner)│  │
+│   R1 ring           │             │  │ even-toolkit  │──▶│  glasses/  HUD screens + session    │  │
+│ - no app code, no   │             │  │ (search,      │   │  engine/   journey state machine    │  │
+│   GPS, no compass   │             │  │  places, …)   │   │  map/      tile fetch + renderer    │  │
+└─────────────────────┘             │  └──────┬────────┘   │  location/ SDK location + mock GPS  │  │
+                                    │         │ store/     └───────┬──────────────┬──────────────┘  │
+                                    │         └───────▶ localStorage + IndexedDB │                 │
+                                    │                            │                │                 │
+                                    │        EvenAppBridge (SDK 0.0.16): display, input, location   │
+                                    └────────────────────────────┼────────────────┼─────────────────┘
+                                                                 │ HTTPS          │ HTTPS (direct, CORS *)
+                                                                 ▼                ▼
+                                  ┌─────────────────────────────────────┐  ┌────────────────────────────┐
+                                  │ Routex Worker (Cloudflare + Hono)   │  │ ICGC geocoder              │
+                                  │ routex-api.<sub>.workers.dev        │  │  eines.icgc.cat            │
+                                  │ - holds TMB_APP_ID / TMB_APP_KEY    │  │ ICGC ContextMaps tiles     │
+                                  │ - normalizes to shared/types.ts     │  │  geoserveis.icgc.cat       │
+                                  │ - caches, rate-limits, sanitizes    │  │ OpenFreeMap tiles (fallback│
+                                  └──┬──────┬──────┬──────┬──────┬──────┘  │  tiles.openfreemap.org     │
+                                     │      │      │      │      │         └────────────────────────────┘
+                                     ▼      ▼      ▼      ▼      ▼
+                                   TMB    FGC    ATM   Transitous  Valhalla (FOSSGIS) / OSRM foot
+                                 planner  GTFS-RT GTFS-RT (fallback  Photon (POIs)
+                                 iMetro   (ODS)  alerts  planner)
+                                 transit
+```
+
+- **All app logic runs in the phone WebView.** The glasses only render containers and send input events.
+- **Two outbound paths:**
+  1. Everything that needs a key, has no usable CORS, has a strict quota, or benefits from shared caching goes through the **Routex Worker**.
+  2. The ICGC geocoder and map tiles (no key, CORS `*`, high request volume per user) are called **directly** from the WebView.
+- `app.json` `network.whitelist` at implementation time: the Worker origin (e.g. `https://routex-api.<sub>.workers.dev`), `https://eines.icgc.cat`, `https://geoserveis.icgc.cat`, `https://tiles.openfreemap.org`. Plus the `location` permission. Today `permissions: []` (scaffold).
+
+---
+
+## 2. Layers and responsibilities
+
+| Layer | Folder | Runs | Depends on | Responsibility |
+|---|---|---|---|---|
+| Phone UI | `src/main.tsx`, `src/App.tsx`, `src/phone/` | WebView, React mounted | `store/`, `data/`, `i18n/` | Destination search, saved places, route preview, settings, licences. Optional during a journey |
+| Glasses HUD | `src/glasses-main.ts`, `src/glasses/` | WebView, no React | SDK, `engine/`, `map/`, `store/`, `i18n/` | Bootstraps the bridge, runs the journey loop, turns state into containers, handles input |
+| Navigation engine | `src/engine/` | Anywhere (pure TS) | `shared/types.ts` only | Journey state machine, progress, off-route, heading choice, alerts, timing. **No SDK, DOM, `fetch` or storage imports**, so it is unit-testable under Node |
+| Map renderer | `src/map/` | WebView | `data/` (tile URLs), IndexedDB | Fetch and cache vector tiles, draw minimap/overview on an OffscreenCanvas, convert to greyscale PNG bytes |
+| Data providers | `src/data/` | WebView | `shared/types.ts`, `fetch` | Typed provider interfaces, Worker client, direct ICGC geocoder client |
+| Store | `src/store/` | WebView | `localStorage` | Typed persistence: active journey, places, recents, settings, tile-cache metadata |
+| Location | `src/location/` | WebView | SDK | Location stream (SDK), dev mock/replay |
+| i18n | `src/i18n/` | Anywhere | — | ES and EN strings for the HUD and phone UI |
+| Shared types | `shared/` | Client and Worker | — | Normalized wire types (see [api-contract](./api-contract.md)) |
+| Worker | `server/` | Cloudflare | Hono, `shared/types.ts` | Proxy, normalization, caching, rate limiting, secrets |
+
+### 2.1 Phone UI (React + even-toolkit)
+
+The scaffold's `App.tsx` uses `even-toolkit/web` (`AppShell`, `ScreenHeader`, `Card`). Screens are routed with `react-router` (already a dependency).
+
+| Screen | File (planned) | Purpose |
+|---|---|---|
+| Search | `src/phone/search.tsx` | Destination search: ICGC autocomplete + Worker POIs, merged. Picking a result plans a route |
+| Places | `src/phone/places.tsx` | Home, Work, up to 8 favourites; last 10 recents. These are what S1/S2 show on the glasses |
+| RoutePreview | `src/phone/route-preview.tsx` | Up to 3 itineraries with service alerts; "Start" hands the choice to the glasses runtime |
+| Settings | `src/phone/settings.tsx` | Language (ES/EN), phone compass opt-in (needs a user tap), minimap on/off, keep-awake; dev-only panel for mock GPS |
+| Licences | `src/phone/licences.tsx` | Attributions: TMB (+ date of last update), FGC (CC BY 4.0), ICGC, OpenStreetMap, OpenFreeMap, Transitous, ATM |
+
+The phone UI never talks to the SDK directly. It dispatches commands to the store (for example "plan to this place", "start itinerary 2") and the glasses runtime reacts. The glasses must keep working with only glasses/ring input after the phone locks (review rule), so nothing on the journey path may depend on React being mounted.
+
+### 2.2 Glasses HUD (plain TypeScript)
+
+- `glasses-main.ts` waits for the bridge, wires input and lifecycle events, owns the **runtime loop** (executes engine effects: fetches, timers, location arm/disarm, persistence) and schedules renders.
+- `glasses/view.ts` builds the HUD view state from the journey state plus HUD-local UI state (list cursor, overview open, banners).
+- `glasses/screens/*.ts` contain one pure `render(view) → HudRenderState` per screen ID.
+- `glasses/session.ts` (`HudSession`) is the only module that calls display APIs.
+
+### 2.3 Engine (pure TS)
+
+- Signature: `step(state, event) → { state, effects, view, alerts }`; every event carries `now` ([navigation engine §1.1](./navigation-engine.md#11-what-the-engine-is)). The engine never reads `Date.now()`, so tests and mock GPS can drive a fake clock.
+- Effects: `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` ([engine §1.3](./navigation-engine.md#13-outputs)). They are plain data; the runtime in `glasses-main.ts` executes them.
+
+### 2.4 Map renderer
+
+Turns vector tiles + route geometry + user position into images:
+
+- **Minimap:** heading-up, 288×144, bottom-right of S4.
+- **Overview:** north-up, a 2×2 grid of 288×124 images below the header row (576×248 canvas, S5).
+- **Turn arrow:** 13 pre-rendered 64×64 sprites (S4, S6).
+
+It runs only when a screen needs an image, and always behind the image queue (section 6.4).
+
+### 2.5 Data providers, store, location, i18n
+
+These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is the key source; `es.ts` must satisfy `typeof en`). Station and street names are never translated (official, usually Catalan, form).
+
+---
+
+## 3. Source layout (canonical, planned)
+
+File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
+
+```
+apps/routex/
+├── app.json                      manifest (adds `location` + `network` whitelist at implementation time)
+├── wrangler.toml                 Worker config: main = server/index.ts, nodejs_compat, observability, [vars]
+├── .dev.vars.example             TMB_APP_ID / TMB_APP_KEY placeholders (real .dev.vars is gitignored)
+├── .env.example                  VITE_WORKER_URL for dev
+├── .env.prod.example             VITE_WORKER_URL of the deployed Worker, used by build:prod / pack (proposed, birdie pattern)
+├── shared/
+│   └── types.ts                  normalized wire types shared by client and Worker (see api-contract.md)
+├── src/
+│   ├── main.tsx                  React entry; mounts App and side-effect-imports ./glasses-main
+│   ├── App.tsx                   AppShell + router for the phone screens
+│   ├── app.css                   Tailwind + even-toolkit theme
+│   ├── phone/
+│   │   ├── search.tsx            destination search (ICGC + POIs), stale-response dropping, plan on pick
+│   │   ├── places.tsx            Home/Work/favourites (≤8) and recents (≤10) management
+│   │   ├── route-preview.tsx     itinerary cards (≤3), alerts, "Start" → journey store
+│   │   ├── settings.tsx          language, compass opt-in, minimap, keep-awake, dev mock-GPS panel (dev builds only)
+│   │   └── licences.tsx          data and map attributions
+│   ├── glasses-main.ts           bridge wait, event wiring, runtime loop (effect runner), timers, lifecycle
+│   ├── glasses/
+│   │   ├── types.ts              ScreenId, HudViewState, HudRenderState, layout/image/menu descriptors
+│   │   ├── utils.ts              pretext measuring, alignRow/alignThree/centerLine, truncate, glyph helpers
+│   │   ├── view.ts               journey state + UI state → HudViewState; picks the screen
+│   │   ├── session.ts            HudSession: create once, rebuild on layout change, upgrade changed text, image queue
+│   │   ├── menu.ts               contextual menu (1 Overview, 2 Reroute, 3 Next train, 4 Alerts, 5 End route)
+│   │   ├── input.ts              SDK events → HudCommand (click/undefined, double, scroll, long press, menu), swipe throttle
+│   │   └── screens/
+│   │       ├── home.ts           S1 home (root page)
+│   │       ├── destinations.ts   S2 destination list
+│   │       ├── route-options.ts  S3 route options
+│   │       ├── walk.ts           S4 walking navigation (+ minimap image)
+│   │       ├── overview.ts       S5 overview map (2×2 images + header)
+│   │       ├── approach.ts       S6 approaching station
+│   │       ├── platform.ts       S7 platform / waiting
+│   │       ├── on-board.ts       S8 on board
+│   │       ├── transfer.ts       S9 transfer
+│   │       ├── exit.ts           S10 exit station
+│   │       ├── arrived.ts        S11 arrived
+│   │       └── system.ts         S12 system states and banners
+│   ├── engine/
+│   │   ├── journey.ts            journey state machine (reducer + effects), leg controllers per mode
+│   │   ├── progress.ts           snap fix to leg geometry, distance along/remaining, current maneuver, stop progress
+│   │   ├── offroute.ts           off-route detection with accuracy-aware threshold and time hysteresis
+│   │   ├── heading.ts            heading source priority (GPS course → phone compass → north-up), smoothing
+│   │   ├── alerts.ts             maneuver, get-off/transfer and service alerts; dedupe; priorities
+│   │   ├── timing.ts             departure targeting, "only just / run", on-board dead-reckoning, ETAs
+│   │   └── config.ts             tunables (navigation engine §19) (proposed)
+│   ├── map/
+│   │   ├── tiles.ts              tile math, fetch MVT (ICGC z≤16 → OpenFreeMap z≤14 fallback), IndexedDB LRU
+│   │   ├── render.ts             decode MVT (@mapbox/vector-tile + pbf) and draw on OffscreenCanvas
+│   │   ├── quantize.ts           BT.601 greyscale, clamp to 16 levels (no dithering), PNG bytes
+│   │   ├── minimap.ts            288×144 heading-up frame, redraw thresholds
+│   │   └── overview.ts           576×248 north-up frame split into 4 tiles of 288×124, changed-tile detection
+│   ├── data/
+│   │   ├── providers.ts          provider interfaces (section 4)
+│   │   ├── worker-client.ts      Worker HTTP client: base URL, envelope parsing, timeouts, abort, retry
+│   │   └── geocode-icgc.ts       ICGC autocompletar / invers, direct from the WebView
+│   ├── store/
+│   │   ├── storage.ts            typed localStorage wrapper, key registry, schema versions, safe writes
+│   │   ├── journey-store.ts      active journey: command dispatch, subscribe, persist, restore (≤4 h)
+│   │   ├── places.ts             saved places and recents
+│   │   └── settings.ts           user settings
+│   ├── location/
+│   │   ├── location.ts           SDK getAppLocation / startAppLocationUpdates wrapper (LocationSource)
+│   │   └── mock-gps.ts           dev replay: URL params lat/lng/now/speed/mockGps (§11.1), synthetic walk along a route
+│   └── i18n/
+│       ├── en.ts                 English strings (key source)
+│       └── es.ts                 Spanish strings
+├── server/
+│   ├── index.ts                  Hono app: CORS, rate limit, route registration, error envelope
+│   ├── types.ts                  Env bindings (proposed, birdie pattern)
+│   ├── routes/
+│   │   ├── plan.ts               GET /plan
+│   │   ├── walk.ts               GET /walk
+│   │   ├── realtime.ts           GET /realtime/metro/:stationCode, GET /realtime/fgc/:stopId
+│   │   ├── stations.ts           GET /stations/:stationId/exits, GET /stations/:stationId/transfers
+│   │   ├── alerts.ts             GET /alerts
+│   │   └── geocode.ts            GET /geocode/poi
+│   ├── providers/
+│   │   ├── tmb-planner.ts        TMB planner (OTP-style) → Itinerary[]
+│   │   ├── transitous.ts         Transitous /api/v6/plan fallback → Itinerary[]
+│   │   ├── valhalla.ts           Valhalla pedestrian → WalkRoute (primary)
+│   │   ├── osrm-foot.ts          OSRM foot → WalkRoute (backup)
+│   │   ├── tmb-imetro.ts         TMB iMetro → Arrival[]
+│   │   ├── tmb-transit.ts        TMB transit: accessos, fisics, corresp → StationExit[], TransferInfo[]
+│   │   ├── fgc-gtfsrt.ts         FGC GTFS-RT trip updates + alerts (sanitized protobuf)
+│   │   ├── fgc-exits.ts          FGC exits from the build-time OSM extract (proposed)
+│   │   ├── atm-alerts.ts         ATM / T-mobilitat GTFS-RT alerts
+│   │   └── photon.ts             Photon POI search
+│   └── lib/
+│       ├── cache.ts              Cache API helpers, TTL table, negative cache, last-good copies
+│       ├── cors.ts               CORS headers + OPTIONS
+│       ├── rate-limit.ts         client and upstream limits (proposed)
+│       ├── gtfs-rt.ts            protobuf prefix stripping + validation + decode (proposed)
+│       └── envelope.ts           { data, source, fetchedAt, stale? } and error responses (proposed)
+└── tests/                        vitest: engine, map math, Worker adapters with recorded fixtures (proposed, this-day pattern)
+```
+
+Notes:
+
+- `tsconfig.json` today includes only `src`. Add `shared` to `include`, and give `server/` its own `tsconfig.json` with `@cloudflare/workers-types` (Wrangler bundles the Worker itself).
+- Add `.dev.vars`, `.env.prod` and `.wrangler/` to `.gitignore`.
+- The provider interfaces live in `src/data/providers.ts`. They import only `shared/types.ts`, so the Worker adapters can `import type` them. Moving them to `shared/providers.ts` later is a pure rename.
+
+---
+
+## 4. Provider interfaces
+
+All types (`LatLon`, `Place`, `Itinerary`, `Leg`, `WalkRoute`, `Maneuver`, `Arrival`, `StationExit`, `TransferInfo`, `ServiceAlert`) and the response envelope are defined in [api-contract.md](./api-contract.md) and implemented in `shared/types.ts`. `ApiEnvelope<T>` below is that envelope: `{ data, source, fetchedAt, stale? }`.
+
+The same interfaces have two kinds of implementation:
+
+- **Client side** (`src/data/`): call the Worker (or ICGC directly) and unwrap the envelope.
+- **Worker side** (`server/providers/`): call the upstream API and normalize.
+
+The Worker can also chain several implementations behind one interface (for example TMB planner → Transitous fallback).
+
+```ts
+// src/data/providers.ts (planned)
+import type {
+  ApiEnvelope, LatLon, Place, Itinerary, WalkRoute, Arrival,
+  StationExit, TransferInfo, ServiceAlert,
+} from '../../shared/types';
+
+export interface RequestOptions {
+  signal?: AbortSignal;   // superseded requests are aborted (e.g. a newer reroute)
+  timeoutMs?: number;
+}
+
+// ---------- Routing: transit itineraries (walk + metro in v1) ----------
+export interface PlanRequest {
+  from: LatLon;
+  to: LatLon;
+  time: Date;             // sent as ISO 8601; the Worker converts to Europe/Madrid for TMB
+  arriveBy: boolean;      // false in v1 UI; kept for later
+}
+export interface RoutingProvider {
+  /** Up to 3 itineraries, best first. Empty array = no route (not an error). */
+  plan(req: PlanRequest, opts?: RequestOptions): Promise<ApiEnvelope<Itinerary[]>>;
+}
+
+// ---------- Walking: geometry + turn-by-turn maneuvers ----------
+export interface WalkProvider {
+  walk(from: LatLon, to: LatLon, opts?: RequestOptions): Promise<ApiEnvelope<WalkRoute>>;
+}
+
+// ---------- Real-time departures ----------
+/** Client-side helper type: which real-time source a station uses. */
+export type StationRef =
+  | { agency: 'TMB'; stationCode: string }   // → GET /realtime/metro/:stationCode (iMetro)
+  | { agency: 'FGC'; stopId: string };        // → GET /realtime/fgc/:stopId (GTFS-RT)
+
+export interface RealtimeProvider {
+  /** Next departures at a station. `Arrival.realtime === false` means scheduled only. */
+  arrivals(station: StationRef, opts?: RequestOptions): Promise<ApiEnvelope<Arrival[]>>;
+}
+
+// ---------- Static station data ----------
+export interface StationProvider {
+  exits(stationId: string, opts?: RequestOptions): Promise<ApiEnvelope<StationExit[]>>;
+  transfers(stationId: string, opts?: RequestOptions): Promise<ApiEnvelope<TransferInfo[]>>;
+}
+
+// ---------- Geocoding ----------
+export interface GeocodeQuery {
+  text: string;
+  focus?: LatLon;         // rounded to ~0.01° before it leaves the device
+  limit?: number;         // ICGC `size` ≤ 40; UI uses 5
+}
+export interface GeocodeProvider {
+  /** Merged ICGC (addresses, toponyms, stations) + Worker POIs (Photon), deduplicated within ~50 m. */
+  search(q: GeocodeQuery, opts?: RequestOptions): Promise<Place[]>;
+  /** ICGC `invers`; null if nothing nearby. */
+  reverse(at: LatLon, opts?: RequestOptions): Promise<Place | null>;
+}
+
+// ---------- Service alerts ----------
+export interface AlertsProvider {
+  /** Active or upcoming disruptions for the given line names (e.g. ['L1', 'L6']). */
+  alerts(lines: string[], opts?: RequestOptions): Promise<ApiEnvelope<ServiceAlert[]>>;
+}
+```
+
+| Interface | Client implementation | Worker implementation(s) | Worker route |
+|---|---|---|---|
+| `RoutingProvider` | `worker-client.ts` | `tmb-planner.ts` → fallback `transitous.ts` | `GET /plan` |
+| `WalkProvider` | `worker-client.ts` | `valhalla.ts` → fallback `osrm-foot.ts` | `GET /walk` |
+| `RealtimeProvider` | `worker-client.ts` | `tmb-imetro.ts`, `fgc-gtfsrt.ts` | `GET /realtime/metro/:stationCode`, `GET /realtime/fgc/:stopId` |
+| `StationProvider` | `worker-client.ts` | `tmb-transit.ts`, `fgc-exits.ts` | `GET /stations/:stationId/exits`, `/transfers` |
+| `GeocodeProvider` | `geocode-icgc.ts` (direct) + `worker-client.ts` (POIs) | `photon.ts` | `GET /geocode/poi` |
+| `AlertsProvider` | `worker-client.ts` | `fgc-gtfsrt.ts` (alerts feed) + `atm-alerts.ts` | `GET /alerts` |
+
+---
+
+## 5. Runtime data flows
+
+### 5.1 Journey state machine (reference)
+
+The state machine is implemented in `engine/journey.ts`. The canonical state machine is [navigation engine §2.2](./navigation-engine.md#22-diagram); this is a summary.
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    [*] --> PAUSED : cold start with saved journey (≤ 4 h)
+
+    IDLE --> PLANNING : destinationSelected
+    PLANNING --> READY : planResult (≥ 1 option)
+    PLANNING --> IDLE : planError / back
+    READY --> IDLE : back
+    READY --> WALK : routeChosen (first leg WALK)
+    READY --> AT_STATION : routeChosen and ≤ 300 m from entrance
+
+    WALK --> REROUTING : off-route ≥ 4 s / menu Reroute
+    REROUTING --> WALK : walkResult / walkError (keep old leg)
+    WALK --> AT_STATION : ≤ 300 m to entrance (next leg SUBWAY)
+    WALK --> ARRIVED : within 20 m of destination
+
+    AT_STATION --> WALK : > 400 m from entrance
+    AT_STATION --> WAITING : confirm / underground heuristic
+    WAITING --> ON_BOARD : confirm / target train departed
+    ON_BOARD --> WAITING : menu Next train (missed it)
+    ON_BOARD --> TRANSFER : alighting stop reached, next leg SUBWAY
+    ON_BOARD --> EXITING : alighting stop reached, next leg WALK
+    TRANSFER --> WAITING : confirm / transfer time elapsed
+    EXITING --> WALK : fix near exit / confirm / timeout
+
+    PAUSED --> WALK
+    PAUSED --> AT_STATION
+    PAUSED --> WAITING
+    PAUSED --> ON_BOARD
+    PAUSED --> TRANSFER
+    PAUSED --> EXITING
+    PAUSED --> IDLE : journey stale or ended
+    ARRIVED --> IDLE : confirm / back / 5 min
+    note right of PAUSED
+      Also entered from any active state on a
+      suspension gap; returns to the reconciled state.
+      Menu "End route" (5) goes from any active state to IDLE.
+      A mid-journey re-plan is the replan sub-state
+      of the active state (no state change, #11).
+    end note
+```
+
+State → screen: WALK→S4, AT_STATION→S6, WAITING→S7, ON_BOARD→S8, TRANSFER→S9, EXITING→S10, ARRIVED→S11.
+
+- IDLE shows S1 or S2.
+- PLANNING shows the S3 loading card (`Buscando rutas...`); READY shows S3.
+- REROUTING keeps S4 with the `Recalculando...` banner.
+- PAUSED after a cold start shows the S12 `resuming` card; after a suspension gap it keeps the current screen and shows the `Ruta reanudada` banner.
+- S5 (overview) is a HUD overlay toggled from S4 (click or menu item 1). It is not an engine state.
+
+### 5.2 Planning a route
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Phone UI (Search)
+  participant G as Geocode (ICGC direct)
+  participant WC as worker-client
+  participant W as Worker
+  participant T as TMB planner
+  participant X as Transitous
+  participant R as Runtime (glasses-main)
+  P->>G: autocompletar(text, focus≈0.01°) [debounce 300 ms, seq#]
+  P->>WC: GET /geocode/poi?q&lat&lon (parallel)
+  WC->>W: (Photon, cached 24 h)
+  G-->>P: Place[] (drop if seq# stale)
+  W-->>P: Place[]
+  P->>R: journeyStore.dispatch(PLAN, to=Place)
+  R->>R: engine IDLE→PLANNING, HUD S3 loading
+  R->>WC: GET /plan?from&to&time&arriveBy=false
+  WC->>W: cache miss
+  W->>T: planner/plan (app_id/app_key, Europe/Madrid date/time)
+  alt TMB ok and has metro itineraries
+    T-->>W: OTP-style plan
+  else TMB error / no metro itinerary / missing FGC legs
+    W->>X: /api/v6/plan transitModes=SUBWAY, directModes=WALK
+    X-->>W: itineraries (filter agency TMB|FGC, trim to 3)
+  end
+  W->>W: normalize → Itinerary[], keep only v1 metro lines,<br/>attach leg.entrance / leg.exit from cached exits
+  W-->>R: { data: Itinerary[], source, fetchedAt }
+  R->>R: planResult → READY (S3 / phone RoutePreview); user picks → routeChosen
+  R->>WC: GET /walk for each WALK leg (sequential), /stations/:id/transfers, /alerts?lines=
+  R->>R: persist routex.activeJourney, arm location (High), → WALK (or AT_STATION if ≤ 300 m)
+```
+
+Key points:
+
+- **Line filter (v1).** The Worker drops itineraries that contain any non-WALK, non-metro leg (bus, rail, tram, funicular). Allowed lines: TMB L1–L5, L9–L11 (including their N/S branches) and FGC L6, L7, L8, L12. *Assumption:* the exact `route` short names (for example `L9N`/`L9S`) come from the upstream and must be checked with real responses (Open check 1).
+- **Planner choice.** TMB planner is primary. Transitous is the fallback only: it is limited to open-source, non-commercial use and treats more than 720 `/plan` per 24 h as heavy use. The Worker logs every fallback call so usage is visible.
+- **Walking maneuvers are fetched lazily, not inside `/plan`.**
+  - Valhalla/OSRM on FOSSGIS allow about 1 req/s. Enriching 3 itineraries × 2 walk legs inside `/plan` would take several seconds.
+  - If TMB WALK legs carry OTP `steps` (Open check 1), the Worker maps them to `Maneuver[]` and the client skips `/walk` for that leg.
+  - Otherwise the client calls `/walk` once per walk leg **after the itinerary is chosen**, one at a time. All results are stored in the active journey, so the egress walk is available even with no signal underground.
+- **Entrance and exit choice.** When exits for the boarding/alighting stations are in cache, the Worker sets:
+  - `leg.entrance`: the entrance closest (straight line) to the start of the preceding walk leg;
+  - `leg.exit`: the exit closest to the end of the following walk leg.
+
+  The first walk leg then routes to `entrance.location`, not to the station centroid. *Assumption:* a straight-line heuristic is good enough for v1; how well TMB `accessos` match planner station IDs is Open check 2.
+- **Prefetch on READY:** transfer info for each transfer station, alerts for all lines in the itinerary, and map tiles along the walk legs (ICGC only; section 7.3).
+
+### 5.3 Walking update tick
+
+Location: `startAppLocationUpdates({ accuracy: High, intervalMs: 1000, distanceFilter: 5 })`. Each fix and each 1 s timer tick feed the engine.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant L as location.ts (SDK / mock)
+  participant R as Runtime
+  participant E as engine (pure)
+  participant V as view + screens
+  participant S as HudSession
+  participant M as map/minimap
+  L->>R: AppLocation {lat, lon, accuracy?, speed?, heading?, timestamp?}
+  R->>E: step(state, {type:'fix', now, fix})
+  E->>E: progress.snap → distanceAlong, remaining, current maneuver
+  E->>E: offroute.check (dist > max(25 m, accuracy) for ≥ 4 s)
+  E->>E: heading.pick (GPS course if speed ≥ 1 m/s → compass → north-up)
+  E->>E: alerts: maneuver announce at 200 m / 50 m / now, approach < 300 m?
+  E-->>R: {state, effects:[persist?, startRealtime?, fetchWalk?], view, alerts}
+  R->>V: requestRender()
+  V->>S: HudRenderState (text: header, instruction, distance/ETA)
+  S->>S: textContainerUpgrade for changed containers only (~1 s cadence)
+  alt moved > 4 px or heading Δ > 6°, and ≥ ~3 s since last frame
+    R->>M: renderMinimap(position, heading, route)
+    M-->>S: enqueue image (latest frame per container wins)
+  end
+```
+
+- **Text** changes about every second. It always uses `textContainerUpgrade` (~83 ms, flicker-free).
+- **Minimap** redraws at most once per ~3 s while walking, and only past the 4 px / 6° thresholds. A 288×144 send costs about 185 ms plus the SDK's 100 ms hold (community measurement on SDK 0.0.13).
+- **Persist** is throttled while walking: progress at most every 10 s. Every state transition is persisted immediately.
+- **Arrival:** within 20 m of the destination (or of the leg target), go to the next state.
+
+### 5.4 Approaching a station and real-time polling
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant E as engine
+  participant R as Runtime
+  participant WC as worker-client
+  participant W as Worker
+  participant U as TMB iMetro / FGC GTFS-RT
+  E-->>R: WALK→AT_STATION (remaining to entrance < 300 m), effect startRealtime(stationRef)
+  loop every 15–20 s while screen ∈ {S6, S7, S9}
+    R->>WC: GET /realtime/metro/:stationCode or /realtime/fgc/:stopId
+    WC->>W: (Worker cache 15 s)
+    W->>U: iMetro estacions?estacions=… / FGC feed snapshot
+    W-->>R: Arrival[] (realtime true/false, stale?)
+    R->>E: step(state, {type:'arrivals', now, key, arrivals})
+    E->>E: pick the train in the planned direction (headsign),<br/>"only just" if walkETA + 60 s > departure → banner + offer next train
+  end
+  E-->>R: AT_STATION→WAITING (at entrance, or click "I'm in the station")
+  E-->>R: WAITING→ON_BOARD (departure time passed, or click), effect stopRealtime
+```
+
+- **Polling runs only in S6, S7 and S9.** It stops on any other screen, on journey end and while PAUSED.
+- **Fallback when there is no live data** (for example L9/L10, which community sources say iMetro may not cover; Open check 3): show the scheduled departure from the itinerary, labelled as scheduled. `Arrival.realtime === false` drives the label.
+- **"Next train" (menu item 3)** forces an immediate poll and advances the selected departure by one.
+
+### 5.5 On-board progress underground
+
+GPS is unreliable or absent in tunnels. Progress comes from time plus user confirmation:
+
+1. On entering ON_BOARD, `timing.ts` sets a **delay offset**: `realtimeDeparture − scheduledDeparture` when a matching real-time arrival was seen in S7, otherwise 0.
+2. The expected current stop is the last intermediate stop whose `scheduledTime + offset ≤ now`. This drives "next stop", "N stops remaining" and the `━━━○──` progress bar (S8). *Assumption:* `Leg.intermediateStops` carries per-stop scheduled times (shape defined in [api-contract.md](./api-contract.md)).
+3. **Click on S8 = "I'm here / next stop".** It re-anchors the offset to `now − scheduledTime(confirmed stop)`. The user's confirmation always wins over the estimate.
+4. **Get-off alert** fires when the train departs the stop before the alighting stop (estimated or confirmed). Alerts only work while Routex is open; the platform has no push notifications.
+5. A usable fix (good accuracy, near a station on the line, for example on surface sections) snaps progress to that station.
+6. ON_BOARD → TRANSFER or EXITING when the expected arrival at the alighting stop passes, or on confirmation. Location stays armed at Medium accuracy with a 5 s interval underground, so the runtime notices when the user is back outside.
+
+### 5.6 Transfer and exit
+
+- **TRANSFER (S9):** shows the `TransferInfo` fetched on READY (corridor guidance) and polls real time for the next line. It moves to WAITING after the corridor time elapses or on click.
+- **EXITING (S10):** shows `leg.exit` ("Exit via: Provença (lift)"). It moves to WALK (egress) on a fix with accuracy ≤ `EXIT_FIX_ACCURACY_M` (30 m) within `EXIT_RADIUS_M` (80 m) of the exit or the walk leg, on click, or after `EXIT_TIMEOUT_S` (180 s) ([navigation engine §19](./navigation-engine.md#19-tunables)). If the user comes up at a different exit, normal off-route handling reroutes them (section 5.7).
+
+### 5.7 Reroute
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant E as engine
+  participant R as Runtime
+  participant WC as worker-client
+  participant W as Worker (Valhalla → OSRM)
+  E-->>R: WALK→REROUTING (off-route ≥ 4 s) — only if ≥ 15 s since last reroute
+  R->>WC: GET /walk?from=current&to=leg target (entrance or destination) [abort previous]
+  WC->>W: Valhalla pedestrian (≤ 1 req/s upstream)
+  W-->>R: WalkRoute
+  R->>E: step(state, {type:'walkResult', now, legIndex, route})
+  E->>E: if leg ends at a station: recompute walk ETA vs departure<br/>→ keep the line, shift to the next train if needed
+  E-->>R: REROUTING→WALK, persist
+  Note over R,E: /plan is called again only from menu item 2 (Reroute),<br/>when the planned line is disrupted (alert), or when no train fits.
+```
+
+- **Network failure** during a reroute: stay on the old route, show the P4 banner `Sin ruta nueva · sigue la flecha` with the direct-bearing arrow, and retry with back-off 15 → 30 → 60 s ([engine §8.2](./navigation-engine.md#82-reroute-walk-only)). Guidance keeps working off the stored geometry.
+- **Menu item 2:** on S4 a walk reroute (`/walk`); on S6–S10, or while a P2 'Recalcular' banner shows, a re-plan (`/plan`) shown as the S3 re-plan list ([HUD §10](./hud-design.md#10-contextual-menu)).
+- Metro is high-frequency, so "missed the planned train" normally means "take the next one". A full replan is only needed for disruptions.
+
+---
+
+## 6. HUD rendering model
+
+```
+JourneyState (engine) ──┐
+HUD UI state ───────────┼─▶ view.ts ─▶ HudViewState ─▶ screens/<id>.ts ─▶ HudRenderState ─▶ HudSession ─▶ bridge
+settings / i18n ────────┘   (pure)      {screen, …}      render() (pure)   {layout, text,       (create | rebuild |
+                                                                            images, menu}         upgrade | image queue)
+```
+
+### 6.1 States
+
+| Stage | Type | Pure? | Contents |
+|---|---|---|---|
+| View state | `HudViewState` | yes | `screen: ScreenId` (S1…S12), journey snapshot, UI state (list cursor, overview open, active banner, image channel healthy), `now`, language |
+| Render state | `HudRenderState` | yes | `layout` (`key`, text descriptors, image descriptors), `textContents` by container name, `images` (per image container: a lazy frame producer), `menu?` (items for the contextual menu) |
+| Session | `HudSession` | no | What is currently on the glasses: page created?, active layout key, last text per container, menu signature, image generation |
+
+This extends the scaffold's existing `HudViewState → toHudRenderState → HudSession.render` split. `HudRenderState` gains `images` and `menu`.
+
+### 6.2 Session rules
+
+| Situation | Bridge call | Notes |
+|---|---|---|
+| First render after boot | `createStartUpPageContainer` (exactly once) | Text-only layout (S12 loading or S1). Image data can't be sent during create, so image screens come later via rebuild. If create fails because a page already exists (hot reload), fall back to `rebuildPageContainer` (the scaffold already does this) |
+| `layout.key` changed | `rebuildPageContainer` with `menuObject` re-sent | ~165 ms, flickers. Clears text cache and image generation; all images re-queued. **Every rebuild re-sends the menu** when the screen has one, otherwise the menu is cleared |
+| Same layout, text changed | `textContainerUpgrade` per changed container | ~83 ms each; exact `containerID` + `containerName`; ≤ 2000 chars. Optional `textColor` 0–4 for emphasis |
+| Same layout, image changed | image queue | See 6.4 |
+| Screen with a list (S1, S2, S3) | rebuild | Lists can't be updated in place; ≤ 20 items × ≤ 64 chars |
+
+Constraints enforced in `screens/*` and `utils.ts`:
+
+- ≤ 4 image + ≤ 8 text/list containers per page.
+- Exactly one container with `isEventCapture: 1`.
+- Text ≤ 1000 chars on create/rebuild (the scaffold truncates at 950).
+- Widths measured with `@evenrealities/pretext` (27 px line height, no alignment, so padding is done with spaces).
+- Glyphs only from the supported set; no emoji.
+
+### 6.3 Render scheduling
+
+- `requestRender()` is **coalescing and single-flight**. If a render is in progress, the runtime marks the view dirty and renders the latest state once more when the current one finishes. Renders never overlap, and stale frames are skipped.
+- Text cadence is about 1 s (clock, distance, countdowns). Real-time and engine events trigger extra renders through the same path.
+
+### 6.4 Image queue (serialized)
+
+`HudSession` owns one bridge scheduler with two lanes:
+
+1. **Layout/text lane** (priority): create, rebuild, text upgrades.
+2. **Image lane:** `updateImageRawData`, **one call in flight at a time, always awaited**.
+
+*Design choice:* bridge calls are not interleaved. The docs forbid concurrent image sends but say nothing about text calls during an image send, so v1 serializes everything. Relax this after hardware measurements.
+
+Image lane behaviour:
+
+- **Coalescing:** one pending entry per image container. A newer frame replaces the queued one.
+- **Lazy frames:** an entry holds a producer, so the frame is rendered just before sending and is always the freshest.
+- **Generation check:** entries carry the layout generation. Entries from a previous layout are dropped after a rebuild.
+- **Order:** `arrow` → `minimap`; overview: tile containing the user first, then least-recently-refreshed (RealMapCN pattern). Overview tiles go changed-only.
+- **Result handling:** `ImageRawDataUpdateResult` other than success counts as a failure. After 3 consecutive failures the session sets `imageChannelHealthy = false` and S4/S6 rebuild into **S4t** (no image containers; arrow as a text glyph in `instr`), S5 into **S5t** (text leg list). Recovery: after 60 s rebuild with images and send `arrow` as a probe; on failure double the wait up to 10 min ([HUD §13](./hud-design.md#13-text-only-fallback-mode)). The *Minimap off* setting is different: it removes only `minimap`. A known host bug can break the image channel after the exit dialog is cancelled, so the text fallback is mandatory.
+- **Success means "accepted", not "lit".** No UI logic assumes the frame is visible.
+
+### 6.5 Images: format and cost
+
+| Image | Container(s) | Frame | Redraw policy | Approx. cost |
+|---|---|---|---|---|
+| Minimap (S4) | 1 × 288×144, bottom-right | Heading-up, z16 (~1.79 m/px → ~516×258 m), streets as thin lines, route dotted, user ▲ | moved > 4 px or heading Δ > 6°, max once per ~3 s; never when stationary | ~185 ms + 100 ms hold |
+| Overview (S5) | 4 × 288×124 (2×2, y 40–288) | North-up, fit remaining route, destination ◎ | On open; then ≤ 1 changed tile per 10 s while moving | ~800 ms full refresh |
+| Arrow (S4, S6) | 1 × 64×64 at (16,214) | pre-rendered PNG sprite | on maneuver type/direction change, ≤ 6/min | ~112 ms |
+
+- **Pixel pipeline:** OffscreenCanvas (fallback: detached `<canvas>`) → BT.601 greyscale on black → clamp to a few of the 16 levels, **no dithering** (the host's 4-bit conversion does better) → PNG bytes → `number[]`.
+- Frames are always exactly the container size (raw buffers of the wrong size return `imageSizeInvalid`).
+- The S5 header is a normal text row (y 4–39) above the tiles; nothing overlaps map pixels ([HUD S5](./hud-design.md#s5-overview-overview-map)).
+
+### 6.6 Input
+
+`glasses/input.ts` normalizes `textEvent` / `listEvent` / `sysEvent` and `menuItemClickEvent` into `HudCommand`s:
+
+| Raw event | Command | Notes |
+|---|---|---|
+| `CLICK_EVENT` or `eventType === undefined` | `PRIMARY` | Primary action / toggle overview / "I'm here" (per screen) |
+| `DOUBLE_CLICK_EVENT` | `BACK` | On the root page (S1) the runtime calls `shutDownPageContainer(1)` (review rule) |
+| `SCROLL_TOP_EVENT` / `SCROLL_BOTTOM_EVENT` | `PREV` / `NEXT` | Throttled to one per ~300 ms |
+| `LONG_PRESS_EVENT` / `LONG_PRESS_RELEASE_EVENT` (on `sysEvent`) | `LONG_PRESS` | Reserved; the screen spec assigns its meaning |
+| `menuItemClickEvent.itemID` 1–5 | `MENU_OVERVIEW`, `MENU_REROUTE`, `MENU_NEXT_TRAIN`, `MENU_ALERTS`, `MENU_END_ROUTE` | Arrives regardless of the capturing container |
+| `FOREGROUND_ENTER/EXIT`, `SYSTEM_EXIT`, `ABNORMAL_EXIT` | lifecycle hooks | Section 8 |
+
+Every command produces visible feedback within one render (review rule).
+
+---
+
+## 7. Persistence
+
+### 7.1 localStorage keys
+
+All values are JSON with a schema version field (`v`). `store/storage.ts` is the only module that touches `localStorage`. Writes are wrapped in try/catch so a quota error cannot crash the runtime.
+
+| Key | Owner | Contents | Written | Size budget |
+|---|---|---|---|---|
+| `routex.activeJourney` | `journey-store.ts` | `v`, `startedAt`, `savedAt`, chosen `Itinerary` (geometry as polyline6), engine state + leg/step/stop indices, delay offset, fetched `WalkRoute`s, chosen entrance/exit, last known fix | Every state transition; walking progress at most every 10 s; on `FOREGROUND_EXIT` and `SYSTEM_EXIT` | < 300 KB |
+| `routex.places` | `places.ts` | Home, Work, up to 8 favourites (`Place` + label) | On change | small |
+| `routex.recents` | `places.ts` | Last 10 destinations (most recent first, deduplicated within ~50 m) | When a journey starts | small |
+| `routex.settings` | `settings.ts` | Language, compass opt-in, minimap on/off, keep-awake; dev mock-GPS settings (dev builds only) | On change | small |
+| `routex.tileCache` | `map/tiles.ts` | Tile-cache metadata: schema, source, count, approximate bytes, last prune time (no tile data) | After cache writes / prunes | small |
+
+- **Why localStorage:** it survives suspend, kill and app updates and is cleared on uninstall (monorepo guide). Phone UI and HUD share the same WebView, so both see the same values.
+- **Bridge storage** (`bridge.setLocalStorage`) is not used in v1.
+- **Setup is never asked twice.** If Home is missing, S12 explains "Open Routex on your phone to save Home" once and S1 still works with recents and search.
+
+### 7.2 IndexedDB tile cache
+
+- Database `routex-tiles`, object store `tiles`.
+- Key: `${source}/${z}/${x}/${y}` (`source` ∈ `icgc` | `ofm`).
+- Value: `{ data: ArrayBuffer, fetchedAt, lastUsedAt }`.
+- **LRU limit ~200 tiles.** A z16 ICGC tile is ~13 KB gzip, so this is a few MB.
+- Evict by `lastUsedAt` when over the limit. *Assumption:* tiles older than 30 days are refetched.
+- A failure to open IndexedDB disables the disk cache. The minimap then uses an in-memory cache only (last ~30 tiles).
+
+### 7.3 Tile prefetch
+
+- On READY the runtime prefetches **ICGC** tiles covering a ~150 m corridor around the walk legs, at most 4 in parallel.
+- OpenFreeMap tiles are never prefetched automatically: its terms require offline downloads to be user-initiated. They are fetched on demand as a fallback only.
+
+### 7.4 Journey restore (≤ 4 h)
+
+On boot, after the bridge is ready and the first frame is drawn:
+
+1. Read `routex.activeJourney`. If it is missing, unparsable or has an old schema, go to IDLE (S1).
+2. If `now − savedAt > RESUME_MAX_AGE_H` (4 h, [navigation engine §19](./navigation-engine.md#19-tunables)), discard it (the destination stays in recents) and go to IDLE.
+3. Otherwise go to **PAUSED**, show S12 "Resuming route…", arm location and wait for a fix (≤ 10 s).
+4. Reconcile by phase:
+
+| Saved phase | Reconciliation |
+|---|---|
+| WALK / REROUTING / EXITING | Snap the new fix to the leg; off-route → reroute; target already reached → advance |
+| AT_STATION / WAITING / TRANSFER | Restart real-time polling; recompute "only just"; if the planned train has gone, offer the next one |
+| ON_BOARD | Estimate the stop from schedule + saved offset; show S8 with "click to confirm" |
+| Final arrival + `RESUME_GRACE_S` (60 min) already passed | Discard; IDLE (S1 with `Ruta terminada` for 60 s) |
+
+---
+
+## 8. Lifecycle
+
+| Moment | What the runtime does |
+|---|---|
+| Module load | Nothing touches the SDK. `glasses-main.ts` calls `await waitForEvenAppBridge()` first; earlier calls silently no-op |
+| Bridge ready | Register `onLaunchSource` (fires once), `onEvenHubEvent`, `onAppLocationChanged`. Draw the first frame **immediately** (S12 loading or S1). Never wait for a location fix before the first render (a fix takes ~3 s) |
+| After first frame | Journey restore (7.4); load settings and places |
+| `FOREGROUND_ENTER_EVENT` | **Hint only:** it also fires when the contextual menu opens. Idempotently re-arm location if a journey is active, refresh real time if polling, mark the view dirty. **Never rebuild on this event** (a rebuild would close an open menu) |
+| `FOREGROUND_EXIT_EVENT` | Persist the journey. **No teardown.** It also fires when the menu closes |
+| Location watchdog | If a journey is active and no fix has arrived for > 10 s above ground, stop and start location updates again. This catches a WebView that resumed without a usable foreground event. `document.visibilitychange` is used the same way if it fires inside the Even WebView (Open check) |
+| `SYSTEM_EXIT_EVENT` / `ABNORMAL_EXIT_EVENT` | Persist, stop location updates, stop polling, deactivate keep-alive, unsubscribe |
+| Root double-tap (S1) | `shutDownPageContainer(1)`, the system exit dialog. A journey in progress stays saved for restore |
+| Journey end (ARRIVED or End route) | Stop location updates (or drop to a one-shot fix per launch), stop timers, clear `routex.activeJourney`, deactivate keep-alive |
+
+### 8.1 Location arming
+
+| Engine state | Location mode |
+|---|---|
+| IDLE / PLANNING | One-shot `getAppLocation({ accuracy: Medium, timeoutMs })` for planning; no stream |
+| READY | One-shot (stream starts on `routeChosen`) |
+| WALK / REROUTING / AT_STATION / EXITING | Stream: `accuracy: High, intervalMs: 1000, distanceFilter: 5` |
+| WAITING / ON_BOARD / TRANSFER | Stream: `accuracy: Medium`, `intervalMs: 5000` (`LOCATION_UNDERGROUND_INTERVAL_S`; mostly underground; only used to detect surfacing) |
+| PAUSED | One-shot attempt, then stream per the restored phase |
+
+- No `navigator.geolocation`: iOS blocks it in QR sideload. Use the SDK only, with mock GPS in development.
+- The simulator has no GPS, so the mock is required there too.
+- Whether SDK location keeps updating with the phone locked is **Open check 6**. It must be tested with a beta build.
+
+### 8.2 Keep-alive and locked phone
+
+- **SDK 0.0.16** handles WebView background keep-alive (since 0.0.10) and fixes repeated `setTimeout`/`setInterval` callbacks. It is pinned exactly.
+- `even-toolkit/keep-alive` (`activateKeepAlive` / `deactivateKeepAlive`) is called **only while a journey is active**.
+- An optional Screen Wake Lock (`navigator.wakeLock`) is behind the keep-awake setting (RealMapCN pattern). Off by default.
+- **Review check:** lock the phone for 5 minutes, then use the core flow from glasses/ring input only; the app must still respond after 2 minutes idle. Only a beta build can test this.
+
+### 8.3 Android cold restart
+
+Android may reclaim the WebView under memory pressure. Nothing restarts it automatically. When the user opens Routex again from the glasses or the phone, boot runs from scratch and section 7.4 restores the journey. This is why the journey is persisted **eagerly** on every transition.
+
+---
+
+## 9. Worker design
+
+### 9.1 Shape
+
+Same pattern as `apps/birdie/server`:
+
+- Hono app in `server/index.ts`.
+- Routes registered from `server/routes/*.ts`.
+- Upstream adapters in `server/providers/*.ts`.
+- Helpers in `server/lib/*.ts`.
+- `export default app`.
+
+```toml
+# wrangler.toml (planned)
+name = "routex-api"
+main = "server/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[vars]
+ALLOWED_ORIGIN = "*"
+UPSTREAM_USER_AGENT = "Routex/0.1 (+https://github.com/x6arnau/routex-even)"
+
+# TMB_APP_ID and TMB_APP_KEY are secrets: .dev.vars locally, `wrangler secret put` in production.
+```
+
+```ts
+// server/types.ts (planned)
+export type Env = {
+  TMB_APP_ID: string;          // secret
+  TMB_APP_KEY: string;         // secret
+  ALLOWED_ORIGIN: string;      // [vars]
+  UPSTREAM_USER_AGENT: string; // [vars] identifies Routex to FOSSGIS, Photon, Transitous, FGC
+};
+```
+
+### 9.2 Routes
+
+Full request and response shapes are in [api-contract.md](./api-contract.md). All routes are mounted under `/v1` (`app.route('/v1', v1)`, [API contract §2.1](./api-contract.md#21-base-url-and-versioning)); the table omits the prefix.
+
+| Route | Provider chain | Upstream(s) | Notes |
+|---|---|---|---|
+| `GET /plan?from&to&time&arriveBy` | `tmb-planner` → `transitous` | `api.tmb.cat/v1/planner/plan`; `api.transitous.org/api/v6/plan` | ISO time → `date` MM-DD-YYYY + `time` hh:mm(am\|pm) in Europe/Madrid. Requests `mode=SUBWAY,WALK` (Verified 2026-12-04: returns TMB and FGC L-lines; `TRANSIT,WALK` returns bus/Renfe). Line filter, trim to 3, attach entrance/exit |
+| `GET /walk?from&to` | `valhalla` → `osrm-foot` | `valhalla1.openstreetmap.de/route` (pedestrian, polyline6); `routing.openstreetmap.de/routed-foot` | Normalizes to `Maneuver` `type`/`direction`/`street`. Post-processing: merge, drop turns < ~15 m, collapse keep-left/right noise. HUD text is built from structured fields via i18n, not from upstream instruction strings |
+| `GET /realtime/metro/:stationCode` | `tmb-imetro` | `api.tmb.cat/v1/itransit/metro/estacions?estacions=` | `propers_trens[].temps_arribada` (epoch ms) → `Arrival.at`; `desti_trajecte` → `headsign`; `nom_linia` → `line` |
+| `GET /realtime/fgc/:stopId` | `fgc-gtfsrt` | FGC ODS `trip-updates-gtfs_realtime` | Reads a shared feed snapshot (9.5) and filters by stop |
+| `GET /stations/:stationId/exits` | `tmb-transit` / `fgc-exits` | `transit/estacions/{grup}/accessos` (+ `/fisics`); static OSM extract for FGC | `kind` from physical accesses (lift/stairs/escalator); `source: 'TMB' \| 'OSM'` |
+| `GET /stations/:stationId/transfers` | `tmb-transit` | `transit/linies/metro/{l}/estacions/{e}/corresp` | FGC↔TMB transfers: *assumption*, may need a small hand-curated table |
+| `GET /alerts?lines=L1,L6` | `fgc-gtfsrt` (alerts) + `atm-alerts` | FGC ODS `alerts-gtfs_realtime`; `t-mobilitat.cat/opendata/alerts/user/token/open` | Whether TMB metro alerts appear in the ATM feed is Open check 4. Alert text is stripped of HTML |
+| `GET /geocode/poi?q&lat&lon` | `photon` | `photon.komoot.io/api` | `lang=default`, `bbox=0.15,40.5,3.35,42.9`, drop `railway=construction` |
+
+**Input validation (all routes):**
+
+- Coordinates must parse and lie inside the Catalunya bbox `0.15,40.5,3.35,42.9`; anything else gets a 400 error envelope.
+- `q` ≤ 100 chars. `lines` ≤ 10 entries matching `^L\d{1,2}[NS]?$`.
+- `stationId` must match `^(TMB:\d{1,10}|FGC:[A-Z]{2})$` (URL-decoded); `stationCode` `^\d{3,4}$`; FGC `stopId` `^[A-Z]{2}\d{0,2}$` ([API contract §6](./api-contract.md#6-real-time)).
+- Only `GET` and `OPTIONS` exist.
+
+### 9.3 Caching
+
+The Workers Cache API (`caches.default`) is used with namespaced synthetic keys, as in birdie's `server/lib/cache.ts`. Cache keys are a SHA-256 of the normalized parameters, so no raw coordinates or search text sit in cache keys.
+
+| Data | Route TTL | Key normalization | Upstream-side cache |
+|---|---|---|---|
+| Plan | 60 s | from/to rounded to 4 decimals (~11 m), time to the minute | — |
+| Walk | 10 min | from/to rounded to 5 decimals (~1 m) | — |
+| Real time (iMetro) | 15 s | station code | — |
+| Real time (FGC) | 15 s | stop ID | Feed snapshot 60 s (9.5) |
+| Exits / stations / transfers | 7 d | station ID | TMB transit responses 7 d; FGC exits bundled |
+| Alerts | 60 s | sorted line list | FGC alerts feed 5 min; ATM feed 60 s |
+| POI | 24 h | lower-cased trimmed `q` + lat/lon rounded to 0.01° | — |
+
+- **Negative caching:**
+  - "No route" (`noPath` / empty result): 60 s.
+  - Unknown station / no exits: 1 h.
+  - Upstream errors (5xx, timeout, malformed payload): 30 s, so a broken upstream is not hammered.
+- **Stale-if-error:** each successful walk, real-time, alerts, exits/transfers and POI response is also stored as a **last-good copy** with a longer TTL (walk 24 h, real time 2 min, alerts 30 min, exits/transfers 30 d, POI 7 d; [API contract §2.10](./api-contract.md#210-caching-and-staleness)). If the upstream fails, the Worker returns the last-good copy with `stale: true`, and the HUD labels it.
+- **Client HTTP caching:**
+  - Real-time responses are sent with `Cache-Control: no-store`.
+  - Static data (exits, transfers, POIs) is sent with `max-age` equal to the route TTL.
+- **Caveat:** the Cache API is per Cloudflare data centre, not global. Routex users are concentrated in Catalunya, so few locations serve them. Section 9.4 covers quota math under that assumption.
+
+### 9.4 Rate limiting
+
+**Client side (per IP):**
+
+| Route | Limit |
+|---|---|
+| `/plan` | 10/min |
+| `/walk` | 12/min (reroutes are ≥ 15 s apart) |
+| `/realtime/*` | 30/min |
+| `/geocode/poi` | 30/min |
+| everything else | 60/min |
+
+- Excess gets 429 with the error envelope.
+- *Proposed:* the Cloudflare Workers Rate Limiting binding (`[[ratelimits]]` in `wrangler.toml`). Verify the binding syntax at implementation. IPs are used only as transient counter keys, never logged.
+
+**Upstream side:**
+
+| Upstream | Policy | Worker behaviour |
+|---|---|---|
+| Valhalla / OSRM (FOSSGIS) | ~1 req/s, no heavy use, identify the app | Token bucket of 1 req/s per upstream; queued requests wait ≤ 2 s, then fall over to the other router; `User-Agent` + `Referer` set. Self-host Valhalla before public launch |
+| FGC ODS | 5,000 req/day (`x-ratelimit-limit`) | Feed fetched centrally, never per client request (9.5). Reads `x-ratelimit-remaining`; below 20 % remaining, snapshot TTLs double |
+| Photon | Fair use, throttled when extensive | 24 h cache, 1 req/s token bucket, `User-Agent` set |
+| Transitous | > 720 `/plan` per 24 h is heavy use; open-source, non-commercial only | Fallback only; counted in logs; `User-Agent` with repo URL; attribution link in Licences |
+| TMB | Quotas unpublished | Cache per the TTL table; log 403/429 |
+
+- In v1 the token buckets are per Worker isolate. That is adequate at low traffic but not a global guarantee.
+- **Before public launch:** move upstream gating (FOSSGIS 1 rps, FGC feed snapshot) into a single **Durable Object** so it is global. *Proposed, not decided*; see [decisions.md](./decisions.md).
+
+### 9.5 FGC GTFS-RT: fetch, sanitize, decode
+
+1. **Resolve the file URL:** `GET https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/trip-updates-gtfs_realtime/records?limit=1` → `results[0].file.url`. Cache the resolved URL for up to 60 s. *Assumption:* whether the file URL changes every update is unknown; budget for the worst case.
+2. **Fetch** the `.pb` file as bytes.
+3. **Sanitize.** On 2026-12-04 the file started with 1,366 bytes of PHP warning HTML.
+   - Find the first offset where the bytes decode as a `FeedMessage` whose `header` (field 1) contains `gtfs_realtime_version`, and drop everything before it.
+   - If no valid start is found, or decoding fails, treat it as an upstream error: negative cache 30 s and serve the last-good snapshot as `stale: true`.
+4. **Decode** with a small `pbf`-based reader generated from `gtfs-realtime.proto` (`pbf@5`, also planned as a client dependency for MVT decoding). No runtime code generation, which Workers forbid. *Proposed.*
+5. **Validate:** `header.timestamp` must be within the last 10 min, otherwise the snapshot is stale.
+6. **Index** by stop ID into compact `Arrival[]` lists and store the snapshot (Cache API, 60 s). `/realtime/fgc/:stopId` reads from it (15 s route cache).
+
+The alerts feed (`alerts-gtfs_realtime`) goes through the same pipeline with a 5 min snapshot.
+
+Worst-case daily FGC budget per cache location:
+
+| Feed | Requests |
+|---|---|
+| Trip updates | 1 records + 1 file call per minute = 2,880 |
+| Alerts | 2 calls per 5 min = 576 |
+| **Total** | **~3,456 / 5,000** |
+
+FGC data is reported to be 1.5–2 min old anyway (Unverified), so a 60 s snapshot loses nothing. Which FGC lines the feed covers, and whether the PHP prefix persists, is Open check 5.
+
+### 9.6 CORS
+
+- `server/lib/cors.ts` (birdie pattern) sends `Access-Control-Allow-Origin: ${ALLOWED_ORIGIN}`, `Access-Control-Allow-Methods: GET, OPTIONS`, `Access-Control-Allow-Headers: Content-Type`, `Access-Control-Max-Age: 86400`. `OPTIONS` returns 204.
+- `ALLOWED_ORIGIN = "*"` because the packaged WebView origin is not documented, and the Worker uses no cookies or credentials.
+- The Even whitelist is the real gate on the client side. The Worker's own protection is rate limiting plus input validation, not CORS.
+
+### 9.7 Secrets and observability
+
+- **Secrets:** `TMB_APP_ID` / `TMB_APP_KEY` are in `.dev.vars` locally (`.dev.vars.example` is committed with placeholders) and set with `wrangler secret put TMB_APP_ID` / `TMB_APP_KEY` in production. They never reach the client bundle.
+- **Logs** (`[observability] enabled = true`): one structured line per request with route, provider chain used, upstream status, cache hit/miss/stale and latency. **Never** coordinates, search text or IP addresses.
+
+---
+
+## 10. Configuration
+
+### 10.1 Client
+
+| File | Variable | Used by | Notes |
+|---|---|---|---|
+| `.env` (gitignored; `.env.example` committed) | `VITE_WORKER_URL` | `data/worker-client.ts` | In `npm run dev` the client uses same-origin paths and the Vite proxy forwards them to Wrangler |
+| `.env.prod` (add to `.gitignore` when created; `.env.prod.example` committed) | `VITE_WORKER_URL` | `build:prod` / `pack` | Must be the deployed Worker; the build refuses a `localhost`/`127.0.0.1` URL in `--mode prod` (birdie's `vite.config.ts` guard) |
+
+**Vite dev proxy** (birdie pattern): one prefix, `/v1` → `http://127.0.0.1:3001` with `changeOrigin: true` ([API contract §2.1](./api-contract.md#21-base-url-and-versioning)).
+
+- ICGC geocoder and tile requests are absolute URLs and are not proxied.
+- Birdie's `fullReloadPlugin` is worth copying: SDK singletons (bridge, location stream, HUD session) must be re-initialized on every change.
+
+### 10.2 npm scripts to add
+
+| Script | Command | Why |
+|---|---|---|
+| `server` | `wrangler dev --port 3001 --ip 0.0.0.0` | Local Worker |
+| `dev` | `concurrently -n QR,VITE,SERVER -c cyan,green,yellow "npm run qr" "vite --host 0.0.0.0 --port 5173" "npm run server"` | One command for sideload dev |
+| `build:prod` | `tsc && vite build --mode prod` | Production bundle with `.env.prod` |
+| `pack` | `npm run build:prod && evenhub pack app.json dist -o routex.ehpk --sdk-ver 0.0.16` | Keeps `--sdk-ver` matched to the pinned SDK |
+| `deploy:worker` | `wrangler deploy` | *Proposed* |
+| `typecheck` | `tsc --noEmit && tsc -p server --noEmit` | Client + Worker |
+| `test` | `vitest run` | *Proposed* (this-day pattern) |
+
+- **Dependencies to add:** `hono`, `@mapbox/vector-tile@3`, `pbf@5`.
+- **Dev dependencies to add:** `wrangler`, `@cloudflare/workers-types`, `concurrently`, `vitest`.
+- Check current versions with `npm view` before pinning. The SDK stays an exact pin (`0.0.16`).
+
+---
+
+## 11. Dev tooling
+
+### 11.1 Mock GPS and clock (`location/mock-gps.ts`)
+
+This is the Simple Transit idea, active only when `import.meta.env.DEV` is true; it is stripped from production builds.
+
+| URL param | Effect |
+|---|---|
+| `lat`, `lng`, `acc` | Fixed position and accuracy (`getAppLocation` and the stream both return it) |
+| `now` | Fake clock start (ISO, Europe/Madrid), fed to the engine as `now` |
+| `speed` | Playback multiplier for the fake clock and replay (e.g. `speed=4`; 1 = real time) |
+| `mockGps` *(proposed)* | `route` = synthesize a walk along the active walk leg at 1.4 m/s with ±5 m noise and accuracy 8–15 m; a trace id = replay `tests/fixtures/traces/<id>.json` |
+| `fixtures` *(proposed)* | `1` = the Worker answers from recorded fixtures |
+| `gpsGap` *(proposed)* | Drop fixes between two trace seconds (e.g. `120-180`, tunnel / GPS loss) |
+| `heading` *(proposed)* | `off` = strip `heading` from fixes (north-up fallback) |
+| `offroute` *(proposed)* | Inject a deviation after N metres, to exercise reroute |
+
+The same set is listed in [testing §4.1](./testing.md#41-mock-gps-replay-dev-only). (Simple Transit's `ff` is called `speed` here.)
+
+- Example: `evenhub-simulator "http://localhost:5173/?lat=41.3870&lng=2.1700&now=2026-12-04T08:15&speed=4&mockGps=route" --automation-port 9898`.
+- `scripts/qr.mjs` builds a bare `http://<lan-ip>:5173` URL, so for QR sideload the same settings come from the **dev panel in Settings** (persisted under `routex.settings`, dev builds only).
+- Both `location.ts` and `mock-gps.ts` implement one `LocationSource` interface (`start`, `stop`, `once`, `onFix`). The engine cannot tell them apart.
+
+### 11.2 Simulator automation
+
+Following the [simulator](../../../docs/simulator.md) doc:
+
+1. `npm run dev`, then `evenhub-simulator <url-with-mock-params> --automation-port 9898`.
+2. Read boot logs from `GET /api/console` (they are emitted once).
+3. Drive the flow with `POST /api/input` (`click`, `up`, `down`, `double_click`, `long_press`, `long_press_release`, `context_menu`).
+4. Capture `GET /api/screenshot/glasses` (576×288 RGBA PNG) for each S-screen and compare against reference images.
+
+- The simulator has no GPS, no permissions and no background lifecycle.
+- It does not decompress LZ4 images. **Image output, timings, locked-phone behaviour and heading must be validated on hardware** (QR sideload, then a beta build).
+
+### 11.3 Tests (proposed)
+
+- **Engine:** table-driven vitest tests feeding recorded `/plan` and `/walk` fixtures and GPS tracks through the reducer with a fake clock. Assert state transitions, maneuver announce points, off-route and reroute timing, underground stop estimates and restore reconciliation.
+- **Map:** projection/tile math and the redraw-threshold logic (pure functions).
+- **Worker:** adapters against recorded upstream fixtures, including an FGC `.pb` with the PHP prefix. Also envelope, error and cache-key normalization.
+
+---
+
+## 12. Security and privacy
+
+**Security:**
+
+- **No secrets in the `.ehpk`.** TMB keys live only in the Worker. Every other upstream the client calls directly is keyless. `build:prod` refuses a local Worker URL.
+- **Least permissions:** only `location` and `network` (with an explicit whitelist), added when the code uses them.
+- **Untrusted upstream text:**
+  - Alert texts, station and street names are treated as plain text.
+  - The Worker strips HTML from alert bodies.
+  - The phone UI renders through React (escaped).
+  - The HUD only shows text.
+- **Worker hardening:** strict input validation and the Catalunya bbox, GET-only, no cookies, per-IP rate limits, negative caching against upstream failures.
+
+**Privacy (minimal location sharing):**
+
+| Data | Leaves the device to | Precision | Stored |
+|---|---|---|---|
+| Origin/destination for `/plan`, current position for `/walk` | Worker → TMB / Transitous / Valhalla / OSRM | As needed for routing | Not stored by Routex. Worker cache keys are hashed and expire per the TTL table in §9.3 (walk last-good copies up to 24 h, POI up to 7 d) |
+| Search text + focus point | ICGC (direct); Worker → Photon (POIs), Nominatim (explicit-submit fallback, text only) | Focus rounded to ~0.01° (~1 km) | POI cache 24 h, hashed key |
+| Map tiles | ICGC / OpenFreeMap | Tile coordinates (≈ area) | Device-only tile cache |
+| Saved places, recents, active journey | Nowhere | — | Device `localStorage` only |
+
+- No accounts, analytics or device identifiers.
+- The privacy policy must name location use and list every endpoint above.
+- Location streaming at High accuracy runs **only while a journey is active**.
+
+---
+
+## 13. Extension points for future modes
+
+Roadmap: v2 Rodalies + FGC rail (S/R lines) → v3 bus (TMB, AMB, interurban) + TRAM → v4 bike → v5 car. Each mode is added as **a new leg mode + providers + screens**, without changing the core loop.
+
+| Extension point | v1 | How a new mode plugs in |
+|---|---|---|
+| `Leg.mode` (shared types) | `'WALK' \| 'SUBWAY'` | Add `'RAIL'` (v2), `'BUS'`, `'TRAM'` (v3), `'BICYCLE'` (v4), `'CAR'` (v5). `agency` gains new values (e.g. Renfe, AMB, TRAM). Updated in [api-contract.md](./api-contract.md) first |
+| Engine leg controllers (`engine/journey.ts`) | WALK controller, SUBWAY controller (station → wait → ride → exit) | Each mode registers `onEnter` / `onFix` / `onTick` / `onCommand` and its state→screen map. Rail reuses the SUBWAY controller (platform/track from `Arrival.platform`/`track`). Bus/tram need a "stop" variant with GPS-based stop progress (above ground). Bike/car reuse the WALK controller with different thresholds |
+| `RoutingProvider` | TMB planner → Transitous, metro-only filter | Widen the mode filter (`RAIL,REGIONAL_RAIL,SUBURBAN,BUS,TRAM`). Self-hosted MOTIS/OTP2 implements the same interface (base-URL change) |
+| `WalkProvider` | Valhalla pedestrian → OSRM foot | Generalize to a street-routing provider with a profile (`pedestrian` / `bicycle` / `auto`; Valhalla `costing`) |
+| `RealtimeProvider` | `StationRef` = TMB \| FGC | Add Renfe GTFS-RT (no CORS, so via Worker), TMB iBus, AMB GTFS-RT, TRAM (OAuth2 in the Worker). New union members + new Worker routes |
+| `AlertsProvider` | FGC + ATM feeds | Add Renfe and AMB alert feeds; the line filter generalizes to route IDs |
+| `StationProvider` | TMB accessos + FGC OSM exits | Rail stations: OSM `train_station_entrance` (same build-time extract) |
+| HUD screens | S1–S12 | Transit screens are generic enough for rail (S6–S10). Bus/tram add a stop screen. Bike/car reuse S4/S5 with faster minimap cadence (RealMapCN: ~0.8 s driving) |
+| Map renderer | Walk styling, z16 | Per-mode style (cycleways highlighted, car z14–15) and redraw thresholds |
+| Worker caching/limits | TTL table above | One row per new upstream; quota-heavy feeds use the same central-snapshot pattern as FGC |
+
+Explicitly out of v1 (later or considered): step-free/accessible routing, best carriage/door, voice search, ETA sharing, crowding, fares.
+
+---
+
+## 14. Open checks that affect this architecture
+
+Repeated from the brief. Each one can change a module boundary:
+
+| # | Check | Affects |
+|---|---|---|
+| 1 | Does TMB `planner/plan` return FGC legs, and do WALK legs carry OTP `steps`? | Transitous fallback frequency; whether `/walk` is needed for every walk leg |
+| 2 | What do `accessos` / `fisics` contain, and do they match planner station IDs? | `tmb-transit.ts`, entrance/exit selection |
+| 3 | Which lines does iMetro cover (L9/L10)? | Scheduled-only fallback in S6/S7 |
+| 4 | Are TMB metro alerts in the ATM GTFS-RT alerts feed? | `atm-alerts.ts` usefulness for TMB lines |
+| 5 | Which FGC lines are in FGC GTFS-RT; does the PHP prefix persist? | `fgc-gtfsrt.ts` sanitizer, FGC real-time coverage |
+| 6 | Does SDK location keep updating with the phone locked (beta build)? | Lifecycle, keep-alive, watchdog |
+| 7 | Is `AppLocation.heading` present while walking; does the phone-compass prompt appear inside the Even app? | `engine/heading.ts`, minimap orientation |

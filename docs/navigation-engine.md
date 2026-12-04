@@ -1,0 +1,814 @@
+# Routex – Navigation engine
+
+**Status:** Draft v0.1 — 2026-12-04. Design only; no engine code exists yet.
+
+The navigation engine turns a chosen `Itinerary` plus a live stream of location fixes, real-time arrivals, service alerts and clock ticks into a **journey state**, a **HUD view model** and **alerts**. Everything the glasses show during a journey comes from here.
+
+Related docs: [architecture](./architecture.md) · [data sources](./data-sources.md) · [decisions](./decisions.md) · [testing](./testing.md) · monorepo [display](../../../docs/display.md), [background lifecycle](../../../docs/background-lifecycle.md), [device APIs](../../../docs/device-apis.md), [contextual menu](../../../docs/contextual-menu.md).
+
+---
+
+## 1. Purpose and boundaries
+
+### 1.1 What the engine is
+
+- **Pure TypeScript**, no React, no SDK imports, no `fetch`, no `Date.now()`, no `localStorage`. It runs identically in the WebView, in unit tests and in a replay harness.
+- A **reducer with effects**: `step(state, event) → { state, effects, view, alerts }`. The clock is an input (`event.now`), never read inside.
+- Lives in `src/engine/` (planned):
+
+| File | Responsibility |
+|---|---|
+| `engine/journey.ts` | State machine, transition table, effect emission, view-model assembly |
+| `engine/progress.ts` | Fix filtering, smoothing, speed, polyline snapping, progress / remaining distance and time, maneuver tracking |
+| `engine/offroute.ts` | Off-route detection, hysteresis, reroute / re-plan decisions and rate limits |
+| `engine/heading.ts` | Heading source selection, smoothing, labelled source |
+| `engine/alerts.ts` | Engine alerts (maneuver, get-off, only-just, service alerts), dedupe, priorities |
+| `engine/timing.ts` | Departure targeting, "only just / run", on-board dead-reckoning, cadences |
+
+### 1.2 Inputs
+
+| Input | Source (shell side) | Notes |
+|---|---|---|
+| `Itinerary` | `GET /plan` via `RoutingProvider` | One chosen option out of ≤ 3. Legs are `WALK` or `SUBWAY` in v1 |
+| `WalkRoute` | `GET /walk` via `WalkProvider` | Replaces a walk leg's `geometry` + `steps` (initial fetch and reroutes) |
+| Location fixes | `location/location.ts` (SDK `startAppLocationUpdates` + `onAppLocationChanged`); `location/mock-gps.ts` in dev | `AppLocation { latitude, longitude, accuracy?, altitude?, speed?, heading?, timestamp? }` |
+| Phone compass (optional) | `DeviceOrientationEvent` / `webkitCompassHeading`, only after the user taps to enable on the phone | Fed as a separate `compass` event |
+| Real-time arrivals | `GET /realtime/metro/:stationCode`, `GET /realtime/fgc/:stopId` via `RealtimeProvider` | `Arrival { line, headsign, platform?, track?, at, realtime, source }` |
+| Station data | `GET /stations/:stationId/exits`, `/transfers` via `StationProvider` | `StationExit[]`, `TransferInfo[]` |
+| Service alerts | `GET /alerts?lines=…` via `AlertsProvider` | `ServiceAlert { id, lines, header, description, activeFrom, activeTo, severity }` |
+| User input | `glasses/input.ts` → semantic events | `confirm` (click), `back`, `menu(itemID)`, `repeat` |
+| Clock | `tick` event every 1 s from the shell | Every event carries `now` (epoch ms) |
+
+### 1.3 Outputs
+
+| Output | Consumer | Notes |
+|---|---|---|
+| `JourneyState` | `store/journey-store.ts` (persistence), phone UI | Serializable; see [§18](#18-persistence-and-resume) |
+| `HudViewModel` | `glasses/view.ts` + `glasses/screens/*.ts` | Locale-neutral: message keys + params; `i18n/es.ts` / `en.ts` resolve the strings. The view diffs it and sends only changed containers |
+| `EngineAlert[]` | `glasses/screens/*` banner slot | Visual only (no speaker on G2, no push notifications) |
+| `Effect[]` | Engine shell in `glasses/session.ts` | `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` |
+
+### 1.4 What the engine does not do
+
+- No network, rendering, image encoding, tile fetching or storage I/O (those are effects executed by the shell).
+- No routing of its own: it never computes walking routes, only consumes `/walk` and `/plan`.
+- No step-free routing, best-carriage advice, crowding or fares (not in v1).
+- **Not an emergency-routing tool.** Copy and behaviour must never suggest otherwise (Even Hub review rule).
+
+### 1.5 Engine-internal types (planned, not API)
+
+These live in `engine/` (or `glasses/types.ts` for the view model). They are internal and are **not** fields of the Worker API.
+
+```ts
+type JourneyStateName =
+  | 'IDLE' | 'PLANNING' | 'READY' | 'WALK' | 'REROUTING' | 'AT_STATION'
+  | 'WAITING' | 'ON_BOARD' | 'TRANSFER' | 'EXITING' | 'ARRIVED' | 'PAUSED';
+
+interface JourneyState {
+  name: JourneyStateName;
+  // ...persisted fields: see §18.1
+  replan?: { status: 'pending' | 'ready' | 'failed'; itineraries?: Itinerary[] }; // mid-journey re-plan sub-state (#11, #8b)
+}
+
+type EngineEvent =
+  | { type: 'tick'; now: number }
+  | { type: 'fix'; now: number; fix: AppLocation }
+  | { type: 'compass'; now: number; headingDeg: number; accuracyDeg?: number }
+  | { type: 'destinationSelected'; now: number; place: Place }
+  | { type: 'planResult'; now: number; itineraries: Itinerary[] } | { type: 'planError'; now: number; code: string }
+  | { type: 'routeChosen'; now: number; itineraryId: string }
+  | { type: 'walkResult'; now: number; legIndex: number; route: WalkRoute } | { type: 'walkError'; now: number; code: string }
+  | { type: 'stationData'; now: number; stationId: string; exits?: StationExit[]; transfers?: TransferInfo[] }
+  | { type: 'arrivals'; now: number; key: string; arrivals: Arrival[]; stale?: boolean } | { type: 'arrivalsError'; now: number; key: string }
+  | { type: 'alerts'; now: number; alerts: ServiceAlert[] }
+  | { type: 'confirm'; now: number }                 // click on the event-capture container
+  | { type: 'back'; now: number }                    // double-tap on a non-root page
+  | { type: 'menu'; now: number; itemID: 1 | 2 | 3 | 4 | 5 }
+  | { type: 'repeat'; now: number }                  // long press, if the HUD maps it to "repeat instruction"
+  | { type: 'restore'; now: number; saved: PersistedJourney }
+  | { type: 'resumeGap'; now: number; gapMs: number }; // tick gap → WebView was suspended
+```
+
+`AppLocation`, `Place`, `Itinerary`, `Leg`, `Maneuver`, `WalkRoute`, `StationExit`, `Arrival`, `TransferInfo`, `ServiceAlert` are the canonical types from `shared/types.ts` (see [architecture](./architecture.md)).
+
+---
+
+## 2. Journey state machine
+
+### 2.1 States
+
+| State | Meaning | Screen | Location mode |
+|---|---|---|---|
+| `IDLE` | No journey. Home / destination lists | S1 `home`, S2 `destinations` | Off (one-shot `getAppLocation` for search bias only) |
+| `PLANNING` | `/plan` request in flight | S3 `routeOptions` (loading) | One-shot |
+| `READY` | ≤ 3 options shown; user picks one | S3 `routeOptions` | One-shot |
+| `WALK` | Walking a `WALK` leg (to a station, between stations, or to the destination) | S4 `walk` (S5 `overview` on click) | High, 1 s, 5 m filter |
+| `REROUTING` | Off route; new `/walk` in flight (a `/plan` re-plan is the `replan` sub-state, #11) | S4 `walk` + "Recalculating" banner | High |
+| `AT_STATION` | Within 300 m of the boarding station entrance | S6 `approach` | High |
+| `WAITING` | On the platform (assumed or confirmed) | S7 `platform` | Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`), only to detect surfacing |
+| `ON_BOARD` | Riding a `SUBWAY` leg | S8 `onBoard` | Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`), only to detect surfacing |
+| `TRANSFER` | Changing lines inside a station | S9 `transfer` | Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`), only to detect surfacing |
+| `EXITING` | Leaving the alighting station | S10 `exit` | High |
+| `ARRIVED` | Destination reached | S11 `arrived` | Off after 30 s |
+| `PAUSED` | Restoring after a cold start or a suspension gap | S12 `system` | Re-armed |
+
+`WALK` is one state for every walk leg; the current `legIndex` and whether `leg.to` is a station or the destination decide the copy. The overview map (S5) is a view toggle inside `WALK`, not a state.
+
+### 2.2 Diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    [*] --> PAUSED : cold start with saved journey (≤ 4 h)
+
+    IDLE --> PLANNING : destinationSelected
+    PLANNING --> READY : planResult (≥ 1 option)
+    PLANNING --> IDLE : planError / back
+    READY --> IDLE : back
+    READY --> WALK : routeChosen (first leg WALK)
+    READY --> AT_STATION : routeChosen and ≤ 300 m from entrance
+
+    WALK --> REROUTING : off-route ≥ 4 s / menu Reroute
+    REROUTING --> WALK : walkResult / walkError (keep old leg)
+    WALK --> AT_STATION : ≤ 300 m to entrance (next leg SUBWAY)
+    WALK --> ARRIVED : within 20 m of destination
+
+    AT_STATION --> WALK : > 400 m from entrance
+    AT_STATION --> WAITING : confirm / underground heuristic
+    WAITING --> ON_BOARD : confirm / target train departed
+    ON_BOARD --> WAITING : menu Next train (missed it)
+    ON_BOARD --> TRANSFER : alighting stop reached, next leg SUBWAY
+    ON_BOARD --> EXITING : alighting stop reached, next leg WALK
+    TRANSFER --> WAITING : confirm / transfer time elapsed
+    EXITING --> WALK : fix near exit / confirm / timeout
+
+    PAUSED --> WALK
+    PAUSED --> AT_STATION
+    PAUSED --> WAITING
+    PAUSED --> ON_BOARD
+    PAUSED --> TRANSFER
+    PAUSED --> EXITING
+    PAUSED --> IDLE : journey stale or ended
+    ARRIVED --> IDLE : confirm / back / 5 min
+    note right of PAUSED
+      Also entered from any active state on a
+      suspension gap; returns to the reconciled state.
+      Menu "End route" (5) goes from any active state to IDLE.
+      A mid-journey re-plan is the replan sub-state
+      of the active state (no state change, #11).
+    end note
+```
+
+### 2.3 Transition table
+
+"Active" = `WALK`, `REROUTING`, `AT_STATION`, `WAITING`, `ON_BOARD`, `TRANSFER`, `EXITING`. Tunable names refer to [§19](#19-tunables).
+
+| # | State | Event | Guard | Next state | Side effects |
+|---|---|---|---|---|---|
+| 1 | `IDLE` | `destinationSelected` | — | `PLANNING` | `fetchPlan(from = last good fix, to = place, time = now)`; add place to recents (shell) |
+| 2 | `PLANNING` | `planResult` | ≥ 1 itinerary | `READY` | Keep first 3; `pollAlerts(lines of all options)` once |
+| 3 | `PLANNING` | `planResult` / `planError` | 0 itineraries or error | `IDLE` | Alert `plan_failed` (S12 error) |
+| 4 | `READY` | `routeChosen` | first leg `WALK`, distance to boarding entrance > `APPROACH_M` | `WALK` | `setLocationMode(high)`; `fetchWalk` for leg 0 if it has no usable `steps`; `fetchStationData(board station)`; `persist`; start alerts poll |
+| 5 | `READY` | `routeChosen` | within `APPROACH_M` of boarding entrance | `AT_STATION` | As #4 plus `startRealtime(board station, line)` |
+| 6 | `READY` / `PLANNING` | `back` | — | `IDLE` | — |
+| 7 | `WALK` | `fix` | off-route condition held `OFFROUTE_HOLD_S` and reroute allowed ([§8](#8-off-route-detection-and-reroute)) | `REROUTING` | `fetchWalk(from = smoothed pos, to = leg.to)`; alert `off_route` |
+| 8 | `WALK` | `menu(2)` Reroute | last reroute ≥ `REROUTE_MANUAL_MIN_S` ago, and no P2 `Menú: Recalcular` banner active (then the HUD opens the S3 re-plan list instead, [HUD §10](./hud-design.md#10-contextual-menu)) | `REROUTING` | As #7 |
+| 8b | `AT_STATION`/`WAITING`/`ON_BOARD`/`TRANSFER`/`EXITING` | `menu(2)` | ≥ `REPLAN_MIN_INTERVAL_S` since last /plan | (unchanged, re-plan pending) | `fetchPlan(from = current pos or next stop, to = destination)`; `replan` sub-state as #11, but the S3 re-plan list opens as soon as results arrive (the user asked) |
+| 9 | `REROUTING` | `walkResult` | — | `WALK` | Replace leg geometry + steps; reset snapping and maneuver stages; re-run departure check ([§14](#14-only-just--run)); `persist` |
+| 10 | `REROUTING` | `walkError` / timeout `REROUTE_TIMEOUT_S` | — | `WALK` | Keep old leg; show direct-bearing arrow to `leg.to`; back-off next attempt |
+| 11 | `REROUTING` / `WALK` | departure check | planned departure missed **and** no next train on the line within `MAX_WAIT_S`, or detour adds > `REPLAN_WALK_GROWTH_S` | (unchanged) | `fetchPlan(from = current pos, to = destination)`, rate-limited `REPLAN_MIN_INTERVAL_S`; set `replan = { status: 'pending' }`; on `planResult` set `replan = { status: 'ready', itineraries }` and raise alert `other_route` (P2). The S3 re-plan list is shown only from menu item 2; choosing an option replaces the itinerary and re-enters the matching state. The old itinerary stays active (guidance continues) until then |
+| 12 | `WALK` | `fix` / `tick` | next leg `SUBWAY` and remaining distance to entrance ≤ `APPROACH_M` | `AT_STATION` | Select entrance ([§9](#9-station-approach)); `startRealtime(station, line, REALTIME_POLL_S)`; alert `approach` |
+| 13 | `WALK` | `fix` | last leg and arrival condition ([§15](#15-arrival-detection)) | `ARRIVED` | `stopRealtime`; `setLocationMode(off)` after `ARRIVED_GPS_OFF_S`; `persist(cleared)` |
+| 14 | `AT_STATION` | `fix` | distance to entrance > `APPROACH_EXIT_M` | `WALK` | `stopRealtime` |
+| 15 | `AT_STATION` | `confirm` | — | `WAITING` | Lock target departure; keep realtime polling |
+| 16 | `AT_STATION` | `fix` / `tick` | underground heuristic ([§10.1](#101-at_station--waiting)) | `WAITING` | As #15 |
+| 17 | `WAITING` | `confirm` | — | `ON_BOARD` | Anchor timeline at `now` (boarded = confirmed); `stopRealtime(board station)`; start sparse on-board poll |
+| 18 | `WAITING` | `tick` / `arrivals` | target train departed + `BOARD_GRACE_S` | `ON_BOARD` | Anchor timeline at target departure (boarded = assumed); same as #17 |
+| 19 | `WAITING` | `menu(3)` Next train | — | `WAITING` | Retarget to the next arrival on the same line + direction |
+| 19b | `AT_STATION` / `TRANSFER` | `menu(3)` Next train | — | (unchanged) | Retarget to the next arrival on the same line + direction; immediate `startRealtime` poll |
+| 20 | `ON_BOARD` | `menu(3)` Next train | boarded = assumed, within `UNDO_BOARD_S` | `WAITING` | Retarget to the next arrival; restart realtime polling |
+| 21 | `ON_BOARD` | `tick` / `confirm` / `fix` | stop index reaches alighting stop − 1 and train departs it | `ON_BOARD` | Alert `get_off_next` (single-shot); prefetch exit data + final `/walk` |
+| 22 | `ON_BOARD` | `tick` / `confirm` | alighting stop reached; next leg `SUBWAY` (or in-station `WALK` then `SUBWAY`) | `TRANSFER` | Load `TransferInfo`; `startRealtime(transfer station, next line)`; alert `transfer` |
+| 23 | `ON_BOARD` | `tick` / `confirm` | alighting stop reached; next leg `WALK` to street | `EXITING` | Select exit ([§13](#13-exit-selection)); `fetchWalk(exit → leg.to)` if not prefetched |
+| 24 | `TRANSFER` | `confirm` / `tick` | confirm, or transfer walk time × `TRANSFER_TIME_FACTOR` elapsed | `WAITING` | Lock target departure on the new line |
+| 25 | `EXITING` | `fix` / `confirm` / `tick` | fix with accuracy ≤ `EXIT_FIX_ACCURACY_M` within `EXIT_RADIUS_M` of exit or walk leg; or confirm; or `EXIT_TIMEOUT_S` | `WALK` | `stopRealtime`; reset snapping on the new walk leg |
+| 26 | `EXITING` → `WALK` | (same) | next leg after the walk is `SUBWAY` at another station | `WALK` (then #12) | Out-of-station transfer: normal walk guidance to the next entrance |
+| 27 | Active | `menu(5)` End route | — | `IDLE` | `stopRealtime`; `setLocationMode(off)`; `persist(cleared)` |
+| 28 | Active | `resumeGap` | gap > `SUSPEND_GAP_S` | `PAUSED` | Re-arm location updates; refetch realtime + alerts |
+| 29 | (start) | `restore` | `savedAt` ≤ `RESUME_MAX_AGE_H` and journey not finished | `PAUSED` | S12 "Resuming route" |
+| 30 | `PAUSED` | first fresh `fix`, or `RESTORE_WAIT_S` elapsed | — | reconciled state ([§18.3](#183-reconciliation-on-resume)) | `persist`; restart cadences for that state |
+| 31 | `PAUSED` | `restore` | stale (last arrival + `RESUME_GRACE_S` < now) | `IDLE` | `persist(cleared)`; S1 with "Route ended" note |
+| 32 | `ARRIVED` | `confirm` / `back` / `ARRIVED_IDLE_S` | — | `IDLE` | — |
+| 33 | Any | `alerts` | matching alert not seen yet ([§16](#16-service-alert-matching)) | (unchanged) | Alert `service_alert` |
+
+Menu items 1 (Overview) and 4 (Alerts) are HUD-local view toggles and never reach the engine.
+
+Double-tap handling is owned by the HUD: on S1 (root) it calls `shutDownPageContainer(1)`; elsewhere it emits `back`. During an active journey `back` from S4–S10 returns to S1 **without ending the journey** (the journey keeps running and S1 shows "Resume route"); ending is explicit via menu item 5.
+
+---
+
+## 3. Location processing
+
+All position math happens on filtered fixes. The raw stream is kept only for the dev replay log.
+
+### 3.1 Fix acceptance
+
+| Check | Rule | Default |
+|---|---|---|
+| Valid | finite lat/lon, not `0,0` | — |
+| Ordering | `timestamp` (or receive time if missing) > last accepted | — |
+| Freshness | `now − timestamp ≤ FIX_MAX_AGE_S` | 10 s |
+| Accuracy | `accuracy ≤ FIX_MAX_ACCURACY_M` → **good**; up to `FIX_DEGRADED_ACCURACY_M` → **degraded** (display only); worse → rejected | 50 m / 100 m |
+| Missing accuracy | treat as `FIX_DEFAULT_ACCURACY_M` (assumption) | 20 m |
+| Jump | implied speed from the last good fix > `MAX_WALK_SPEED_MPS` and not explained by `accuracy` (distance − accuracy_prev − accuracy_new > speed limit × dt) → rejected, unless `JUMP_CONFIRM_FIXES` consecutive fixes agree (e.g. after leaving a tunnel) | 8 m/s, 3 fixes |
+
+Degraded fixes update the "you are roughly here" display and the station-approach distance, but never trigger off-route, maneuver stages or arrival.
+
+**No fix:** if no good fix arrives for `FIX_LOST_S` (default 15 s) the engine sets `gps: 'lost'`. Above ground in `WALK` the HUD keeps S4 and shows the P7 banner `Sin GPS · hace {n}s` (HUD S4 edge states); underground it feeds the boarding heuristics ([§10](#10-waiting-and-boarding-detection)).
+
+### 3.2 Smoothing
+
+A 2-D "Kalman-lite" per axis in local metres (see [§4.1](#41-local-projection)):
+
+```
+P_pred = P + Q · dt            Q = 2 m²/s   (walking process noise)
+K      = P_pred / (P_pred + σ²) σ = max(accuracy, 3 m)
+x      = x + K · (z − x)
+P      = (1 − K) · P_pred
+```
+
+- Reset to the raw fix when `dt > 10 s` or after a confirmed jump.
+- The smoothed position drives snapping, the minimap and ETA. The raw fix is used only for arrival-radius checks (to avoid smoothing lag at the door).
+
+### 3.3 Speed
+
+- `v_fix = fix.speed` when defined and ≥ 0.
+- `v_derived = |p_t − p_(t−Δ)| / Δ` over smoothed positions with `Δ ≥ 5 s`.
+- `v = EMA(v_fix ?? v_derived, α = 0.3)`.
+- **Moving** when `v ≥ 0.5 m/s`; **stationary** when `v < 0.3 m/s` for 5 s (hysteresis).
+- **ETA walking speed:** `v_eta = clamp(w · v_user + (1 − w) · v_plan, 0.8, 1.8)` m/s, where `v_user` is the EMA over moving periods only, `v_plan = leg distance / leg duration` (default `WALK_SPEED_DEFAULT_MPS` = 1.3 m/s if unknown) and `w = min(1, movingSeconds / 60)`.
+
+---
+
+## 4. Map-matching to the leg polyline
+
+### 4.1 Local projection
+
+On leg start the polyline (polyline6 or `[lat, lon][]`) is decoded and projected to a local equirectangular frame around the leg's first point:
+
+```
+x = R · (λ − λ0) · cos φ0      y = R · (φ − φ0)      R = 6 371 000 m
+```
+
+Error is well under 1 % over a few kilometres, which is enough for walking legs. The engine precomputes segment lengths `ℓ_i` and cumulative distances `C_i` (`C_0 = 0`, `C_n = legLength`).
+
+### 4.2 Projection onto segments
+
+For segment `A_i → A_(i+1)` and position `P`:
+
+```
+t  = clamp( ((P − A_i) · (A_(i+1) − A_i)) / ℓ_i² , 0, 1 )
+Q  = A_i + t · (A_(i+1) − A_i)
+d  = |P − Q|                       (cross-track distance)
+s  = C_i + t · ℓ_i                 (along-track progress)
+```
+
+- **Search window:** segments from `lastIndex − 2` up to `SNAP_LOOKAHEAD_M` (100 m) ahead of the last progress. This keeps a route that doubles back on itself from snapping to the wrong pass.
+- **Cost:** `cost = d + SNAP_BACKTRACK_PENALTY · max(0, s_last − s)`, penalty 0.5 per metre. Pick the minimum-cost candidate.
+- **Full search:** if the windowed best `d` exceeds the off-route threshold, search all segments once; accept a jump only if the new candidate holds for 2 consecutive fixes.
+- **Monotonic progress:** `s` may drop by at most `SNAP_BACKTRACK_TOLERANCE_M` (10 m) per fix as GPS noise. Larger sustained drops (≥ 20 m over 10 s while on-route) mean the user is walking backwards: the HUD shows "Turn around / Da la vuelta" and, if it continues for 30 m, the off-route path triggers a reroute.
+
+### 4.3 Remaining distance and time
+
+| Quantity | Formula |
+|---|---|
+| Remaining in leg | `remainingLegM = legLength − s` |
+| Remaining walk time | `remainingLegS = remainingLegM / v_eta` |
+| Distance to next maneuver | `maneuver.alongM − s` |
+| Journey remaining distance | `remainingLegM + Σ` lengths of later legs (walk geometry length; transit leg geometry length) |
+| Journey ETA | If transit legs remain: arrival time of the last `SUBWAY` leg (realtime-shifted, see [§11](#11-on-board-progress-estimation)) + final walk duration scaled by `v_plan / v_eta`. Otherwise `now + remainingLegS` |
+| Journey remaining time | `ETA − now` |
+
+The header (`21:43  a pie … 7,5km  23min`, see HUD S4) uses journey totals; the S4 primary block uses the next maneuver.
+
+---
+
+## 5. Maneuvers and announcements
+
+### 5.1 Maneuver source
+
+1. `Leg.steps` from `/walk` (Valhalla or OSRM, normalized to `Maneuver`).
+2. Planner `steps` (indoor `stairs` / `elevator` / level changes) for station segments, kept as-is.
+3. If neither exists, or `/walk` failed: **derived maneuvers** from polyline bearings ([§5.5](#55-fallback-turns-from-polyline-bearings)).
+
+At leg start each maneuver's `location` is snapped once to the polyline to get `alongM`. Maneuvers that snap more than 30 m from the line are dropped (inconsistent data).
+
+### 5.2 Normalization and merging
+
+Applied client-side on every new walk leg. The Worker may already do some of this; the rules are idempotent.
+
+| Rule | Condition | Action |
+|---|---|---|
+| Keep structural | `type` ∈ `depart`, `arrive`, `stairs`, `elevator`, `enter_station`, `exit_station`, or `direction = uturn` | Never dropped or merged away |
+| Drop no-op continue | `type = continue` or `direction = straight` and the street name does not change (or is empty) | Remove; its distance joins the previous maneuver |
+| Keep-left/right noise | `direction` ∈ `slight_left`, `slight_right`, bearing change at the vertex < `NOISE_BEARING_DEG` (30°) and same street | Remove (Valhalla "Queda't a l'esquerra/dreta" pattern) |
+| Short maneuver | `distanceM < MERGE_SHORT_M` (15 m) to the next maneuver | Merge with the next: one maneuver at the first location, direction = net bearing change across both (classified per [§5.5](#55-fallback-turns-from-polyline-bearings)), street = the later street |
+| Duplicate | Two consecutive turns with the same direction within `MERGE_SHORT_M` | Keep one |
+| Unnamed streets | `street` empty | Show direction + distance only; never invent a name |
+
+### 5.3 Next maneuver and stages
+
+- **Next maneuver:** the first maneuver with `alongM > s` that is not marked passed.
+- **Passed:** `s > alongM + MANEUVER_PASSED_M` (10 m), or the distance to the maneuver point grows over 2 consecutive good fixes while `s ≥ alongM − 5 m`.
+
+| Stage | Trigger (distance to maneuver) | HUD |
+|---|---|---|
+| `far` | > 200 m | "Continue 450 m on Carrer de Mallorca" style; arrow = straight |
+| `prepare` | ≤ `ANNOUNCE_FAR_M` (200 m) | Arrow + distance + street; alert `maneuver_200` once |
+| `near` | ≤ `ANNOUNCE_NEAR_M` (50 m) | Same, emphasized (banner / brighter `textColor`); alert `maneuver_50` once |
+| `now` | ≤ `ANNOUNCE_NOW_M` (15 m) or ≤ 5 s at current speed | "Now" text ("Ahora" / "Now"); alert `maneuver_now` once |
+
+- Stages only advance. Each fires at most once per maneuver (stored in `announced` so a restore does not repeat them).
+- If a maneuver becomes "next" already inside a stage (short segment), the engine jumps straight to that stage and does **not** fire the skipped ones.
+- `repeat` (long press, if mapped) re-shows the current stage banner without changing state.
+
+**Distance formatting** is owned by [HUD §5](./hud-design.md#5-formats-numbers-time-names): < 100 m → nearest 5 m; 100–999 m → nearest 10 m; 1–9.9 km → one decimal (`1,2km` es / `1.2km` en); ≥ 10 km → integer. At stage `now` (≤ `ANNOUNCE_NOW_M` 15 m or ≤ 5 s) the distance is replaced by `Ahora` / `Now`.
+
+### 5.4 Arrow glyphs
+
+The view maps `direction` to a glyph (`↑ ↗ → ↘ ↓ ↙ ← ↖` and the triangle set from [display.md](../../../docs/display.md)); `stairs` / `elevator` / `enter_station` / `exit_station` use text labels. Exact glyph choices belong to the HUD screen spec.
+
+### 5.5 Fallback: turns from polyline bearings
+
+Used when a walk leg has no usable steps.
+
+1. Simplify the projected polyline with Douglas–Peucker, tolerance `DERIVE_SIMPLIFY_M` (5 m).
+2. At each interior vertex compute the inbound bearing over the previous ≥ 10 m and the outbound bearing over the next ≥ 10 m; `Δ = normalize(b_out − b_in)` in (−180°, 180°], positive = right.
+3. Classify:
+
+| |Δ| | Direction |
+|---|---|
+| < 20° | none (skip vertex) |
+| 20–45° | `slight_left` / `slight_right` |
+| 45–135° | `left` / `right` |
+| 135–170° | `sharp_left` / `sharp_right` |
+| > 170° | `uturn` |
+
+4. Apply the merge rules of [§5.2](#52-normalization-and-merging) (vertices < 15 m apart combine into one net turn).
+5. Derived maneuvers have no street name and carry an engine-internal `derived: true` flag; the HUD may show a small "approx." marker.
+
+---
+
+## 6. Heading strategy
+
+The glasses have no compass, and their IMU gives no north-referenced yaw. Heading comes from the phone.
+
+### 6.1 Source priority
+
+| Priority | Source | Use when | Notes |
+|---|---|---|---|
+| 1 | **GPS course** | `v ≥ HEADING_GPS_MIN_SPEED_MPS` (1.0 m/s) with hysteresis (drop below 0.7 m/s) and fix accuracy ≤ 25 m | `fix.heading` if present, else the bearing between smoothed positions ≥ 8 m apart |
+| 2 | **Phone compass** (optional) | User enabled it on the phone (tap required for the iOS permission prompt) and the reading is fresh (< 2 s) with `webkitCompassAccuracy ≤ 25°` when reported | `webkitCompassHeading` (iOS) or `360 − alpha` from an absolute `deviceorientation` event (Android). Reflects where the **phone** points, not the head |
+| 3 | **None → north-up** | Neither available | Minimap north-up; departure cue uses a cardinal direction ("Head north-east on …") |
+
+- **Switching** needs the new condition to hold `HEADING_SWITCH_S` (3 s) to avoid flapping at walking speed.
+- **Smoothing:** circular EMA on unit vectors, `α = 0.3`; ignore jumps > 90° from a single GPS fix.
+- **Labelled source:** the view model always carries `headingSource: 'gps' | 'compass' | 'none'`; the HUD shows a small indicator so the user knows whether the minimap is heading-up or north-up.
+- **Wrong-way at depart:** while moving with `headingSource = 'gps'` and heading differs from the route bearing by > 120° for 10 m, show "Turn around / Da la vuelta" (no reroute unless off-route).
+- Open check 7: whether `AppLocation.heading` is present while walking, and whether the compass prompt appears inside the Even app.
+
+---
+
+## 7. Minimap and overview triggers
+
+The engine decides when a map image is worth sending; `map/minimap.ts` renders it.
+
+- **Redraw** only if the user moved > `MINIMAP_MOVE_PX` (4 px; ≈ 7 m at z16, 1.79 m/px) or heading changed > `MINIMAP_HEADING_DEG` (6°), **and** ≥ `MINIMAP_MIN_INTERVAL_S` (3 s) since the last send.
+- No redraw while stationary, in `WAITING`, `ON_BOARD` or `TRANSFER` (no meaningful position).
+- The shell serializes image sends and skips a redraw if the previous one has not completed; text never waits for images.
+- If the image channel fails (known host bug), the view model keeps working in text-only mode; the engine is unaffected.
+
+---
+
+## 8. Off-route detection and reroute
+
+### 8.1 Detection
+
+```
+threshold = max(OFFROUTE_MIN_M, accuracy)        OFFROUTE_MIN_M = 25 m
+offRoute  ⇐ d > threshold for ≥ OFFROUTE_HOLD_S (4 s) and ≥ 2 good fixes
+onRoute   ⇐ d ≤ OFFROUTE_RETURN_FACTOR · threshold (0.7) for 2 s     (hysteresis)
+```
+
+**Suppressed** when:
+- the fix is degraded or `gps = 'lost'`;
+- within `OFFROUTE_SUPPRESS_START_M` (20 m) of a leg start that is a station exit (exit geometry is fuzzy);
+- within `OFFROUTE_SUPPRESS_END_M` (30 m) of a station entrance at the leg end (indoor/approach noise);
+- state is not `WALK` (no street reroute in `AT_STATION`; the user is converging on the entrance).
+
+### 8.2 Reroute (walk only)
+
+- **Only `/walk` is re-requested while walking**: `fetchWalk(from = smoothed position, to = leg.to)`. `leg.to` is the chosen entrance, the next station, or the destination.
+- **Rate limit:** at most one automatic reroute per `REROUTE_MIN_INTERVAL_S` (15 s). If still off-route when the cooldown ends, request again.
+- **Back-off on errors:** 15 s → 30 s → 60 s; reset on success.
+- **Timeout:** `REROUTE_TIMEOUT_S` (8 s) → back to `WALK` with the old leg.
+- **While `REROUTING` or after a failure:** the HUD shows "Recalculando… / Recalculating…" and a direct-bearing arrow + straight-line distance to `leg.to` (needs a heading; otherwise cardinal text).
+- **Manual reroute** (menu item 2) skips the 4 s hold but respects `REROUTE_MANUAL_MIN_S` (5 s).
+- Worker cache for `/walk` is 10 min, so identical requests are cheap; a reroute always uses the new origin, so it misses the cache by design.
+
+### 8.3 Re-plan (`/plan`) only when the departure is lost
+
+After every successful reroute, and every `tick` in `WALK` toward a station, the engine runs the departure check of [§14](#14-only-just--run). It calls `/plan` **only** if one of these holds:
+
+1. The planned departure (realtime-adjusted) will be missed **and** no later train on the same line + direction is known within `MAX_WAIT_S` (20 min) — e.g. late night, line closure.
+2. The new walk to the station is longer than the original by more than `REPLAN_WALK_GROWTH_S` (5 min): another station or line may now be better.
+3. Missing the train pushes the final arrival later by more than `REPLAN_DELAY_S` (10 min) — typically a downstream transfer is lost.
+
+Otherwise a missed metro just retargets the **next train** (no network call beyond realtime). `/plan` is rate-limited to one per `REPLAN_MIN_INTERVAL_S` (60 s, matching the Worker's plan cache) and `REPLAN_MAX_PER_JOURNEY` (5) automatic calls; after that only the menu can trigger it.
+
+---
+
+## 9. Station approach
+
+### 9.1 Trigger
+
+`WALK → AT_STATION` when the next leg is `SUBWAY` and the remaining **route** distance to the entrance is ≤ `APPROACH_M` (300 m). If the leg has no usable geometry, straight-line distance is used. Leaving again requires > `APPROACH_EXIT_M` (400 m). Walking guidance continues on S6 in compact form (next maneuver + distance).
+
+### 9.2 Entrance selection
+
+Inputs: `Leg.entrance` (if the planner/Worker supplies it) and `StationExit[]` from `/stations/:stationId/exits` (TMB accesses, or OSM `railway=subway_entrance` for FGC).
+
+1. If `Leg.entrance` is set, use it.
+2. Otherwise take the walking route end `E` (last point of the walk leg geometry):
+   - **Primary:** the access nearest to `E`, if within `ENTRANCE_MATCH_M` (60 m). Walk routers usually end at an access node.
+   - **Else (route ends at the station centroid):** pick the access minimizing `d(user, access)` among accesses whose bearing from the station centroid is within ±90° of the user's approach bearing (bearing from the user's position 50 m back along the route to `E`). Fall back to plain nearest-to-user.
+3. If the chosen access is > `ENTRANCE_REROUTE_M` (30 m) from `E`, emit one `fetchWalk(user → access)` (counts toward the reroute rate limit) so the arrow leads to the door actually shown.
+4. Show `name` and a kind label (stairs / escalator / lift); show the lift label when `kind = elevator` or `accessible = true`.
+
+Open check 2: what TMB `accessos` / `fisics` contain and whether they map to planner station ids. Until confirmed, the selection only relies on `location`, `kind` and `accessible`.
+
+### 9.3 Real-time polling
+
+- On entering `AT_STATION`: `startRealtime` for the boarding station — `/realtime/metro/:stationCode` (TMB) or `/realtime/fgc/:stopId` (FGC) — every `REALTIME_POLL_S` (20 s; 15 s when the target departure is < 3 min away). The Worker caches 15 s, so faster polling gains nothing.
+- **Matching arrivals to the leg:** `arrival.line == leg.line` (normalized, e.g. `L5`) and `arrival.headsign` matches `leg.headsign` (case/accent-insensitive; also accept a match against any stop after the boarding stop on the leg, to cover short-turn trains). Non-matching arrivals are shown as "other direction" only on S7 if space allows.
+- **No real-time** (error, stale envelope, or a line not covered — iMetro coverage of L9/L10 is an open check): use the scheduled `leg.start` and label it "programado / scheduled". Arrivals with `realtime: false` get the same label.
+- Polling stops on `ON_BOARD`, `EXITING`, `WALK` (away), `ARRIVED`, `IDLE`.
+
+---
+
+## 10. Waiting and boarding detection
+
+GPS is unavailable or poor underground, so the engine combines time, real-time data and user confirmation. Confirmation is always one click on the event-capture container.
+
+### 10.1 `AT_STATION → WAITING`
+
+Any of:
+- **Click** ("Estoy en el andén / I'm on the platform").
+- **Underground heuristic:** last good fix within `UNDERGROUND_RADIUS_M` (60 m) of the chosen entrance, then `gps = 'lost'` or degraded for ≥ `UNDERGROUND_LOST_S` (15 s).
+- **Time heuristic:** last good fix within 60 m of the entrance and `STATION_ACCESS_S` (90 s) have passed since.
+
+### 10.2 Target departure
+
+`targetDeparture` = the earliest matching arrival with `at ≥ now − 30 s` that the user can still reach (in `WAITING`, reachable = `at ≥ now`). It is re-evaluated on each `arrivals` event; once locked it only moves if that train disappears from the feed before its time (then the next one) or on menu "Next train".
+
+### 10.3 `WAITING → ON_BOARD`
+
+| Signal | Confidence | Rule |
+|---|---|---|
+| Click ("Subí / I'm on board") | `confirmed` | Timeline anchor = `now` |
+| Target departed | `assumed` | `now ≥ targetDeparture.at + BOARD_GRACE_S` (30 s). If the next poll no longer lists an arrival within ±30 s of the target, this is treated as departure evidence |
+| Fix moving along the line | `confirmed` | Rare (above-ground stretches): good fix with `v ≥ 6 m/s` within 100 m of the leg geometry |
+
+- **Undo:** while `boarded = assumed` and within `UNDO_BOARD_S` (120 s), menu item 3 "Next train" returns to `WAITING` targeting the next arrival ("I missed it").
+- The S8 screen shows a subtle "assumed" marker until a confirming signal (click or stop-advance) arrives.
+
+---
+
+## 11. On-board progress estimation
+
+### 11.1 Timeline model
+
+The ride is a sequence of stops `S_0` (board) … `S_n` (alight) from `Leg.intermediateStops` (assumption: each entry has at least a name and location, optionally a scheduled time; the exact shape is defined in `shared/types.ts`).
+
+- **Per-stop offsets:** `o_i` = scheduled time at `S_i` − scheduled time at `S_0` when available; otherwise proportional to distance along the leg geometry: `o_i = (C(S_i) / C(S_n)) · (leg.end − leg.start)`.
+- **Anchor:** `T_0` = boarding time (click time, or the target departure time when assumed).
+- **Estimated arrival:** `est_i = T_0 + o_i + δ`, where `δ` is the running correction (starts at 0).
+- **Current stop index** `k` = the largest `i` with `est_i + DWELL_S ≤ now` (train has left `S_i`); "next stop" = `S_(k+1)`.
+
+### 11.2 Corrections
+
+| Signal | Effect |
+|---|---|
+| **Click** on S8 ("Siguiente parada / Next stop" — means "we are at the next stop now") | `k ← k + 1`, re-anchor: `δ ← now − (T_0 + o_k)` |
+| **iMetro for stations ahead** (TMB, sparse) | Every `ONBOARD_POLL_S` (60 s), while the network answers, query the next station ahead. Take the earliest matching arrival (same line + headsign) within `[est_(k+1) − 120 s, est_(k+1) + 120 s]`; treat it as our train and move `δ` halfway toward it (`δ ← δ + 0.5 · (at − est_(k+1))`). Corrections are clamped to ±`ONBOARD_MAX_CORRECTION_S` (120 s) per update |
+| **FGC GTFS-RT** | Same rule through `/realtime/fgc/:stopId` for the next stop |
+| **GPS** (opportunistic) | A good fix within `ONBOARD_STOP_SNAP_M` (150 m) of `S_i` with `i > k` sets `k = i` and re-anchors |
+
+This sparse on-board poll is an explicit exception to the rule that real-time polling runs at 15–20 s only in S6/S7/S9: it is one station, once a minute, and only if the request succeeds quickly (underground coverage is not guaranteed). Open check 3 (iMetro line coverage) applies; on uncovered lines only timetable + click are used.
+
+### 11.3 Output
+
+- **Stops remaining:** `n − k − 1` (stops still to arrive at, excluding the current platform if stopped).
+- **Progress bar:** fraction `(now − T_0 − δ) / o_n`, clamped to [0, 1], rendered by the view as `━━━○──`.
+- **Next stop name** and estimated minutes to the alighting stop.
+
+### 11.4 Get-off alert
+
+- Fired once when the train **departs the stop before the alighting stop**: `k` reaches `n − 1` and `now ≥ est_(n−1) + DWELL_S` (or a click / GPS advances `k` to `n − 1`).
+- For a one-stop ride (`n = 1`) it fires at boarding.
+- Copy: "Bájate en la próxima / Get off at the next stop", high priority, persistent until the stop is reached.
+- Optional early hint at 2 stops remaining ("Prepárate / Get ready"), lower priority.
+- Side effect: prefetch exit data and the final `/walk` while the network is likely available.
+
+### 11.5 Reaching the alighting stop
+
+`now ≥ est_n` or a click while the get-off alert is showing ("Ya bajé / I'm off"). Auto-advance happens at `est_n + ALIGHT_GRACE_S` (30 s) if no click. Next state per the transition table: `TRANSFER` or `EXITING`.
+
+---
+
+## 12. Transfer guidance
+
+### 12.1 When a transfer is in-station
+
+Between two `SUBWAY` legs the planner may insert a short `WALK` leg. The engine treats it as an **in-station transfer** (`TRANSFER`, S9) if the two legs share the station (same `stationId` after normalization) or the walk leg is ≤ `TRANSFER_INDOOR_MAX_M` (250 m) and has no named streets. Otherwise it is an **out-of-station transfer**: `EXITING → WALK → AT_STATION` (assumption: heuristic until the planner's station ids are confirmed, open check 2).
+
+### 12.2 Content
+
+| Element | Source |
+|---|---|
+| "Cambia a L3 → Trinitat Nova / Change to L3 → Trinitat Nova" | Next leg `line` + `headsign` |
+| Corridor guidance | `TransferInfo` for the station + line pair (TMB `corresp` data via `/stations/:stationId/transfers`), shown as returned; plus planner `steps` of the transfer walk (`stairs`, `elevator`, level changes) as short lines ("Escaleras ↑ / Stairs up") |
+| Transfer walk | Distance and duration of the transfer walk leg (`walkDistanceM` / leg times) |
+| Next trains | `startRealtime(transfer station, next line)`; same matching as [§9.3](#93-real-time-polling) |
+| Only-just status | [§14](#14-only-just--run) with `t_walk` = remaining transfer time and `STATION_ACCESS_S = 0` |
+
+The `TransferInfo` shape is not fixed yet; the engine treats its text as opaque display content and never parses it for routing.
+
+### 12.3 Leaving `TRANSFER`
+
+To `WAITING` on click ("En el andén / On the platform") or after `max(TRANSFER_MIN_S, transferLegDuration · TRANSFER_TIME_FACTOR)` (60 s, 1.2×), whichever is first.
+
+---
+
+## 13. Exit selection
+
+When the next leg is a street `WALK` (to the destination or to another station):
+
+1. If `Leg.exit` is supplied, use it.
+2. Otherwise compute the target point `P`: the point `EXIT_LOOKAHEAD_M` (80 m) along the next walk leg's geometry (or its end if shorter). This captures the direction of travel even when the planner's walk leg starts at the platform.
+3. Choose the access minimizing `d(access, P)`. If two candidates are within `EXIT_TIE_M` (20 m) of each other in score, prefer the one closer to the final destination.
+4. **Lift label:** show "(ascensor / lift)" when the chosen access has `kind = elevator` or `accessible = true`. If the chosen access is not accessible but one within `EXIT_LIFT_EXTRA_M` (100 m) extra walking is, S10 may show it as a secondary line ("Ascensor: Provença (+60 m)"). This is information only, not step-free routing.
+5. Request `/walk` from the chosen access to the walk leg's end (prefetched at the get-off alert when possible) so walking guidance starts at the right door.
+
+S10 copy: "Sal por: Provença (ascensor) / Exit via: Provença (lift)".
+
+---
+
+## 14. "Only just / run"
+
+### 14.1 Formula
+
+Evaluated every `tick` in `WALK` (leg ending at a station), `AT_STATION` and `TRANSFER`:
+
+```
+T_dep    = targetDeparture.at (realtime) or scheduled leg.start
+t_walk   = remainingWalkM / v_eta + STATION_ACCESS_S
+slack    = T_dep − (now + t_walk)
+t_run    = remainingWalkM / RUN_SPEED_MPS + STATION_ACCESS_S
+slackRun = T_dep − (now + t_run)
+```
+
+### 14.2 Status
+
+| Status | Condition | HUD (es / en) |
+|---|---|---|
+| `ok` | `slack ≥ ONLY_JUST_BUFFER_S` (60 s) | — |
+| `only_just` | `0 ≤ slack < 60 s` | "Vas justo / Only just" |
+| `run` | `slack < 0` and `slackRun ≥ 0` and `remainingWalkM ≤ RUN_MAX_DISTANCE_M` (600 m) | "Corre para llegar / Run to make it" |
+| `missed` | otherwise | "Lo pierdes · siguiente en 4 min / You'll miss it · next in 4 min" |
+
+- `STATION_ACCESS_S` = 90 s by default (entrance → platform); 0 in `TRANSFER` (transfer time already in `t_walk`).
+- **Hysteresis:** a worse status applies after 2 consecutive evaluations (2 s); a better one after 5 s.
+- The banner is informational. Copy must never pressure unsafe behaviour (no countdown flashing while crossing streets is detectable, so keep it calm and short).
+
+### 14.3 Offering the next train or an alternative
+
+On `missed`:
+1. If a later matching arrival exists (realtime or headway-based schedule), retarget silently and show "Siguiente: 4 min / Next: 4 min". Menu item 3 "Next train" cycles the target forward.
+2. If the retarget delays the final arrival by > `REPLAN_DELAY_S` (10 min) or no train comes within `MAX_WAIT_S` (20 min), show "Otra ruta disponible / Other route available" and let menu item 2 (Reroute) call `/plan`; item 3 only keeps cycling the target ([§8.3](#83-re-plan-plan-only-when-the-departure-is-lost)).
+
+---
+
+## 15. Arrival detection
+
+On the last `WALK` leg, `WALK → ARRIVED` when any of these holds for 2 consecutive good fixes:
+- `remainingLegM ≤ ARRIVAL_RADIUS_M` (20 m);
+- raw-fix distance to the destination ≤ `max(ARRIVAL_RADIUS_M, min(accuracy, 40 m))`;
+- `s ≥ legLength − 10 m`.
+
+A click on S4 within 50 m of the destination also confirms arrival. ARRIVED shows the summary (total time, walked distance, lines used), stops polling, turns location off after `ARRIVED_GPS_OFF_S` (30 s), clears the persisted journey and leaves the destination in recents.
+
+---
+
+## 16. Service-alert matching
+
+- **Lines of interest:** the set of `line` values of all `SUBWAY` legs in the chosen itinerary (in `PLANNING` / `READY`: all ≤ 3 options, to annotate S3 before departure).
+- **Polling:** `pollAlerts(lines)` every `ALERTS_POLL_S` (60 s) in `READY` and all active states; matches the Worker's 60 s TTL.
+- **Match:** `alert.lines ∩ linesOfInterest ≠ ∅` (normalized `L1`…`L12`) and the alert window overlaps the time the user is on that line: `activeFrom ≤ leg.end` and (`activeTo` missing or `activeTo ≥ leg.start`); for legs already completed, ignore.
+- **Dedupe:** by `alert.id`; each alert is announced once per journey (stored in `seenAlertIds`). Updated text with the same id is shown silently in the menu "Alerts" list (item 4).
+- **Priority:** `severity` mapped to banner priority; the highest-severity alert for a line still ahead may add "Otra ruta disponible / Other route available" and enable menu Reroute → `/plan`. The engine never parses alert text to decide that a line is closed.
+- Open check 4: whether TMB metro alerts reach the ATM GTFS-RT alerts feed.
+
+---
+
+## 17. Timers and cadences
+
+| What | Cadence | Active in | Notes |
+|---|---|---|---|
+| Engine `tick` | 1 s | All except `IDLE` | Drives timers, only-just, on-board estimate |
+| HUD text update | ~1 s, only if changed | All screens | `textContainerUpgrade` (~83 ms, flicker-free) |
+| Page rebuild | On screen change only | — | `rebuildPageContainer` (~165 ms, flickers); re-send `menuObject` every time |
+| Minimap image | ≤ 1 per 3 s, only if moved > 4 px or heading > 6° | `WALK`, `REROUTING`, `AT_STATION` | Serialized `updateImageRawData`; skipped while a send is pending |
+| Overview images | On open, then ≤ 1 per 10 s (assumption) | S5 | 2×2 grid, changed tiles only |
+| Location updates | 1 s interval, 5 m distance filter, High accuracy; Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`) in `WAITING`/`ON_BOARD`/`TRANSFER` | Active states | Off in `IDLE`/`ARRIVED`; one-shot fixes in `PLANNING`/`READY` |
+| Real-time arrivals | 15–20 s | `AT_STATION`, `WAITING`, `TRANSFER` (S6/S7/S9) | Worker TTL 15 s |
+| On-board real-time | 60 s, one station ahead | `ON_BOARD` | Sparse exception, see [§11.2](#112-corrections) |
+| Service alerts | 60 s | `READY`, active states | Worker TTL 60 s |
+| Reroute (auto) | ≥ 15 s apart | `WALK`, `REROUTING` | Back-off 15 → 30 → 60 s on errors |
+| Re-plan | ≥ 60 s apart, ≤ 5 auto per journey | Auto: `WALK`, `REROUTING`, `AT_STATION`; menu item 2: `AT_STATION`–`EXITING` (#8b) | Worker plan TTL 60 s |
+| Persist journey | On every transition, leg/stop change; throttled 10 s during `WALK` | Active states | `localStorage` write |
+| Suspension check | Tick gap > 10 s → `resumeGap` | Active states | Re-arm location; refetch realtime/alerts |
+
+Swipe throttling (~300 ms) is handled by `glasses/input.ts`, not the engine.
+
+---
+
+## 18. Persistence and resume
+
+### 18.1 What is persisted
+
+Key `routex.activeJourney` (owned by `store/journey-store.ts`, registered in `store/storage.ts`; schema version in field `v`):
+
+| Field | Why |
+|---|---|
+| `v`, `startedAt`, `savedAt` | Migration and the 4 h limit |
+| `itinerary` (full, including replaced walk legs) | No network needed to resume guidance |
+| `state`, `legIndex` | Where to resume |
+| `progressM`, last good fix (lat/lon/accuracy/time) | Snapping restart and first render before a fix |
+| `announced` (maneuver id → stage) | Don't repeat announcements |
+| `targetDeparture`, `boarded` (`assumed`/`confirmed`), `T_0`, `δ`, `k` | On-board estimate survives a kill |
+| `entranceId`, `exitId` | Same door after resume |
+| `seenAlertIds`, reroute/re-plan counters and timestamps | Rate limits and dedupe survive a kill |
+
+Not persisted: raw fix history, smoothing covariance, heading EMA, realtime arrivals (refetched).
+
+### 18.2 When
+
+Eagerly on every state transition, leg change, stop change, target change and reroute result; throttled to every 10 s for progress during `WALK`. Cleared on `ARRIVED`, `End route` and stale restore. `FOREGROUND_ENTER`/`FOREGROUND_EXIT` (also fired by the contextual menu) never clear or tear down state.
+
+### 18.3 Reconciliation on resume
+
+On cold start the shell reads the key. If `savedAt` is older than `RESUME_MAX_AGE_H` (4 h) or the itinerary's final arrival + `RESUME_GRACE_S` (60 min) is in the past, the journey is discarded. Otherwise the engine enters `PAUSED`, shows "Retomando ruta / Resuming route", re-arms location and waits for the first fresh fix (max `RESTORE_WAIT_S`, 10 s). Then, by saved state:
+
+| Saved state | Reconciliation |
+|---|---|
+| `WALK` / `REROUTING` | Snap the new fix; if off-route, reroute immediately (bypassing the 4 s hold once); if near the entrance, go to `AT_STATION` |
+| `AT_STATION` / `WAITING` / `TRANSFER` | Refetch arrivals; retarget the next reachable train; stay in the saved state |
+| `ON_BOARD` | Advance the timeline to `now`. If `now > est_n + 5 min`, assume the ride ended: go to `TRANSFER`/`EXITING` per the next leg, flagged `assumed`, and ask for a click to confirm |
+| `EXITING` | If a good fix is near the exit or the walk leg, go to `WALK`; else stay |
+| No fresh fix after 10 s | Stay in the saved state with `gps = 'lost'` (underground states don't need one) |
+
+The same reconciliation runs on `resumeGap` (iOS/Android suspension without a kill).
+
+---
+
+## 19. Tunables
+
+All defaults live in one `engine/config.ts` object (planned) so tests and the replay harness can override them.
+
+| Name | Default | Unit | Used in | Source / rationale |
+|---|---|---|---|---|
+| `FIX_MAX_AGE_S` | 10 | s | §3.1 | Stale fix guard |
+| `FIX_MAX_ACCURACY_M` | 50 | m | §3.1 | Good fix |
+| `FIX_DEGRADED_ACCURACY_M` | 100 | m | §3.1 | Display-only fix |
+| `FIX_DEFAULT_ACCURACY_M` | 20 | m | §3.1 | Assumption when `accuracy` missing |
+| `FIX_LOST_S` | 15 | s | §3.1 | GPS lost |
+| `LOCATION_UNDERGROUND_INTERVAL_S` | 5 | s | §2.1 | Medium-accuracy stream in `WAITING`/`ON_BOARD`/`TRANSFER`, only to detect surfacing (battery) |
+| `MAX_WALK_SPEED_MPS` | 8 | m/s | §3.1 | Jump rejection |
+| `JUMP_CONFIRM_FIXES` | 3 | fixes | §3.1 | Accept a real jump |
+| `WALK_SPEED_DEFAULT_MPS` | 1.3 | m/s | §3.3 | Typical walking pace |
+| `SNAP_LOOKAHEAD_M` | 100 | m | §4.2 | Search window |
+| `SNAP_BACKTRACK_PENALTY` | 0.5 | m/m | §4.2 | Prefer forward progress |
+| `SNAP_BACKTRACK_TOLERANCE_M` | 10 | m | §4.2 | GPS noise |
+| `ANNOUNCE_FAR_M` | 200 | m | §5.3 | Brief |
+| `ANNOUNCE_NEAR_M` | 50 | m | §5.3 | Brief |
+| `ANNOUNCE_NOW_M` | 15 | m | §5.3 | "Now" |
+| `MANEUVER_PASSED_M` | 10 | m | §5.3 | — |
+| `MERGE_SHORT_M` | 15 | m | §5.2, §5.5 | Brief / routing research |
+| `NOISE_BEARING_DEG` | 30 | ° | §5.2 | Keep-left/right noise |
+| `DERIVE_SIMPLIFY_M` | 5 | m | §5.5 | Douglas–Peucker tolerance |
+| `HEADING_GPS_MIN_SPEED_MPS` | 1.0 (exit 0.7) | m/s | §6 | Brief (RealMapCN uses 2 m/s for driving-capable app) |
+| `HEADING_SWITCH_S` | 3 | s | §6 | Anti-flap |
+| `MINIMAP_MOVE_PX` | 4 | px | §7 | Brief / RealMapCN |
+| `MINIMAP_HEADING_DEG` | 6 | ° | §7 | Brief / RealMapCN |
+| `MINIMAP_MIN_INTERVAL_S` | 3 | s | §7 | Brief / RealMapCN |
+| `OFFROUTE_MIN_M` | 25 | m | §8.1 | Brief |
+| `OFFROUTE_HOLD_S` | 4 | s | §8.1 | Brief / RealMapCN |
+| `OFFROUTE_RETURN_FACTOR` | 0.7 | × | §8.1 | Hysteresis |
+| `OFFROUTE_SUPPRESS_START_M` | 20 | m | §8.1 | Station exit fuzz |
+| `OFFROUTE_SUPPRESS_END_M` | 30 | m | §8.1 | Entrance fuzz |
+| `REROUTE_MIN_INTERVAL_S` | 15 | s | §8.2 | Brief / RealMapCN |
+| `REROUTE_MANUAL_MIN_S` | 5 | s | §8.2 | Menu spam guard |
+| `REROUTE_TIMEOUT_S` | 8 | s | §8.2 | — |
+| `REPLAN_MIN_INTERVAL_S` | 60 | s | §8.3 | Worker plan TTL |
+| `REPLAN_MAX_PER_JOURNEY` | 5 | calls | §8.3 | Upstream fair use |
+| `REPLAN_WALK_GROWTH_S` | 300 | s | §8.3 | — |
+| `REPLAN_DELAY_S` | 600 | s | §8.3, §14.3 | — |
+| `MAX_WAIT_S` | 1200 | s | §8.3, §14.3 | — |
+| `APPROACH_M` | 300 | m | §9.1 | Brief |
+| `APPROACH_EXIT_M` | 400 | m | §9.1 | Hysteresis |
+| `ENTRANCE_MATCH_M` | 60 | m | §9.2 | — |
+| `ENTRANCE_REROUTE_M` | 30 | m | §9.2 | — |
+| `REALTIME_POLL_S` | 20 (15 when < 3 min) | s | §9.3 | Brief; SubwayQuickExit 20 s |
+| `UNDERGROUND_RADIUS_M` | 60 | m | §10.1 | — |
+| `UNDERGROUND_LOST_S` | 15 | s | §10.1 | — |
+| `STATION_ACCESS_S` | 90 | s | §10.1, §14 | Entrance → platform estimate |
+| `BOARD_GRACE_S` | 30 | s | §10.3 | — |
+| `UNDO_BOARD_S` | 120 | s | §10.3 | — |
+| `DWELL_S` | 20 | s | §11 | Typical metro dwell (assumption) |
+| `ONBOARD_POLL_S` | 60 | s | §11.2 | Sparse |
+| `ONBOARD_MAX_CORRECTION_S` | 120 | s | §11.2 | — |
+| `ONBOARD_STOP_SNAP_M` | 150 | m | §11.2 | — |
+| `ALIGHT_GRACE_S` | 30 | s | §11.5 | — |
+| `TRANSFER_INDOOR_MAX_M` | 250 | m | §12.1 | Heuristic |
+| `TRANSFER_MIN_S` | 60 | s | §12.3 | — |
+| `TRANSFER_TIME_FACTOR` | 1.2 | × | §12.3 | — |
+| `EXIT_LOOKAHEAD_M` | 80 | m | §13 | — |
+| `EXIT_TIE_M` | 20 | m | §13 | — |
+| `EXIT_LIFT_EXTRA_M` | 100 | m | §13 | — |
+| `EXIT_RADIUS_M` | 80 | m | §2.3 #25 | — |
+| `EXIT_FIX_ACCURACY_M` | 30 | m | §2.3 #25 | — |
+| `EXIT_TIMEOUT_S` | 180 | s | §2.3 #25 | — |
+| `ONLY_JUST_BUFFER_S` | 60 | s | §14 | Brief |
+| `RUN_SPEED_MPS` | 2.5 | m/s | §14 | Brisk jog |
+| `RUN_MAX_DISTANCE_M` | 600 | m | §14 | Don't suggest long runs |
+| `ARRIVAL_RADIUS_M` | 20 | m | §15 | Brief |
+| `ARRIVED_GPS_OFF_S` | 30 | s | §15 | Battery |
+| `ARRIVED_IDLE_S` | 300 | s | §2.3 #32 | — |
+| `ALERTS_POLL_S` | 60 | s | §16 | Brief / Worker TTL |
+| `SUSPEND_GAP_S` | 10 | s | §17 | Tick gap |
+| `RESUME_MAX_AGE_H` | 4 | h | §18.3 | Brief / Waypoint |
+| `RESUME_GRACE_S` | 3600 | s | §18.3 | — |
+| `RESTORE_WAIT_S` | 10 | s | §18.3 | ~3 s first fix plus margin |
+
+---
+
+## 20. Test scenarios
+
+Full procedures, fixtures (recorded GPS tracks, iMetro samples) and the replay harness live in [testing.md](./testing.md). The engine must pass at least:
+
+1. Straight walk, no turns: progress, ETA and header totals update every second; no spurious alerts.
+2. Walk with turns: 200 m / 50 m / now stages each fire exactly once per maneuver; short segment skips earlier stages.
+3. Valhalla keep-left/right noise and < 15 m double turns are merged into one instruction.
+4. `/walk` failure: derived maneuvers from bearings, no street names, "approx." marker.
+5. Noisy urban-canyon track (Eixample, accuracy 30–60 m): no off-route trigger from noise; degraded fixes do not fire stages.
+6. Real off-route: reroute after ≥ 4 s; second deviation within 15 s waits for cooldown; error back-off 15/30/60 s.
+7. Route that doubles back on itself: snapping stays on the correct pass.
+8. Walking backwards: "Turn around" then reroute after 30 m.
+9. GPS jump (teleport) rejected; legitimate jump accepted after 3 consistent fixes.
+10. Heading: fast walk uses GPS course; stop → compass (if enabled) or north-up; no flapping around 1 m/s.
+11. Approach: S6 at 300 m, entrance matches route end; centroid-ended route picks the access on the approach side; extra `/walk` to that access.
+12. Only-just transitions ok → only_just → run → missed with realtime retarget; hysteresis holds.
+13. Missed train with no next train within 20 min → `/plan`; with next train → no `/plan`.
+14. Underground heuristic: fixes vanish near entrance → `WAITING` without a click.
+15. Boarding assumed at departure + 30 s; menu "Next train" undoes it within 120 s.
+16. On-board dead-reckoning with and without per-stop times; click "next stop" re-anchors; iMetro correction clamped to ±120 s; uncovered line (L9/L10) runs on timetable only.
+17. Get-off alert fires when departing the stop before the alighting stop; one-stop ride fires at boarding.
+18. In-station transfer (same station) vs out-of-station transfer (walk leg with streets).
+19. Exit selection toward the next walk leg; lift label when `kind = elevator` / `accessible`.
+20. Arrival within 20 m; poor accuracy uses the widened radius; location turns off after 30 s.
+21. Service alert on a line ahead: shown once, deduped by id; expired or past-leg alerts ignored.
+22. Cold restore in each state (`WALK`, `WAITING`, `ON_BOARD`, `EXITING`); journey older than 4 h discarded; on-board restore long after arrival asks for confirmation.
+23. Suspension gap (> 10 s tick gap) re-arms location and refetches realtime.
+24. Menu open/close (`FOREGROUND_*` events) never resets engine state.
+25. Deterministic replay: same events + same clock → identical state, view and alerts.
+
+---
+
+## 21. Open checks and assumptions
+
+**Open checks affecting the engine** (see [data-sources.md](./data-sources.md)):
+- #1 Planner FGC legs and OTP walk `steps` — decides how often the `/walk` call and the bearing fallback are used.
+- #2 Content of TMB `accessos` / `fisics` and mapping to planner station ids — entrance/exit selection and in-station transfer detection.
+- #3 iMetro line coverage (L9/L10) — on-board corrections and S6/S7 "scheduled" fallback.
+- #4 TMB metro alerts in the ATM feed — service-alert coverage.
+- #6 SDK location updates with the phone locked — whether `WALK` works locked (beta build test).
+- #7 `AppLocation.heading` presence and the compass prompt inside the Even app.
+
+**Assumptions made in this doc:**
+- `Leg.intermediateStops` entries carry at least name + location, optionally a scheduled time (exact shape in `shared/types.ts`).
+- `Leg.start` / `Leg.end` / `Itinerary.departure` / `arrival` are normalized to epoch ms before reaching the engine.
+- `TransferInfo` is displayed as opaque text; its fields are defined in [api-contract.md §3](./api-contract.md#3-types-sharedtypests).
+- Missing `AppLocation.accuracy` is treated as 20 m.
+- Barcelona metro tunnels may have mobile data coverage, but nothing in the engine depends on it.
+- All numeric defaults not marked "Brief" or attributed to prior art are initial guesses to be tuned with recorded tracks.

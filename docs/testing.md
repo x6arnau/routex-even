@@ -1,0 +1,464 @@
+# Routex – Test strategy
+
+**Status:** Draft v0.1 — 2026-12-04 (design only; no feature or test code exists yet)
+
+How Routex is tested, from fast unit tests on the navigation engine up to walking real Barcelona routes with G2 glasses. Read with [architecture](./architecture.md) (state machine, code layout), [data sources](./data-sources.md) (provider status and open checks), [decisions](./decisions.md) and the monorepo platform docs: [simulator](../../../docs/simulator.md), [submission](../../../docs/submission.md), [background lifecycle](../../../docs/background-lifecycle.md), [display](../../../docs/display.md).
+
+> Everything below is a **plan**. File names, npm scripts, URL parameters and fixture names are proposals for the implementation and may change when the code is written. Tools named here (Vitest, `@cloudflare/vitest-pool-workers`) are not installed yet.
+
+---
+
+## 1. Test pyramid
+
+| Layer | What | Tool | Runs where | When |
+|---|---|---|---|---|
+| 1. Unit – engine | `src/engine/*`, `src/store/*`, `src/map/quantize.ts`, `src/i18n/*`, page-budget checks of `src/glasses/screens/*` | Vitest (node env, fake timers) | Laptop / CI | Every change; `npm test` |
+| 2. Worker | `server/providers/*` adapters, `server/routes/*`, `server/lib/cache.ts`, `lib/cors.ts` | Vitest + recorded fixtures (optionally `@cloudflare/vitest-pool-workers` for the real `caches.default`) | Laptop / CI | Every change; `npm run test:worker` |
+| 3. HUD – simulator | Whole app in `evenhub-simulator` with the automation API, mock GPS replay and fixture-backed Worker | Node script driving `http://127.0.0.1:9898` | Laptop (CI later) | Before every PR that touches `src/glasses/*`; `npm run test:hud` |
+| 4. Hardware – QR sideload | Real glasses, real input timing, image transfer | `npm run dev` + `npm run qr` | Desk / short walks on the same Wi-Fi | UI changes, image pipeline changes |
+| 5. Hardware – private / beta build | Packaged `.ehpk`, locked phone, Android cold start, real GPS outdoors | `npm run pack` → `evenhub create/upload` → `evenhub promote … --to beta` | Barcelona field tests | Before every submission |
+
+Rule of thumb: logic bugs must be caught at layers 1–2; layer 3 proves the screens and gestures; layers 4–5 prove what the simulator cannot (BLE timing, fonts, LZ4 images, GPS, locked phone, Android process death).
+
+### Planned layout and scripts
+
+```
+tests/
+  unit/
+    engine/        journey.test.ts progress.test.ts offroute.test.ts heading.test.ts alerts.test.ts timing.test.ts
+    store/         journey-store.test.ts places.test.ts storage.test.ts
+    map/           quantize.test.ts minimap.test.ts
+    glasses/       page-budget.test.ts menu.test.ts input.test.ts
+    i18n/          parity.test.ts
+  worker/
+    providers/     tmb-planner.test.ts tmb-imetro.test.ts tmb-transit.test.ts fgc-gtfsrt.test.ts
+                   atm-alerts.test.ts transitous.test.ts valhalla.test.ts osrm.test.ts photon.test.ts
+    routes/        plan.test.ts walk.test.ts realtime.test.ts stations.test.ts alerts.test.ts geocode.test.ts
+    lib/           cache.test.ts cors.test.ts
+  hud/
+    run-hud.mjs    boots dev server + Worker (fixture mode) + simulator, runs scenarios
+    scenarios/     home.mjs route-options.mjs walk.mjs metro-trip.mjs transfer.mjs cold-restore.mjs
+  fixtures/        (see §8)
+```
+
+| Script (planned) | Command |
+|---|---|
+| `test` | `vitest run tests/unit` |
+| `test:worker` | `vitest run tests/worker` |
+| `test:hud` | `node tests/hud/run-hud.mjs` |
+| `fixtures:record` | `node scripts/record-fixtures.mjs` (needs `.dev.vars` with TMB keys; see §8.2) |
+
+---
+
+## 2. Unit tests – navigation engine (Vitest)
+
+All engine modules are pure TypeScript with an injected clock (`now()`) and injected location stream, so tests use `vi.useFakeTimers()` and synthetic fixes. Geometry helpers are tested with real Barcelona coordinates so metre-level maths is checked at 41.4° N.
+
+Default tunables (from the brief; tests import them from the same config object so a tuning change updates the tests):
+
+| Tunable | Default |
+|---|---|
+| Off-route distance | `max(25 m, fix.accuracy)` for ≥ 4 s |
+| Reroute rate limit | ≤ 1 reroute per 15 s |
+| Maneuver announcements | 200 m / 50 m / now |
+| Station approach | 300 m to the chosen entrance |
+| Arrival radius | 20 m |
+| "Only just" | `0 ≤ T_dep − (now + walk ETA + STATION_ACCESS_S) < 60 s` ([engine §14](./navigation-engine.md#14-only-just--run)) |
+| Minimap redraw | moved > 4 px or heading change > 6°, at most every ~3 s while walking |
+| Real-time polling | every 15–20 s, only in S6 `approach`, S7 `platform`, S9 `transfer` |
+| Journey restore window | ≤ 4 h |
+
+### 2.1 Snapping and progress (`engine/progress.ts`)
+
+| # | Case | Expected |
+|---|---|---|
+| P1 | Fix exactly on the polyline mid-segment | Snapped point equals the fix; `distanceAlongM` matches the hand-computed value ±0.5 m |
+| P2 | Fix 10 m to the side of a straight segment | Cross-track distance 10 m ±0.5 m; progress = projection |
+| P3 | Fix near a vertex joining two segments at 90° | Snaps to the nearer segment; no progress jump |
+| P4 | Route that doubles back (out-and-back street, U-shaped Eixample block) | Snapping uses a search window ahead of the last progress, so it does not jump to the return leg |
+| P5 | GPS jitter backwards by 3 m | Progress is monotonic (does not decrease by less than a jitter threshold) |
+| P6 | Fix with `accuracy` 60 m (urban canyon, Ciutat Vella) | Snapped but flagged low-confidence; no maneuver advance on that fix alone |
+| P7 | Remaining distance and ETA | Remaining metres and walking ETA match the leg geometry and the planned walking speed |
+| P8 | Maneuver announcements | Crossing 200 m, 50 m and "now" thresholds emits each announcement exactly once, even with fixes oscillating around the threshold |
+| P9 | Arrival | Within 20 m of the destination → `ARRIVED`; 21 m → still `WALK` |
+| P10 | polyline6 decode | Decoding a Valhalla polyline6 fixture gives the expected first/last coordinates |
+
+### 2.2 Off-route hysteresis (`engine/offroute.ts`)
+
+| # | Case | Expected |
+|---|---|---|
+| O1 | 30 m off for 3.9 s, then back on | Not off-route; timer resets |
+| O2 | 30 m off for 4.0 s (accuracy 10 m) | Off-route emitted once |
+| O3 | 35 m off with `accuracy` 40 m | Not off-route (threshold = max(25, 40) = 40 m) |
+| O4 | `accuracy` missing | Threshold falls back to 25 m |
+| O5 | Off-route, then returns on-route before reroute completes | Pending reroute cancelled; stays in `WALK` |
+| O6 | Single outlier fix 200 m away between two good fixes | Not off-route (needs ≥ 4 s sustained) |
+| O7 | No fixes for 10 s (GPS gap) | Neither on- nor off-route; P7 banner `Sin GPS` after `FIX_LOST_S` (15 s), S4 kept; no reroute |
+| O8 | Off-route during `ON_BOARD` / `WAITING` | Ignored (off-route only applies to `WALK`) |
+
+### 2.3 Reroute rate limit (`engine/journey.ts`)
+
+| # | Case | Expected |
+|---|---|---|
+| R1 | Off-route at t=0 | `WALK → REROUTING`, one `/walk` (or `/plan`) request |
+| R2 | Off-route again at t=10 s | No new request; next allowed at t=15 s |
+| R3 | Off-route persists to t=15 s | Second request at t ≥ 15 s |
+| R4 | Manual "Reroute" from the contextual menu (itemID 2) on S4 | At t=5 s after the previous one → allowed (`REROUTE_MANUAL_MIN_S` 5 s); at t=3 s → banner `Recalculando en 2s`, no request |
+| R5 | Reroute request fails (network) | Stays on the old route with the P4 banner `Sin ruta nueva · sigue la flecha`; retries no sooner than 15 s |
+| R6 | Reroute on a walk leg *to a station* | Re-plans the walk to the same entrance, keeps the chosen train if still catchable; otherwise re-plans the itinerary |
+
+### 2.4 Get-off and transfer alerts (`engine/alerts.ts`)
+
+Underground progress comes from scheduled / iMetro times plus manual confirmation (click = "I'm here / next stop").
+
+| # | Case | Expected |
+|---|---|---|
+| A1 | Ride of 5 stops; train departs stop 4 (the stop before alighting) | "Get off at next stop" fires on departure from stop 4, not earlier |
+| A2 | Ride of 1 stop | Alert fires on departure from the boarding stop |
+| A3 | Stops-remaining countdown | 5 → 4 → … → 1 as each stop's scheduled/realtime time passes |
+| A4 | Train delayed (realtime later than schedule) | Countdown follows realtime when present |
+| A5 | Manual confirm (click in S8) one stop ahead of the estimate | Estimate snaps to the confirmed stop; later stops re-timed from there |
+| A6 | Transfer leg next | "Get off" text becomes the transfer variant, then `TRANSFER` → S9 |
+| A7 | App paused (no ticks) across the alert time, then resumed | Alert shown on resume if the alighting stop is not yet passed; otherwise jump to `EXITING` / `TRANSFER` with a "you may have passed your stop" message |
+| A8 | Alert de-duplication | Each alert fires once per leg, including after a cold restore |
+
+### 2.5 "Only just / run" formula (`engine/timing.ts`)
+
+`slack = T_dep − (now + walkS + STATION_ACCESS_S)`; `only_just` if 0 ≤ slack < 60 s; `run` if slack < 0, the jog-pace slack ≥ 0 and remaining ≤ 600 m; else `missed` → retarget to the next train (decided, HUD S6). Formula and tunables: [navigation engine §14](./navigation-engine.md#14-only-just--run) (`STATION_ACCESS_S` 90 s, `RUN_SPEED_MPS` 2.5 m/s).
+
+| # | Walk ETA | Departure in | Expected |
+|---|---|---|---|
+| T1 | 120 s | 300 s | ok (slack 90) |
+| T2 | 120 s | 270 s | ok (slack 60, boundary) |
+| T3 | 120 s | 269 s | `only_just` (slack 59) |
+| T4 | 300 s (≈ 390 m) | 240 s | `run` if 390/2.5 + 90 ≤ 240; here 246 > 240 → `missed` → retarget to the next train |
+| T5 | Departure has `realtime: false` | — | Banner still shown but marked as scheduled time |
+| T6 | Next train list empty | — | No "next train" offer; banner text only |
+| T7 | State `TRANSFER` | — | `STATION_ACCESS_S` = 0 in the formula |
+
+### 2.6 Exit and entrance selection (`engine/journey.ts` + station data)
+
+| # | Case | Expected |
+|---|---|---|
+| E1 | Station with several `StationExit`s; next walk leg heads east | Exit nearest to the next walk leg's first point (or the destination for a final leg) |
+| E2 | Two exits within 5 m of each other | Deterministic tie-break (e.g. by `id`) |
+| E3 | Only OSM exits (FGC station) | Uses `source: 'OSM'` exits; name falls back to `ref` / street name |
+| E4 | No exit data at all | S10 shows "Exit: any" equivalent copy; walk leg starts at station location |
+| E5 | Entrance choice for the boarding station | Entrance nearest to the user along the walk leg; approach threshold (300 m) measured to that entrance |
+| E6 | Exit `kind: 'elevator'` vs `'stairs'` | Kind is passed through to S10 copy (e.g. "(lift)") |
+
+### 2.7 Journey state machine and restore (`engine/journey.ts`, `store/journey-store.ts`)
+
+| # | Case | Expected |
+|---|---|---|
+| J1 | Happy path walk + metro | `IDLE → PLANNING → READY → WALK → AT_STATION → WAITING → ON_BOARD → EXITING → WALK → ARRIVED`; each state maps to its screen (WALK→S4, AT_STATION→S6, WAITING→S7, ON_BOARD→S8, TRANSFER→S9, EXITING→S10, ARRIVED→S11) |
+| J2 | With transfer | `ON_BOARD → TRANSFER → WAITING → ON_BOARD` repeated per transfer |
+| J3 | Invalid transitions (e.g. `IDLE → ON_BOARD`) | Rejected; state unchanged; error logged |
+| J4 | Persistence | Every transition writes the journey to `localStorage` (eager) |
+| J5 | Cold restore, journey saved 30 min ago | Restored into `PAUSED`, then to the state matching time and position (e.g. `ON_BOARD` if the train should still be running) |
+| J6 | Cold restore, saved 4 h 01 min ago | Discarded; S1 `home` shown; no stale alerts |
+| J7 | Cold restore, corrupted JSON / unknown schema version | Discarded safely; no crash; S1 shown |
+| J8 | Cold restore while `ON_BOARD` but the scheduled arrival has passed | Moves to `EXITING` (or `TRANSFER`) and asks for confirmation |
+| J9 | `FOREGROUND_EXIT` / `FOREGROUND_ENTER` from opening the contextual menu | No state change, no teardown |
+| J10 | End route (menu itemID 5) | Journey cleared from storage; S1 shown |
+
+### 2.8 Other engine and view checks
+
+| Area | Cases |
+|---|---|
+| Heading (`engine/heading.ts`) | Speed ≥ 1 m/s with `heading` → GPS course; speed < 1 m/s and compass enabled → compass; neither → north-up; `heading` missing at speed → bearing from consecutive fixes (if implemented) or north-up; active source is reported for the HUD label |
+| Minimap throttle (`map/minimap.ts`) | Move 3 px & turn 5° → no redraw; move 5 px → redraw; two triggers 1 s apart → second deferred to ~3 s; sends are serialized (a fake bridge asserts no concurrent `updateImageRawData`) |
+| Quantize (`map/quantize.ts`) | Output is 4-bit (0–15), exact container size (e.g. 288×144), black background = 0 |
+| Real-time polling | Poller runs every 15–20 s only in S6/S7/S9; in `ON_BOARD` exactly one request per `ONBOARD_POLL_S` (60 s) for the next station; none elsewhere or while `PAUSED` |
+| Text cadence | Distance/ETA updates use `textContainerUpgrade` at most ~1/s; layout changes use `rebuildPageContainer` |
+| Input (`glasses/input.ts`) | Click as `undefined` eventType; click on `textEvent`, `listEvent` and `sysEvent`; swipe throttle ~300 ms; root double-tap → `shutDownPageContainer(1)`; non-root double-tap → back; `long_press` + release pair handled; click followed within 350 ms by `long_press` or `FOREGROUND_ENTER` → no `confirm` emitted (menu tap guard, HUD §7) |
+| Menu (`glasses/menu.ts`) | itemIDs 1 Overview, 2 Reroute, 3 Next train, 4 Alerts, 5 End route; ≤ 10 items; each `itemName` ≤ 32 UTF-8 bytes in **both** ES and EN; `menuObject` present on every navigation rebuild |
+| i18n parity | `es.ts` and `en.ts` have identical keys; no string contains emoji or glyphs outside the supported set in [display](../../../docs/display.md) |
+| Saved places / recents (`store/places.ts`) | Home + Work + ≤ 8 favourites; recents capped at 10, most recent first, de-duplicated by place |
+
+### 2.9 Page budget test (every screen)
+
+Each `src/glasses/screens/*.ts` exports a pure builder that returns the container description for a given view-model. `page-budget.test.ts` builds every screen (S1–S12, plus the menu variants and long-content cases: 20-item lists, longest Catalan station names, both languages) and asserts:
+
+- [ ] ≤ 4 image containers and ≤ 8 text/list containers; `containerTotalNum` equals the number passed
+- [ ] Exactly one container with `isEventCapture: 1`
+- [ ] Image containers 20–288 px wide, 20–144 px high; all containers inside 576×288
+- [ ] Unique `containerID` and `containerName` per page; IDs stable across rebuilds of the same screen (so `textContainerUpgrade` matches)
+- [ ] Text ≤ 1000 chars on create/rebuild, ≤ 2000 on upgrade; content fits its box measured with `@evenrealities/pretext` (27 px line height)
+- [ ] Lists ≤ 20 items, each ≤ 64 chars; long names truncated with `pxTruncate`
+- [ ] `textColor` 0–4, `borderColor` 0–15, `borderWidth` 0–5, `borderRadius` 0–10
+- [ ] `zOrderIndex` either on all containers with unique values or on none
+- [ ] `menuObject` with items 1–5 is present on every build of S4–S10, S5, S4t, S5t and the S8 P1-alert rebuild, and absent on S1, S2, S3 (including loading and re-plan variants), S11 and every S12 variant
+- [ ] No emoji code points in any string
+- [ ] SDK objects are class instances (`new TextContainerProperty(...)` etc.), not literals
+
+---
+
+## 3. Worker tests (adapters, routes, cache)
+
+The Worker adapters turn upstream responses into the normalized types in `shared/types.ts`. Tests feed **recorded fixtures** (§8) through a stubbed `fetch` and compare the output with golden files in `tests/fixtures/expected/`. No test hits the network.
+
+### 3.1 Adapter mapping
+
+| Adapter | Fixture input | Assertions |
+|---|---|---|
+| TMB planner → `Itinerary[]` | `tmb/planner/*.json` | ≤ 3 itineraries; `legs[].mode` only `WALK`/`SUBWAY`; `line` like `L3`; `agency` `TMB` (or `FGC` if the planner returns FGC legs – Open check 1); `departure`/`arrival`/`durationS`/`walkDistanceM`/`transfers` consistent with legs; `summary` = line chain only, e.g. `L3 » L5` (HUD adds duration and walk time); `intermediateStops` preserved for alert timing |
+| TMB planner walk `steps` → `Maneuver[]` | `tmb/planner/*-with-steps.json` (if Open check 1 confirms steps) | `relativeDirection` mapped to `direction` (left/right/slight/sharp/straight/uturn); `streetName` → `street`; `distance` → `distanceM`; unknown values → `continue` |
+| TMB planner errors | `tmb/planner/nopath.json`, `403.json` | `error.noPath` → empty `data` with a typed error code; 403 → upstream auth error (never echoes keys) |
+| TMB iMetro → `Arrival[]` | `tmb/imetro/*.json` | `temps_arribada` (epoch ms) → `at`; `nom_linia` → `line`; `desti_trajecte` → `headsign`; `codi_via` → `track`; `realtime: true`; `source: 'tmb-imetro'`; sorted by `at`; past arrivals dropped |
+| TMB iMetro missing line (L9/L10) | `tmb/imetro/no-l9.json` | Empty list → client falls back to scheduled times (`realtime: false`) |
+| TMB transit `accessos` / `fisics` → `StationExit[]` | `tmb/transit/accessos-*.geojson`, `fisics-*.geojson` | GeoJSON EPSG:4326 point → `location`; physical access type → `kind`; `source: 'TMB'` (exact field names are Open check 2 – fixtures recorded once keys exist) |
+| TMB transit `corresp` → `TransferInfo[]` | `tmb/transit/corresp-*.geojson` | Lines and target station preserved |
+| FGC GTFS-RT trip updates → `Arrival[]` | `fgc/gtfs-rt/tripupdates-*.pb` + `fgc/gtfs-static/` subset | Only L6/L7/L8/L12 stops; stop time update → `at`; `realtime: true`; `source: 'fgc-gtfsrt'` |
+| FGC / ATM GTFS-RT alerts → `ServiceAlert[]` | `fgc/gtfs-rt/alerts-*.pb`, `atm/alerts-*.pb` | `lines` filtered to v1 metro lines; `activeFrom`/`activeTo` from active periods; `header`/`description` translation chosen by app language with fallback |
+| Transitous plan → `Itinerary[]` (fallback) | `transitous/plan-*.json` | Same shape as TMB mapping; walk steps not used for turn-by-turn |
+| Valhalla → `WalkRoute` | `valhalla/route-*.json` | polyline6 geometry; maneuver types → `Maneuver.type`/`direction`; instructions kept in the request language |
+| OSRM foot → `WalkRoute` (fallback) | `osrm/route-*.json` | `type`/`modifier`/`name` → `Maneuver` |
+| Photon → `Place[]` | `photon/*.json` | Results outside bbox `0.15,40.5,3.35,42.9` dropped; `railway=construction` dropped |
+
+### 3.2 FGC GTFS-RT sanitising (PHP prefix)
+
+On 2026-12-04 FGC's `tripupdates.pb` started with 1,366 bytes of PHP warning HTML before the protobuf. The Worker must strip or reject it.
+
+| # | Fixture | Expected |
+|---|---|---|
+| F1 | `tripupdates-clean.pb` | Decodes; arrivals produced |
+| F2 | `tripupdates-php-prefix.pb` (real capture, 1,366-byte HTML prefix) | Prefix stripped, decodes to the same entities as the clean payload; warning logged without the body |
+| F3 | Synthetic: HTML prefix of other lengths / leading whitespace | Same as F2 |
+| F4 | Body is HTML only (no protobuf) | Upstream error; last good cached response served with `stale: true` if present, else error envelope |
+| F5 | Empty body / truncated protobuf | Same as F4 |
+| F6 | ODS catalogue lookup (`/records?limit=1` → `results[0].file.url`) | URL extracted; lookup cached; missing `file.url` → upstream error |
+| F7 | 429 / quota exhausted (`x-ratelimit-*` headers) | Serves stale cache; does not retry in a loop |
+
+Decoding validation: after stripping, the decoded `FeedMessage` must have a header with a `gtfs_realtime_version` and a timestamp; otherwise treat it as F4.
+
+### 3.3 Routes, envelope, cache, security
+
+| Area | Cases |
+|---|---|
+| Envelope | Success = `{ data, source, fetchedAt, stale? }`; error = `{ error: { code, message }, status }` with matching HTTP status |
+| Validation | Bad `from`/`to` (not `lat,lon`, out of range) → 400; unknown `:stationCode` → 404 |
+| Cache TTLs | plan 60 s, walk 10 min, realtime 15 s, exits/stations/transfers 7 d, alerts 60 s, poi 24 h – asserted by advancing a fake clock against the cache layer |
+| Negative caching | Upstream "no result" cached briefly; upstream 5xx not cached as success |
+| Stale fallback | Upstream down + cached value → `stale: true` |
+| CORS | Preflight `OPTIONS` answers with the configured origin, `GET` only, `Content-Type` |
+| Secrets | No response body, header or log line contains `TMB_APP_ID`/`TMB_APP_KEY` values (TMB planner echoes `requestParameters` – the adapter must drop it) |
+| Privacy | Request logs contain no full coordinates or query text (see [privacy](./privacy.md)) |
+| Upstream etiquette | FOSSGIS/Transitous/Photon requests carry the app User-Agent; Worker-side rate limit (≤ 1 req/s for FOSSGIS) enforced |
+
+---
+
+## 4. HUD tests in the simulator
+
+The simulator (`@evenrealities/evenhub-simulator` ^0.9.5, already pinned in `package.json`) renders the glasses page and exposes an automation API. It has **no GPS, no permissions and no background lifecycle** (see [simulator](../../../docs/simulator.md)), so Routex supplies position and time itself.
+
+### 4.1 Mock GPS replay (dev only)
+
+`src/location/mock-gps.ts` replaces the SDK location stream when URL parameters are present. It is only bundled when `import.meta.env.DEV` is true; a build check asserts the production bundle contains no `mockGps` string. Proposed parameters:
+
+| Param | Example | Meaning |
+|---|---|---|
+| `mockGps` | `sants-sagrada` | Replay `tests/fixtures/traces/<id>.json` (served by Vite in dev); `route` = synthesize a walk along the active walk leg at 1.4 m/s with ±5 m noise |
+| `speed` | `4` | Playback multiplier (1 = real time) |
+| `lat`, `lng`, `acc` | `41.3791,2.1402,8` | Static fix instead of a trace |
+| `now` | `2026-12-04T08:30:00+01:00` | Fake clock start (so recorded planner/iMetro fixtures stay "in the future") |
+| `fixtures` | `1` | Worker client asks the Worker to answer from recorded fixtures (`X-Routex-Fixture` header or a dev-only Worker var) |
+| `gpsGap` | `120-180` | Drop fixes between those trace seconds (tunnel / GPS loss) |
+| `heading` | `off` | Strip `heading` from fixes to test the north-up fallback |
+| `offroute` | `150` | Inject a deviation after N metres, to exercise reroute |
+
+The same set is listed in [architecture §11.1](./architecture.md#111-mock-gps-and-clock-locationmock-gpsts).
+
+The same parameters work in QR sideload (the dev server serves the traces), which is how routes are rehearsed on hardware at a desk.
+
+### 4.2 Running
+
+```bash
+# Terminal 1 – app + Worker (Worker in fixture mode)
+npm run dev
+
+# Terminal 2 – simulator with automation, replaying a trace 4× faster
+evenhub-simulator "http://localhost:5173/?mockGps=sants-sagrada&speed=4&now=2026-12-04T08:30:00%2B01:00&fixtures=1" --automation-port 9898
+
+# Probe
+curl http://127.0.0.1:9898/api/ping
+curl -o s1.png http://127.0.0.1:9898/api/screenshot/glasses
+curl "http://127.0.0.1:9898/api/console?since_id=0"
+curl -X POST http://127.0.0.1:9898/api/input -H "Content-Type: application/json" -d '{"action":"click"}'
+```
+
+`tests/hud/run-hud.mjs` automates this: start processes → wait for the app's readiness log line (`[routex] ready`, proposed) via `GET /api/console` (input is dropped before the first capture container exists) → run scenarios → kill the simulator (there is no shutdown endpoint).
+
+### 4.3 Scenarios
+
+Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB) and console log lines emitted by the view layer (e.g. `[routex] screen=S4`), not timing.
+
+| Scenario | Steps (`POST /api/input`) | Assert |
+|---|---|---|
+| Boot | — | No console errors; something lit; `screen=S1`; first-run copy on S12 if no Home saved |
+| Root exit | `double_click` on S1 | `shutDownPageContainer(1)` called (console) |
+| Destinations | `click` "Saved places" → `down`×2 → `click` | S2 → S3 with ≤ 3 options |
+| Route options | `down` → `click` | S4 (walk) or S6 depending on start position |
+| Walk | replay trace | Turn arrow + distance update; minimap region lit (bottom-right 288×144); upgrade cadence ≤ 1/s in log |
+| Overview | `click` in S4 | S5: all four image quadrants eventually lit; header shows ETA |
+| Off-route | trace with deliberate detour | `REROUTING` logged once; next reroute ≥ 15 s later |
+| Approach | trace reaches < 300 m of entrance | S6 with entrance name and arrivals (fixture); "only just" banner with a tight `now` |
+| Platform → on board | `click` ("I'm here") | S7 → S8; stops-remaining countdown; "Get off at next stop" at the right fake time |
+| Transfer | Diagonal fixture route | S9 with "Change to …" and next trains |
+| Exit + arrive | continue trace | S10 exit name → S4 → S11 |
+| Contextual menu | `context_menu` → `down`… → `click` on each item | Items 1–5 act as specified; menu still present after any rebuild |
+| Back | `double_click` on S3, S5 | Goes back, does not exit |
+| Long press | `long_press` + `long_press_release` | Visible feedback per the HUD spec's assigned action |
+| Cold restore | Seed `localStorage` with a saved journey (via a dev-only param, e.g. `seedJourney=onboard-l5`), reload | Resumes in the right screen; 4 h+ seed → S1 |
+| Offline | Worker stopped mid-route | S12 "no network" banner; navigation continues on cached route |
+| Image fallback | Force image send failure (dev flag) | Text-only HUD still usable |
+
+Also run every scenario once with `lang=es` and once with `lang=en` (or the app setting), and save glasses screenshots per screen as store-screenshot candidates.
+
+Simulator limits to remember: clicks arrive as `sysEvent` (hardware sends `textEvent`/`listEvent`, covered by unit tests); LZ4 images are not decompressed and image timing is not realistic; fonts differ, so text fit is confirmed on hardware.
+
+---
+
+## 5. Hardware: QR sideload (`npm run qr`)
+
+Good for: real fonts and text fit, real input on temples and R1 ring, swipe throttle feel, image transfer speed (minimap, overview), brightness of `textColor` levels, readability while walking a few blocks.
+
+Limitations:
+
+| Limitation | Consequence |
+|---|---|
+| Dev WebView dies when the phone locks or the Even app goes to the background (often blank on resume) | Cannot test locked-phone navigation, resume, or long rides |
+| Phone must reach the laptop's dev server and `wrangler dev` (port 3001) over the LAN | Only near the Wi-Fi; outdoor tests would need laptop + phone hotspot and are not representative |
+| iOS: `navigator.geolocation` is blocked on LAN dev URLs | Routex uses the SDK location API anyway; whether SDK location works in a sideload without a packaged `location` permission is unverified – use `mockGps` traces when it does not |
+| No Android cold start, no beta-equivalent keep-alive | Covered only by beta builds |
+
+Checklist per session: every screen readable at a glance; nothing clipped (longest station names, ES and EN); arrows and glyphs render; minimap redraw not sluggish; every gesture gives visible feedback.
+
+---
+
+## 6. Beta build tests (review checklist)
+
+Field tests and pre-submission checks use a packaged build pointing at a deployed staging Worker (`VITE_WORKER_URL`). Only a beta build validates locked-phone behaviour.
+
+```bash
+npm run pack                                   # build + evenhub pack (--sdk-ver 0.0.16)
+evenhub upload routex.ehpk -m "Field test N"   # evenhub create … the first time
+evenhub promote <version> --to beta
+```
+
+| Review requirement ([submission](../../../docs/submission.md)) | Routex test | Pass |
+|---|---|---|
+| Renders in reasonable time when launched from the glasses, phone locked | Lock phone, launch Routex from the glasses menu | S1 (or restored journey) within a few seconds; no black screen, no endless spinner |
+| Core flow with glasses/ring input only | Locked phone: S1 → Saved place → S3 → start → walk a block | Works without touching the phone |
+| Every gesture has visible feedback | Each gesture on each screen | Visible change or acknowledgement every time |
+| Long-running task keeps running | Phone locked **5 min** during an active walk or ride | Distance/countdown keep updating; alerts fire; Open check 6 (location while locked) answered and recorded |
+| Responsive after 2 min idle | Leave S7 `platform` idle 2 min | Next input acts immediately; arrivals refreshed |
+| Unlock → other app → re-lock doesn't break the session | During WALK | Journey continues |
+| First run, no black screen; setup remembered | Fresh install with no Home | S12 first-run copy ("Open Routex on your phone to save Home"); after saving, never asked again |
+| Root double-tap = `shutDownPageContainer(1)`; WebView closes; Conversate launches afterwards | On S1 | System exit dialog; another first-party app starts without restarting the glasses |
+| Permissions used and covered by privacy policy | Review `app.json` | `location` + `network` only; whitelist = Worker origin, `https://eines.icgc.cat`, `https://geoserveis.icgc.cat`, `https://tiles.openfreemap.org`; covered by [privacy](./privacy.md) |
+| Not emergency routing | Listing and in-app copy | No emergency claims |
+
+Platform-specific:
+
+| Test | How | Pass |
+|---|---|---|
+| Android cold restart | Mid-route (ON_BOARD), open several heavy apps or use developer options "Don't keep activities" / stop the Even app process, then relaunch Routex | Resumes the journey (< 4 h) in the correct state; no duplicate alerts |
+| Android cold restart > 4 h | Change the saved timestamp in a debug build, or wait | Journey discarded, S1 shown |
+| iOS background | Lock 5 min, Even app backgrounded | WebView keeps running; location re-armed on foreground if it stopped |
+| Network loss | Airplane mode 30 s mid-walk | S12 banner; navigation continues; recovers without restart |
+
+---
+
+## 7. Barcelona field tests
+
+Run with a beta (or private) build, real GPS, glasses on. Fares and accessible routing are out of scope for v1.
+
+| ID | Route | Expected v1 itinerary | Exercises | Watch for |
+|---|---|---|---|---|
+| FT1 | Sants Estació → Sagrada Família | L5 direct; alternative L3 → Diagonal → L5 | S3 options (≤ 3), entrance choice at Sants, iMetro arrivals (L5), get-off alert, exit choice at Sagrada Família (several accesses) | Whether the planner ranks L5 direct first |
+| FT2 | Plaça Espanya → Park Güell area | L3 Espanya → Lesseps or Vallcarca, then long uphill walk | Long walk turn-by-turn, outdoor stairs/escalators, deliberate wrong turn → reroute, minimap and overview | GPS on steep narrow streets; Valhalla maneuver quality |
+| FT3 | Plaça Catalunya → Sarrià | FGC L6 Catalunya → Sarrià | FGC legs, FGC GTFS-RT arrivals, OSM-based entrances/exits (FGC Catalunya entrance differs from TMB's) | Whether the planner returns FGC legs (Open check 1); S-line trains (S1/S2) sharing the trunk – record how they appear and whether v1 should accept them |
+| FT4 | Liceu → Avinguda Tibidabo via Diagonal / Provença | L3 Liceu → Diagonal, walk to FGC Provença, FGC L7 → Av. Tibidabo; variant: L5 ↔ L3 change inside Diagonal | S9 transfer guidance, cross-operator transfer, corridor walk without GPS, transfer alert | Transfer time realism; `corresp` data quality |
+| FT5 | Sants Estació → Aeroport T1 | L5 → Collblanc, L9 Sud → Aeroport T1 | Missing realtime (L9 not in iMetro per community – Open check 3): scheduled times with clear "scheduled" marker; long underground ride with manual confirm; deep-station transfer | Planner may prefer Rodalies (out of v1): mode filter must keep it metro-only |
+| FT6 | Plaça Catalunya → Palau de la Música (walk only) | Walk ~10 min through Ciutat Vella | Pure walking, urban-canyon GPS (high `accuracy` values), off-route hysteresis, arrival radius | False off-route triggers |
+| FT7 | Any FT1–FT5 with Android cold restart mid-ride | — | Restore after process death, alert de-duplication | — |
+| FT8 (optional) | Short ride on L10 or L11 | — | iMetro coverage probe (Open check 3) | Record raw responses |
+
+### 7.1 What to record
+
+| Item | How | Use |
+|---|---|---|
+| GPS trace | Dev-only "Record trace" toggle in phone Settings writes every `AppLocation` (`latitude`, `longitude`, `accuracy`, `speed`, `heading`, `timestamp`) to a JSON file the tester exports | Committed to `tests/fixtures/traces/` for replay (§4.1) |
+| Raw upstream responses | Staging Worker in "record" mode (dev var) stores planner, iMetro, FGC GTFS-RT, alerts and walk responses for the session | `tests/fixtures/<provider>/` (keys scrubbed) |
+| Event log | In-app ring buffer of state transitions, alerts, reroutes, poll requests and image send durations; exported from phone Settings | Compare against acceptance criteria |
+| Ground truth | Tester notes (or a click marker) for actual train departure/arrival at each stop and the exit actually used | Tune alert timing and progress estimation |
+| HUD photos/screens | Photo through the lens for readability issues; simulator screenshots for the same state | Copy and layout fixes |
+| Battery | Phone and glasses battery % at start/end, minutes navigated | Track only; no v1 target yet |
+| Answers to open checks | Fill in [data sources](./data-sources.md) open checks 1–7 with date and evidence | Close open checks |
+
+Trace hygiene: start and stop recording at stations or public places, never at home or work, and review a trace before committing it (it is precise location data).
+
+### 7.2 Acceptance criteria (v1)
+
+| Area | Criterion |
+|---|---|
+| Planning | FT1–FT5 each return ≥ 1 walk + metro itinerary using only v1 lines; ≤ 3 options shown |
+| Walking | Every turn announced at ~200 m / 50 m / now; no missed turn on FT2/FT6 attributable to the app |
+| Off-route | Deliberate detour detected within ~4–6 s; new route within 15 s; ≤ 1 false off-route per 10 min of walking on FT6 |
+| Station approach | S6 appears within 300 m of the entrance with the correct entrance name |
+| Live arrivals | Arrivals shown for TMB lines covered by iMetro and for FGC L-lines; uncovered lines (L9 Sud) show scheduled times clearly marked |
+| Get-off / transfer alerts | Fired after departing the stop before the alighting stop on ≥ 9 of 10 rides; never after the alighting stop when the user has confirmed progress |
+| "Only just" | Banner appears whenever walk ETA + 60 s > departure; next train offered |
+| Exit | Suggested exit is the one nearest the onward walk on FT1, FT3, FT4 |
+| Resume | FT7 resumes the correct state; no duplicate alerts |
+| Locked phone | Beta checklist in §6 passes on one iOS and one Android phone |
+| Stability | No crash or black screen in a full FT1–FT6 session; HUD responsive after 2 min idle |
+| Rate limits | Worker logs show real-time polling only in S6/S7/S9 and ≤ 1 reroute per 15 s |
+
+---
+
+## 8. Test data fixtures
+
+### 8.1 Layout
+
+```
+tests/fixtures/
+  tmb/
+    planner/       sants-sagrada-familia.json  espanya-lesseps.json  catalunya-sarria.json
+                   liceu-avtibidabo.json  sants-aeroport-t1.json  nopath.json  403.json
+    imetro/        sants-l5.json  diagonal-l3-l5.json  no-l9.json
+    transit/       accessos-<grup>.geojson  fisics-<grup>-<acces>.geojson  corresp-<linia>-<estacio>.geojson
+  fgc/
+    gtfs-rt/       tripupdates-clean.pb  tripupdates-php-prefix.pb  alerts-sample.pb  ods-records.json
+    gtfs-static/   (L6/L7/L8/L12 subset: stops.txt routes.txt trips.txt stop_times.txt)
+    exits-osm.geojson               (subset of the build-time railway=subway_entrance extract)
+  atm/             alerts-sample.pb  tripupdates-sample.pb
+  transitous/      plan-catalunya-sarria.json
+  valhalla/        route-espanya-parkguell.json  route-catalunya-palau.json
+  osrm/            route-catalunya-palau.json
+  photon/          sagrada-familia.json  hospital.json  construction-filter.json
+  icgc/            autocompletar-*.json  cerca-*.json  invers-*.json
+  tiles/
+    icgc-contextmaps/16/<x>/<y>.pbf     (few tiles around FT routes, for map render tests)
+  traces/          ft1-sants-sagrada.json  ft2-espanya-parkguell.json  ft6-catalunya-palau.json  synthetic-detour.json
+  journeys/        onboard-l5.json  transfer-diagonal.json  expired-4h.json  corrupt.json   (seeds for restore tests)
+  expected/        normalized golden outputs per adapter (Itinerary[], Arrival[], StationExit[], WalkRoute, Place[], ServiceAlert[])
+```
+
+### 8.2 Rules
+
+- **Recording:** `scripts/record-fixtures.mjs` (planned) calls upstreams with the real `TMB_APP_ID`/`TMB_APP_KEY` from `.dev.vars` and writes raw responses. It **scrubs** `app_id`, `app_key` and any echoed `requestParameters` before writing; a unit test greps `tests/fixtures/` for the key values and for `app_key=`.
+- **Time:** fixtures store their capture time in a sidecar `<name>.meta.json` (`capturedAt`, `url` without keys, `provider`). Tests use `now` = `capturedAt` so arrivals are in the future.
+- **Size:** keep binary fixtures small (GTFS-RT samples < 100 KB, static GTFS subset only for v1 lines); no full GTFS zips or PBF extracts in git.
+- **Licences:** fixtures are derived from TMB, FGC (CC BY 4.0), ATM, ICGC (CC BY 4.0) and OSM (ODbL) data; keep source and date in the sidecar, as their terms require citing source and last-update date.
+- **Synthetic fixtures** (e.g. `synthetic-detour.json`, PHP-prefix variants) are marked `"synthetic": true` in the sidecar.
+- **Refresh:** re-record when an upstream schema change breaks the Worker in staging; review the golden diff by hand.
+
+---
+
+## 9. Open items
+
+- Final names of readiness/screen log lines and dev URL parameters (to be fixed in the HUD code).
+- How S-line trains on the FGC trunk are handled in v1 (FT3).
+- TMB fixtures for `accessos`/`fisics`/`corresp` and planner `steps` can only be recorded after the TMB keys exist (Open checks 1–2).
