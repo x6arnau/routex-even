@@ -3,7 +3,7 @@
 // - Swipes are throttled to one per 300 ms.
 // - A click within 350 ms after a menu selection is dropped: the tap that closes the OS menu
 //   must not also act on the page.
-// - listEvent carries the highlighted index.
+// - listEvent carries the highlighted index (absent = 0: protobuf omits default values).
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 
 export type HudCommand =
@@ -45,8 +45,10 @@ export class InputMapper {
     switch (type) {
       case OsEventTypeList.CLICK_EVENT: {
         if (at - this.lastMenuAt < MENU_CLICK_GUARD_MS) return { type: 'none' };
-        const index = event.listEvent?.currentSelectItemIndex;
-        return index === undefined || index === null ? { type: 'click' } : { type: 'click', listIndex: Number(index) };
+        if (!event.listEvent) return { type: 'click' };
+        // Index 0 is the protobuf default and is omitted from the payload (simulator 0.9.5).
+        const index = event.listEvent.currentSelectItemIndex;
+        return { type: 'click', listIndex: index === undefined || index === null ? 0 : Number(index) };
       }
       case OsEventTypeList.DOUBLE_CLICK_EVENT:
         return { type: 'doubleClick' };

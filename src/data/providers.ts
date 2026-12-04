@@ -1,0 +1,124 @@
+// Provider interfaces (architecture §4). They import only shared/types.ts so the Worker adapters
+// can `import type` them. Client implementations:
+//   - dev:   src/dev/fixture-client.ts (fixtures=client / scenario=…; no network)
+//   - prod:  src/data/worker-client.ts (slice 3); until then createUnavailableProviders()
+import type {
+  ApiEnvelope,
+  ApiErrorCode,
+  Arrival,
+  Itinerary,
+  LatLon,
+  Place,
+  ServiceAlert,
+  StationExit,
+  TransferInfo,
+  WalkRoute,
+} from '../../shared/types';
+
+export interface RequestOptions {
+  /** Superseded requests are aborted (e.g. a newer reroute). */
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+// ---------- Routing: transit itineraries (walk + metro in v1) ----------
+export interface PlanRequest {
+  from: LatLon;
+  to: LatLon;
+  /** Epoch ms from the injected clock; sent as ISO 8601, the Worker converts to Europe/Madrid. */
+  time: number;
+  arriveBy: boolean;
+}
+
+export interface RoutingProvider {
+  /** Up to 3 itineraries, best first. Empty array = no route (not an error). */
+  plan(req: PlanRequest, opts?: RequestOptions): Promise<ApiEnvelope<Itinerary[]>>;
+}
+
+// ---------- Walking: geometry + turn-by-turn maneuvers ----------
+export interface WalkProvider {
+  walk(from: LatLon, to: LatLon, opts?: RequestOptions): Promise<ApiEnvelope<WalkRoute>>;
+}
+
+// ---------- Real-time departures ----------
+/** Which real-time source a station uses. */
+export type StationRef =
+  | { agency: 'TMB'; stationCode: string } // → GET /realtime/metro/:stationCode (iMetro)
+  | { agency: 'FGC'; stopId: string }; // → GET /realtime/fgc/:stopId (GTFS-RT)
+
+export interface RealtimeProvider {
+  /** Next departures at a station. `Arrival.realtime === false` means scheduled only. */
+  arrivals(station: StationRef, opts?: RequestOptions): Promise<ApiEnvelope<Arrival[]>>;
+}
+
+// ---------- Static station data ----------
+export interface StationProvider {
+  exits(stationId: string, opts?: RequestOptions): Promise<ApiEnvelope<StationExit[]>>;
+  transfers(stationId: string, opts?: RequestOptions): Promise<ApiEnvelope<TransferInfo[]>>;
+}
+
+// ---------- Geocoding ----------
+export interface GeocodeQuery {
+  text: string;
+  /** Rounded to ~0.01° before it leaves the device. */
+  focus?: LatLon;
+  /** ICGC `size` ≤ 40; UI uses 5. */
+  limit?: number;
+}
+
+export interface GeocodeProvider {
+  search(q: GeocodeQuery, opts?: RequestOptions): Promise<Place[]>;
+  reverse(at: LatLon, opts?: RequestOptions): Promise<Place | null>;
+}
+
+// ---------- Service alerts ----------
+export interface AlertsProvider {
+  /** Active or upcoming disruptions for the given line names (e.g. ['L1', 'L6']). */
+  alerts(lines: string[], opts?: RequestOptions): Promise<ApiEnvelope<ServiceAlert[]>>;
+}
+
+/** Everything the runtime needs, in one bag (the effect runner's dependency). */
+export interface Providers {
+  routing: RoutingProvider;
+  walk: WalkProvider;
+  realtime: RealtimeProvider;
+  stations: StationProvider;
+  alerts: AlertsProvider;
+  geocode?: GeocodeProvider;
+  /** Short name for logs, e.g. `fixtures`, `worker`, `unavailable`. */
+  name: string;
+}
+
+/** Client-side failure codes: the API's, plus transport failures. */
+export type ProviderErrorCode = ApiErrorCode | 'OFFLINE' | 'TIMEOUT' | 'ABORTED' | 'NOT_CONFIGURED';
+
+export class ProviderError extends Error {
+  constructor(
+    readonly code: ProviderErrorCode,
+    message: string = code,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'ProviderError';
+  }
+}
+
+export function errorCode(error: unknown): ProviderErrorCode {
+  return error instanceof ProviderError ? error.code : 'INTERNAL';
+}
+
+/**
+ * Production placeholder until the Worker client lands (slice 3): every call fails with
+ * NOT_CONFIGURED, so planning shows the S12 error card instead of hanging.
+ */
+export function createUnavailableProviders(): Providers {
+  const fail = <T>(): Promise<T> => Promise.reject(new ProviderError('NOT_CONFIGURED', 'no data provider configured'));
+  return {
+    name: 'unavailable',
+    routing: { plan: () => fail() },
+    walk: { walk: () => fail() },
+    realtime: { arrivals: () => fail() },
+    stations: { exits: () => fail(), transfers: () => fail() },
+    alerts: { alerts: () => fail() },
+  };
+}
