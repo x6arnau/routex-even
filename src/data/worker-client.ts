@@ -1,0 +1,153 @@
+// Provider implementations against the Routex Worker (api-contract §2, §4, §7).
+// - Times: ISO 8601 with offset from the injected clock (never Date.now()), so fake-clock runs
+//   and the Worker agree on "now".
+// - Timeouts: 12 s for /plan, 6 s for the rest (§2.12).
+// - Retries: one, after a network error or a 5xx (1 s backoff), or after a 429 that asks for
+//   ≤ 10 s; never after any other 4xx.
+// - Supersede: a newer /plan or /walk aborts the previous one of the same kind.
+// - Failures become ProviderError with the ApiError code (or OFFLINE / TIMEOUT / ABORTED).
+import { isApiError, type ApiEnvelope, type Arrival, type Itinerary, type LatLon, type ServiceAlert, type StationExit, type TransferInfo, type WalkRoute } from '../../shared/types';
+import { ProviderError, type PlanRequest, type Providers, type ProviderErrorCode, type RequestOptions, type StationRef } from './providers';
+
+export const PLAN_TIMEOUT_MS = 12_000;
+export const DEFAULT_TIMEOUT_MS = 6_000;
+export const RETRY_BACKOFF_MS = 1_000;
+export const MAX_RETRY_AFTER_S = 10;
+
+export interface WorkerClientOptions {
+  /** '/v1' (dev proxy) or 'https://routex-api.<sub>.workers.dev/v1'. */
+  apiBase: string;
+  /** Injected clock (epoch ms). */
+  now: () => number;
+  fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const coord = (p: LatLon) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
+
+/** Epoch ms → ISO 8601 with an explicit UTC offset ('Z'). */
+export function isoTime(epochMs: number): string {
+  return new Date(epochMs).toISOString();
+}
+
+type Kind = 'plan' | 'walk' | 'realtime' | 'stations' | 'alerts';
+
+interface Attempt {
+  ok: boolean;
+  /** Retry decision for a failed attempt. */
+  retry?: { afterMs: number };
+  error?: ProviderError;
+  body?: unknown;
+}
+
+export function createWorkerProviders(options: WorkerClientOptions): Providers {
+  const base = options.apiBase.replace(/\/+$/, '');
+  const doFetch = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const inFlight = new Map<Kind, AbortController>();
+
+  async function attempt(url: string, timeoutMs: number, signal: AbortSignal): Promise<Attempt> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onAbort = () => controller.abort();
+    signal.addEventListener('abort', onAbort);
+    try {
+      const res = await doFetch(url, { method: 'GET', signal: controller.signal });
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        body = null;
+      }
+      if (res.ok) return { ok: true, body };
+      const status = res.status;
+      const api = isApiError(body) ? body.error : undefined;
+      const code: ProviderErrorCode = api?.code ?? (status >= 500 ? 'INTERNAL' : 'BAD_REQUEST');
+      const error = new ProviderError(code, api?.message ?? `HTTP ${status}`, status);
+      if (status >= 500) return { ok: false, error, retry: { afterMs: RETRY_BACKOFF_MS } };
+      if (status === 429) {
+        const after = api?.retryAfterS ?? Number(res.headers.get('Retry-After') ?? NaN);
+        if (Number.isFinite(after) && after <= MAX_RETRY_AFTER_S) return { ok: false, error, retry: { afterMs: Math.max(RETRY_BACKOFF_MS, after * 1000) } };
+      }
+      return { ok: false, error };
+    } catch {
+      if (signal.aborted) return { ok: false, error: new ProviderError('ABORTED', 'superseded or cancelled') };
+      if (timedOut) return { ok: false, error: new ProviderError('TIMEOUT', `no answer in ${timeoutMs} ms`) };
+      return { ok: false, error: new ProviderError('OFFLINE', 'network error'), retry: { afterMs: RETRY_BACKOFF_MS } };
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  async function get<T>(kind: Kind, path: string, timeoutMs: number, opts: RequestOptions = {}, supersede = false): Promise<ApiEnvelope<T>> {
+    const controller = new AbortController();
+    if (supersede) {
+      inFlight.get(kind)?.abort();
+      inFlight.set(kind, controller);
+    }
+    const external = opts.signal;
+    const onAbort = () => controller.abort();
+    if (external) {
+      if (external.aborted) controller.abort();
+      else external.addEventListener('abort', onAbort);
+    }
+    const url = `${base}${path}`;
+    const timeout = opts.timeoutMs ?? timeoutMs;
+    try {
+      let result = await attempt(url, timeout, controller.signal);
+      if (!result.ok && result.retry && !controller.signal.aborted) {
+        await sleep(result.retry.afterMs);
+        if (controller.signal.aborted) throw new ProviderError('ABORTED', 'superseded or cancelled');
+        result = await attempt(url, timeout, controller.signal);
+      }
+      if (!result.ok) throw result.error ?? new ProviderError('INTERNAL');
+      const body = result.body as ApiEnvelope<T> | null;
+      if (!body || typeof body !== 'object' || !('data' in body)) throw new ProviderError('INTERNAL', 'malformed envelope');
+      return body;
+    } finally {
+      external?.removeEventListener('abort', onAbort);
+      if (supersede && inFlight.get(kind) === controller) inFlight.delete(kind);
+    }
+  }
+
+  const station = (id: string) => encodeURIComponent(id);
+
+  return {
+    name: 'worker',
+    routing: {
+      plan: (req: PlanRequest, opts?: RequestOptions) =>
+        get<Itinerary[]>(
+          'plan',
+          `/plan?from=${coord(req.from)}&to=${coord(req.to)}&time=${encodeURIComponent(isoTime(req.time))}&arriveBy=${req.arriveBy ? 'true' : 'false'}`,
+          PLAN_TIMEOUT_MS,
+          opts,
+          true,
+        ),
+    },
+    walk: {
+      walk: (from: LatLon, to: LatLon, opts?: RequestOptions) => get<WalkRoute>('walk', `/walk?from=${coord(from)}&to=${coord(to)}`, DEFAULT_TIMEOUT_MS, opts, true),
+    },
+    realtime: {
+      arrivals: (ref: StationRef, opts?: RequestOptions) =>
+        get<Arrival[]>(
+          'realtime',
+          ref.agency === 'TMB' ? `/realtime/metro/${encodeURIComponent(ref.stationCode)}` : `/realtime/fgc/${encodeURIComponent(ref.stopId)}`,
+          DEFAULT_TIMEOUT_MS,
+          opts,
+        ),
+    },
+    stations: {
+      exits: (id: string, opts?: RequestOptions) => get<StationExit[]>('stations', `/stations/${station(id)}/exits`, DEFAULT_TIMEOUT_MS, opts),
+      transfers: (id: string, opts?: RequestOptions) => get<TransferInfo[]>('stations', `/stations/${station(id)}/transfers`, DEFAULT_TIMEOUT_MS, opts),
+    },
+    alerts: {
+      alerts: (lines: string[], opts?: RequestOptions) =>
+        get<ServiceAlert[]>('alerts', `/alerts?lines=${encodeURIComponent([...new Set(lines)].sort().join(','))}`, DEFAULT_TIMEOUT_MS, opts),
+    },
+  };
+}

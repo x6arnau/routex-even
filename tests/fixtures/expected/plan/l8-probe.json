@@ -1,0 +1,280 @@
+{
+  "data": [
+    {
+      "id": "it_0b7e8d923652",
+      "departure": 1796411259000,
+      "arrival": 1796412962000,
+      "durationS": 1703,
+      "walkDistanceM": 184,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.375,
+              "lon": 2.149
+            }
+          },
+          "to": {
+            "name": "Barcelona - Plaça Espanya",
+            "location": {
+              "lat": 41.37472,
+              "lon": 2.148458
+            },
+            "realtimeId": "PE2",
+            "stationId": "FGC:PE",
+            "track": "2"
+          },
+          "start": 1796411259000,
+          "end": 1796411565000,
+          "distanceM": 182,
+          "geometry": "wli|mA{kdbC~RjWsIrNRf@vB~C?z@wQ?cBSf@kCf@wBnAcBnA{@vBg@bB?bBRbBRnAf@SbB",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 49,
+              "location": {
+                "lat": 41.3749487,
+                "lon": 2.1490757
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 31,
+              "location": {
+                "lat": 41.3746232,
+                "lon": 2.1486836
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 45,
+              "location": {
+                "lat": 41.3747877,
+                "lon": 2.1484153
+              },
+              "geometryIndex": 3
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 30,
+              "street": "Carrer de la Creu Coberta",
+              "location": {
+                "lat": 41.3750203,
+                "lon": 2.148306
+              },
+              "geometryIndex": 6
+            },
+            {
+              "type": "turn",
+              "direction": "slight_right",
+              "distanceM": 28,
+              "street": "Plaça d'Espanya",
+              "location": {
+                "lat": 41.3749508,
+                "lon": 2.1485292
+              },
+              "geometryIndex": 11
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.37472,
+                "lon": 2.148458
+              },
+              "geometryIndex": 17
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Barcelona - Plaça Espanya",
+            "location": {
+              "lat": 41.37472,
+              "lon": 2.148458
+            },
+            "realtimeId": "PE2",
+            "stationId": "FGC:PE",
+            "track": "2"
+          },
+          "to": {
+            "name": "Molí Nou - Ciutat Cooperativa",
+            "location": {
+              "lat": 41.357515,
+              "lon": 2.035277
+            },
+            "realtimeId": "ML1",
+            "stationId": "FGC:ML",
+            "track": "1"
+          },
+          "start": 1796411580000,
+          "end": 1796412825000,
+          "distanceM": 11831,
+          "geometry": "glh|mAg~bbC~mDreFrhGz~I??~sAbpBfiGj|Ij_A~sA??zmE~qGjz@n`B??nuDjjH~CrNz@vVoAzY{EnUsIbQgOjMka@nZsIzE??seAnn@{nGvqDos@rb@{EzJgEfTSnPz@jMzh@noB??fgCvoJz^~sA??f@bBrmBb~Jb}Cb~OnUrdD??rSnrCrNzfArb@ntGzEz^zc@fuF?nUoFjiA??oAzYoFjz@wVb`EsNrwBwBzOg@r]bGjbBjR~~CfOjeCzTr|BrIbrAzEj_AzJb|AjHf^vcAf{Cjz@nhCnUfw@fEr]RfaAwBja@wGb[oKnZ??_Sbj@oi@~xA_v@~lB_q@f|@_l@jp@sg@~\\ka@nKc`@fEooBzEsq@jMolAfm@",
+          "line": "L8",
+          "headsign": "Molí Nou - Ciutat Cooperativa",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Magòria La Campana",
+              "location": {
+                "lat": 41.367488,
+                "lon": 2.138879
+              },
+              "realtimeId": "MG1",
+              "stationId": "FGC:MG",
+              "track": "1",
+              "at": 1796411700000
+            },
+            {
+              "name": "Ildefons Cerdà",
+              "location": {
+                "lat": 41.360909,
+                "lon": 2.130023
+              },
+              "realtimeId": "IC1",
+              "stationId": "FGC:IC",
+              "track": "1",
+              "at": 1796411820000
+            },
+            {
+              "name": "Europa | Fira",
+              "location": {
+                "lat": 41.356559,
+                "lon": 2.124199
+              },
+              "realtimeId": "EU1",
+              "stationId": "FGC:EU",
+              "track": "1",
+              "at": 1796411925000
+            },
+            {
+              "name": "Gornal",
+              "location": {
+                "lat": 41.354886,
+                "lon": 2.117432
+              },
+              "realtimeId": "GO1",
+              "stationId": "FGC:GO",
+              "track": "1",
+              "at": 1796412030000
+            },
+            {
+              "name": "Sant Josep",
+              "location": {
+                "lat": 41.360701,
+                "lon": 2.109917
+              },
+              "realtimeId": "SP1",
+              "stationId": "FGC:SP",
+              "track": "1",
+              "at": 1796412150000
+            },
+            {
+              "name": "L'Hospitalet Av. Carrilet",
+              "location": {
+                "lat": 41.357934,
+                "lon": 2.10271
+              },
+              "realtimeId": "LH1",
+              "stationId": "FGC:LH",
+              "track": "1",
+              "at": 1796412255000
+            },
+            {
+              "name": "Almeda",
+              "location": {
+                "lat": 41.353068,
+                "lon": 2.085251
+              },
+              "realtimeId": "AL1",
+              "stationId": "FGC:AL",
+              "track": "1",
+              "at": 1796412390000
+            },
+            {
+              "name": "Cornellà Riera",
+              "location": {
+                "lat": 41.351478,
+                "lon": 2.071264
+              },
+              "realtimeId": "CO1",
+              "stationId": "FGC:CO",
+              "track": "1",
+              "at": 1796412510000
+            },
+            {
+              "name": "Sant Boi",
+              "location": {
+                "lat": 41.348561,
+                "lon": 2.042856
+              },
+              "realtimeId": "BO1",
+              "stationId": "FGC:BO",
+              "track": "1",
+              "at": 1796412705000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Molí Nou - Ciutat Cooperativa",
+            "location": {
+              "lat": 41.357515,
+              "lon": 2.035277
+            },
+            "realtimeId": "ML1",
+            "stationId": "FGC:ML",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.3575,
+              "lon": 2.0353
+            }
+          },
+          "start": 1796412840000,
+          "end": 1796412962000,
+          "distanceM": 2,
+          "geometry": "kkg{mAkcf{BoFgOf@g@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 2,
+              "street": "Camí Agricola Paral·lel a la BV2002",
+              "location": {
+                "lat": 41.3576358,
+                "lon": 2.0355381
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.3575,
+                "lon": 2.0353
+              },
+              "geometryIndex": 2
+            }
+          ]
+        }
+      ],
+      "summary": "L8",
+      "planner": "tmb-planner"
+    }
+  ],
+  "source": "tmb-planner",
+  "fetchedAt": 1796410563000
+}

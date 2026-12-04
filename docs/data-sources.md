@@ -122,13 +122,13 @@ Docs: <https://developer.tmb.cat/api-docs/v1/planner>. The page states it "uses 
 | Required params | `fromPlace` (`lat,lon`), `toPlace`, `date` (`MM-DD-YYYY`), `time` (`hh:mm` + `am`/`pm`), `arriveBy`, `mode` (e.g. `TRANSIT,WALK`), `app_id`, `app_key` | Verified | same |
 | Optional params | `maxWalkDistance`, `showIntermediateStops` | Verified | same |
 | Response | `{ requestParameters, plan: { date, from, to, itineraries[] }, debugOutput, error: { id, msg, message, missing, noPath } }`; `error.message` is `PLAN_OK` on success. 403 on auth error | Verified | same |
-| Coverage of FGC L6/L7/L8/L12 | **Yes, with `mode=SUBWAY,WALK`**: FGC L6 and L7 legs returned (`mode: SUBWAY`, `agencyName: FGC`). With `mode=TRANSIT,WALK` the planner prefers TMB bus and Renfe Cercanías and returned no FGC leg. It also covers Renfe Cercanías (`RAIL`) and FGC S-lines (`RAIL`), useful for v2 | Verified (keys, 2026-12-04) — [results](#results-2026-12-04) | live probe |
+| Coverage of FGC L6/L7/L8/L12 | **Yes, with `mode=SUBWAY,WALK`**: FGC L6, L7, **L8 and L12** legs returned (`mode: SUBWAY`, `agencyName: FGC`; L8/L12 confirmed by the slice-3 probes, see [Open check 1 follow-up](#1-planner-fgc-legs-and-walk-steps)). With `mode=TRANSIT,WALK` the planner prefers TMB bus and Renfe Cercanías and returned no FGC leg. It also covers Renfe Cercanías (`RAIL`) and FGC S-lines (`RAIL`), useful for v2 | Verified (keys, 2026-12-04) — [results](#results-2026-12-04) | live probe |
 | WALK legs with OTP `steps` (`relativeDirection`, `streetName`, `absoluteDirection`, `distance`) | **Yes.** Step fields: `distance, relativeDirection, streetName, absoluteDirection, stayOn, area, bogusName, lon, lat, elevation, walkingBike`. Includes station steps `ENTER_STATION`, `TRANSFER_STATION` (e.g. `L1 - L2`, 120 m) and `EXIT_STATION` naming the **exit** (e.g. `Mallorca - Marina`) and lifts (`Ascensor - Mallorca - Marina`). Unnamed streets come as `Carrer Sense Nom` with `bogusName: true` | Verified (keys, 2026-12-04) | live probe |
 | Leg real-time | Every transit leg had `realTime: false`; arrivals must come from iMetro / FGC GTFS-RT | Verified (keys, 2026-12-04) | live probe |
 | Called from | Worker, route `GET /plan`. The Worker converts the ISO `time` to Europe/Madrid local `date`/`time`, sends **`mode=SUBWAY,WALK`** and `showIntermediateStops=true`, drops itineraries that use any line outside the v1 allow-list, and returns at most 3 | Design | — |
 | Cache TTL | 60 s | Design | — |
 
-v1 line allow-list (Worker filter): TMB `L1 L2 L3 L4 L5 L9N L9S L10N L10S L11`, FGC `L6 L7 L8 L12`. Planner legs carry the line in `routeShortName` (`L1`, `L6`, ...); stop ids look like `3:1.122` with `stopCode` `122`, which is the iMetro `codi_estacio` (Verified 2026-12-04).
+v1 line allow-list (Worker filter, `shared/lines.ts`): TMB `L1 L2 L3 L4 L5 L9N L9S L10N L10S L11`, FGC `L6 L7 L8 L12`, and the leg's `agencyName` must be that line's operator (FGC also has an unrelated `L1`, Lleida–La Pobla, in its GTFS). Planner legs carry the line in `routeShortName` (`L1`, `L6`, `L9S`, ...); TMB stop ids look like `3:1.122` with `stopCode` `122`, which is the iMetro `codi_estacio`; FGC stop ids look like `2:GR1` (platform `stop_id`, no `stopCode`) (Verified 2026-12-04).
 
 ### iMetro (TMB metro live arrivals)
 
@@ -172,7 +172,8 @@ Docs: <https://developer.tmb.cat/api-docs/v1/transit>. Base `https://api.tmb.cat
 | Field contents of `accessos` | `ID_ACCES, CODI_ACCES, NOM_ACCES` (e.g. `Mallorca - Marina`), `CODI_GRUP_ESTACIO, ID_ESTACIO, NOM_ESTACIO, ID_TIPUS_ACCESSIBILITAT, NOM_TIPUS_ACCESSIBILITAT` (`Accessible` / `No accessible`), `NUM_ASCENSORS`, `DATA` (last update, needed for TMB attribution), plus a GeoJSON point. Sagrada Família: 4 accesses | Verified (keys, 2026-12-04) | live probe |
 | Field contents of `fisics` | One row per physical element: `NOM_TIPUS_ACCES` (e.g. `Ascensor`, `Escala d'obra`), `CODI_ACCES_FISIC`, `CODI_ACCES`, `NOM_ACCES` | Verified (keys, 2026-12-04) | live probe |
 | Field contents of `corresp` | Connections at a station (bus lines etc.): `NOM_LINIA, DESC_LINIA, NOM_OPERADOR, NOM_FAMILIA, NOM_ELEMENT_CORRESP, DESC_CORRESP`. Lists *what* connects, not the in-station path; the path comes from the planner's `TRANSFER_STATION` step | Verified (keys, 2026-12-04) | live probe |
-| Matching access/station codes to planner stop ids | Planner `stopCode` = line-station `CODI_ESTACIO` (= iMetro code). The planner's `EXIT_STATION` step name equals `NOM_ACCES`, so exits can be matched by name within the station group | Verified (keys, 2026-12-04) | live probe |
+| Matching access/station codes to planner stop ids | Planner `stopCode` = line-station `CODI_ESTACIO` (= iMetro code). The planner's `EXIT_STATION` step name equals `NOM_ACCES`, so exits can be matched by name within the station group. `CODI_GRUP_ESTACIO` is the 7-digit TMB GTFS parent id (`6660216`) | Verified (keys, 2026-12-04) | live probe |
+| Station index | `server/data/stations.json`, built by `npm run data:tmb` from `linies/metro` + `linies/metro/{l}/estacions` (138 v1 stations, 163 line-station codes on 2026-12-04); see [API contract §9](./api-contract.md#9-station-identifier-mapping) | Built 2026-12-04 | script |
 | Called from | A Worker refresh job builds a station index (stations, accesses, physical accesses, transfers) and serves it via `GET /stations/:stationId/exits` and `GET /stations/:stationId/transfers` | Design | — |
 | Cache TTL | 7 d | Design | — |
 
@@ -232,7 +233,7 @@ Apply the same routine to the alerts feed. Whether the prefix persists is **Open
 |---|---|---|---|
 | FGC metro arrivals (S6, S7, S9) | `GET /realtime/fgc/:stopId` | One global trip-updates snapshot, refreshed at most every 60 s and only while someone asks; resolved file URL cached 60 s (re-resolve on 404) | 15 s |
 | FGC alerts | `GET /alerts?lines=L6,…` | Global alerts snapshot at most every 5 min | 60 s |
-| Station index (stop ids, names, coordinates) for L6/L7/L8/L12 | `GET /stations/...` | Build-time from the static GTFS, weekly | 7 d |
+| Station index (stop ids, names, coordinates) for every FGC station, plus ordered stop sequences per route (S/R lines included, for GTFS-RT line inference) | `server/data/stations.json`, `server/data/fgc-patterns.json` | Build-time from the static GTFS (`npm run data:fgc`, <https://www.fgc.cat/google/google_transit.zip>; 100 stations, 47 patterns, 20 lines on 2026-12-04) | bundled |
 
 The 60 s upstream interval is set in [architecture §9.5](./architecture.md#95-fgc-gtfs-rt-fetch-sanitize-decode): the feed is ~1.5–2 min old anyway, and continuous worst-case use is ~3,456 requests/day (see architecture §9.5), under the 5,000 quota. Phones behind carrier NAT would share an IP quota, which is a further reason to keep FGC behind the Worker.
 
@@ -553,7 +554,7 @@ The Licences screen also states the coverage limits that affect users: live arri
 
 ## app.json network whitelist
 
-Today `app.json` has `"permissions": []`. At implementation time it needs `location` and `network`. Origins are full `https://` origins, no wildcards ([networking](../../../docs/networking.md)).
+`app.json` declares `location` (slice 2) and `network` (slice 3). Slice 3 whitelists only what the code uses so far: the Worker origin (placeholder `https://routex-api.REPLACE_ME.workers.dev` until the first `wrangler deploy`) and `https://eines.icgc.cat`; the tile origins below are added with the map slice (9). `npm run check:app-json` (run by `build:prod` / `pack`) validates the manifest and **fails while `REPLACE_ME` is present** or when `.env.prod`'s `VITE_WORKER_URL` origin is not whitelisted. Origins are full `https://` origins, no wildcards ([networking](../../../docs/networking.md)). Target once maps land:
 
 ```json
 "permissions": [
@@ -589,7 +590,7 @@ Checks 1–5 were run on 2026-12-04 (~17:00, Friday) with the project's TMB keys
 
 | # | Check | Result | Design impact |
 |---|---|---|---|
-| 1 | Planner: FGC legs and WALK `steps` | FGC L6/L7 returned **only with `mode=SUBWAY,WALK`** (with `TRANSIT,WALK` it chose TMB bus / Renfe). WALK legs carry full OTP `steps` with `relativeDirection` (`DEPART, CONTINUE, LEFT, RIGHT, SLIGHTLY_LEFT, SLIGHTLY_RIGHT, HARD_RIGHT, UTURN_LEFT, ENTER_STATION, TRANSFER_STATION, EXIT_STATION`), `streetName`, `absoluteDirection`, `distance`, `lat`/`lon`, `bogusName`. `EXIT_STATION` names the exit; lifts appear as `Ascensor - <exit>`. All legs `realTime: false` | Send `mode=SUBWAY,WALK`. TMB `steps` become the **primary** source of walking maneuvers and of the exit/transfer to use; Valhalla/OSRM drop to fallback (ADR-008 updated). Replace `bogusName` street names with a generic "calle"/"street" |
+| 1 | Planner: FGC legs and WALK `steps` | FGC L6/L7 returned **only with `mode=SUBWAY,WALK`** (with `TRANSIT,WALK` it chose TMB bus / Renfe). WALK legs carry full OTP `steps` with `relativeDirection` (`DEPART, CONTINUE, LEFT, RIGHT, SLIGHTLY_LEFT, SLIGHTLY_RIGHT, HARD_RIGHT, UTURN_LEFT, ENTER_STATION, TRANSFER_STATION, EXIT_STATION`), `streetName`, `absoluteDirection`, `distance`, `lat`/`lon`, `bogusName`. `EXIT_STATION` names the exit; lifts appear as `Ascensor - <exit>`. All legs `realTime: false` | Send `mode=SUBWAY,WALK`. TMB `steps` become the **primary** source of walking maneuvers and of the exit/transfer to use; Valhalla/OSRM drop to fallback (ADR-008 updated). `bogusName` street names are never shown: the Worker omits `street` and the HUD uses its generic wording. **Follow-up (slice 3):** L8 (Espanya → Molí Nou) and L12 (Catalunya → Reina Elisenda, via L3 + L6 + L12) both come back; set `TMB_PLANNER_HAS_FGC=true` when the Transitous fallback lands |
 | 2 | `accessos` / `fisics` / `corresp` | Access name, point, accessibility, lift count, update date; physical elements (lift, stairs); `corresp` lists connecting lines. Planner `stopCode` = `CODI_ESTACIO`; `EXIT_STATION` name = `NOM_ACCES` | Exit matching works by station + name. Static GTFS entrance count not yet checked |
 | 3 | iMetro line coverage | Trains for L1–L5, L11; none for L9N/L9S/L10N/L10S/FM | L9/L10 show scheduled times, marked "not live". Re-check off-peak / weekend |
 | 4 | TMB metro alerts in ATM feed | Present as `TMB_1.<line>.1` routes and `TMB_1.<station>` stops, ES/EN/CA text | v1 shows TMB metro alerts from ATM and FGC alerts from FGC |
@@ -611,6 +612,22 @@ jq '[.plan.itineraries[].legs[] | select(.mode=="WALK") | .steps] | .[0]' plan.j
 ```
 
 Repeat for an L8 trip (Espanya → Cornellà area) and an L12 trip. Compare with Transitous for the same pair (no key): `curl -s "https://api.transitous.org/api/v6/plan?fromPlace=41.3870,2.1700&toPlace=41.3990,2.1220&transitModes=SUBWAY&directModes=WALK"`. Record: FGC present (yes/no), line names as written, `steps` fields present.
+
+**Follow-up, 2026-12-04 ~19:50 (slice 3, `npm run fixtures:record`, `mode=SUBWAY,WALK`):** recorded responses are in `tests/fixtures/tmb/planner/` (keys scrubbed) with normalized goldens in `tests/fixtures/expected/plan/`.
+
+| Set | Route | Itineraries returned (after the v1 filter) |
+|---|---|---|
+| `ft1` | Sants Estació → Sagrada Família | L5 (14 min) |
+| `ft3` | Pl. Catalunya → Sarrià | L3 → Fontana, walk to FGC Gràcia, **L6** (54 min); walk only (91 min); L3 + **L7** (62 min). No direct L6 from Catalunya was offered at that time |
+| `ft4` | Liceu → Av. Tibidabo | L3 (35 min); L3 + **L7** (35 min) |
+| `ft5` | Sants Estació → Aeroport T1 | L5 → Collblanc → **L9S** (45 min) |
+| `espanya-sagrada-rec` | Pl. Espanya hotel → Sagrada Família | L3 » L5 at Sants (20 min); L5 (24 min) |
+| `l8-probe` | Pl. Espanya → Molí Nou | **L8** (28 min): yes, the planner returns L8 |
+| `l12-probe` | Pl. Catalunya → Reina Elisenda | L3 + **L6** + **L12** (47 and 51 min): yes, the planner returns L12 |
+| `nopath` | a point in the sea | `200`, `itineraries: []`, no `error` → `data: []` |
+| `auth-error` | invalid keys | **`401`** `Authentication failed. Invalid credentials` (the docs say 403; both are handled) |
+
+Other facts from the recordings: geometry is precision 5; times are epoch ms; FGC legs carry `stopId` `2:<platform>`; transfers between TMB lines are separate WALK legs whose single step is `TRANSFER_STATION` (`L3 - L5`); some step names are indoor labels (`Platforms 1-3`, `Vies 1-2`, `default level`, `open area`, `-1`) and are treated like `bogusName`.
 
 ### 2. `accessos` / `fisics` contents and id matching
 

@@ -134,8 +134,8 @@ Commitments the implementation must honour for the text above to be true:
 
 - [ ] `app.json` declares only `location` and `network`; the whitelist is exactly the Worker origin, `https://eines.icgc.cat`, `https://geoserveis.icgc.cat`, `https://tiles.openfreemap.org`. Any new origin or permission → update sections 4 and 6 first.
 - [ ] No analytics, crash-reporting or ad SDKs in the phone UI or the HUD.
-- [ ] The Worker adds no user identifier, cookie or fingerprint to cache keys or upstream requests; cache keys contain only request parameters.
-- [ ] Worker logs (`[observability] enabled = true` in `wrangler.toml`) do not record full coordinates or query text: log route names and status codes only, or round coordinates. Decide and fill in `[N]` days from the Cloudflare plan's actual log retention before publishing.
+- [ ] The Worker adds no user identifier, cookie or fingerprint to cache keys or upstream requests; cache keys contain only request parameters, hashed with SHA-256 (`server/lib/cache.ts`). Rate-limit counters use the IP only in memory for 60 s.
+- [ ] Worker logs (`[observability] enabled = true` in `wrangler.toml`) do not record full coordinates or query text. Done in slice 3: the Worker's own log line carries only the route template, provider status/latency, cache status and fixed notes (`server/lib/log.ts`), and `redact_query_string = true` keeps the query string (with `from`/`to`) out of Cloudflare's invocation logs and traces. Still to do: fill in `[N]` days from the Cloudflare plan's actual log retention before publishing.
 - [ ] "Approximate location" for ICGC `focus.point` and Photon ranking is actually rounded (proposal: 3 decimals, ~100 m) – or change the wording.
 - [ ] Location updates start only on the glasses navigation flow and stop when the route ends or the app closes (`stopAppLocationUpdates`).
 - [ ] The phone compass is opt-in (user tap) and its readings never leave the device.

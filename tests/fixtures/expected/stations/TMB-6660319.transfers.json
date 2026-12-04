@@ -1,0 +1,31 @@
+{
+  "data": [
+    {
+      "stationId": "TMB:6660319",
+      "fromLine": "L3",
+      "toLine": "L5",
+      "toStationId": "TMB:6660319",
+      "minTransferS": 240,
+      "hint": {
+        "es": "Sigue las indicaciones de la L5",
+        "en": "Follow the signs for L5"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660319",
+      "fromLine": "L5",
+      "toLine": "L3",
+      "toStationId": "TMB:6660319",
+      "minTransferS": 240,
+      "hint": {
+        "es": "Sigue las indicaciones de la L3",
+        "en": "Follow the signs for L3"
+      },
+      "source": "curated"
+    }
+  ],
+  "source": "merged",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}

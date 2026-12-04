@@ -1,0 +1,103 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660126:32604",
+      "stationId": "TMB:6660126",
+      "name": "Bergara",
+      "location": {
+        "lat": 41.385756,
+        "lon": 2.169642
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660126:12613",
+      "stationId": "TMB:6660126",
+      "name": "Centre Plaça",
+      "location": {
+        "lat": 41.387515,
+        "lon": 2.169507
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660126:32601",
+      "stationId": "TMB:6660126",
+      "name": "La Rambla",
+      "location": {
+        "lat": 41.385401,
+        "lon": 2.17012
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660126:12611",
+      "stationId": "TMB:6660126",
+      "name": "Passeig de Gràcia",
+      "location": {
+        "lat": 41.388057,
+        "lon": 2.169645
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660126:32603",
+      "stationId": "TMB:6660126",
+      "name": "Pelai",
+      "location": {
+        "lat": 41.385464,
+        "lon": 2.169531
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660126:12601",
+      "stationId": "TMB:6660126",
+      "name": "Rambla Catalunya",
+      "location": {
+        "lat": 41.387608,
+        "lon": 2.168318
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660126:12612",
+      "stationId": "TMB:6660126",
+      "name": "Ronda Sant Pere",
+      "location": {
+        "lat": 41.387791,
+        "lon": 2.170569
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660126:12602",
+      "stationId": "TMB:6660126",
+      "name": "Ronda Universitat",
+      "location": {
+        "lat": 41.387166,
+        "lon": 2.168432
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}

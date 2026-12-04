@@ -1,0 +1,79 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660319:31902",
+      "stationId": "TMB:6660319",
+      "name": "Av. Josep Tarradellas",
+      "location": {
+        "lat": 41.381082,
+        "lon": 2.14198
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660319:31912",
+      "stationId": "TMB:6660319",
+      "name": "Dolors Batlle i Sunyer",
+      "location": {
+        "lat": 41.382072,
+        "lon": 2.139964
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660319:51801",
+      "stationId": "TMB:6660319",
+      "name": "Estació RENFE / Pl. Joan Peiró",
+      "location": {
+        "lat": 41.37951,
+        "lon": 2.139573
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660319:51802",
+      "stationId": "TMB:6660319",
+      "name": "Estació RENFE / Pl. Països Catalans",
+      "location": {
+        "lat": 41.37972,
+        "lon": 2.139923
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660319:31911",
+      "stationId": "TMB:6660319",
+      "name": "Numància",
+      "location": {
+        "lat": 41.382392,
+        "lon": 2.140153
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660319:31901",
+      "stationId": "TMB:6660319",
+      "name": "Pl. Països Catalans / Numància / Ambulatori",
+      "location": {
+        "lat": 41.380946,
+        "lon": 2.141664
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}

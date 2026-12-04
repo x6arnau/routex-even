@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "id": "ft5",
+    "synthetic": false,
+    "source": "TMB Planner, recorded 2026-12-04T19:56:02+01:00"
+  },
+  "start": "2026-12-04T20:02:00+01:00",
+  "origin": {
+    "name": "Plaça dels Països Catalans",
+    "location": {
+      "lat": 41.37905,
+      "lon": 2.1396
+    }
+  },
+  "destination": {
+    "id": "photon:N2000000001",
+    "name": "Aeroport T1",
+    "label": "Aeroport T1, El Prat de Llobregat",
+    "location": {
+      "lat": 41.2885,
+      "lon": 2.0716
+    },
+    "municipality": "El Prat de Llobregat",
+    "kind": "station",
+    "category": "railway=station",
+    "source": "photon"
+  },
+  "plan": "ft5",
+  "stations": [
+    "TMB:6660319",
+    "TMB:6660515",
+    "TMB:6660901"
+  ],
+  "seed": {
+    "places": {
+      "favourites": []
+    },
+    "recents": [
+      {
+        "id": "photon:N2000000001",
+        "name": "Aeroport T1",
+        "label": "Aeroport T1, El Prat de Llobregat",
+        "location": {
+          "lat": 41.2885,
+          "lon": 2.0716
+        },
+        "municipality": "El Prat de Llobregat",
+        "kind": "station",
+        "category": "railway=station",
+        "source": "photon"
+      }
+    ]
+  }
+}

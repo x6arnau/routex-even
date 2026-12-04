@@ -1,0 +1,7 @@
+{
+  "capturedAt": "2026-12-04T19:56:03+01:00",
+  "url": "https://api.tmb.cat/v1/planner/plan?fromPlace=41.370000,2.260000&toPlace=41.300000,2.300000&date=12-04-2026&time=08%3A02pm&arriveBy=false&mode=SUBWAY,WALK&maxWalkDistance=1500&showIntermediateStops=true",
+  "auth": "deliberately invalid credentials",
+  "provider": "tmb-planner",
+  "status": 401
+}

@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660901:90101",
+      "stationId": "TMB:6660901",
+      "name": "Aeroport T1",
+      "location": {
+        "lat": 41.288192,
+        "lon": 2.07121
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410562000,
+  "sourceUpdatedAt": 1796256000000
+}

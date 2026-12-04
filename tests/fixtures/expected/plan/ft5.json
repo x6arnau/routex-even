@@ -1,0 +1,388 @@
+{
+  "data": [
+    {
+      "id": "it_0294a19796d8",
+      "departure": 1796411316000,
+      "arrival": 1796413993000,
+      "durationS": 2677,
+      "walkDistanceM": 267,
+      "transfers": 1,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.37905,
+              "lon": 2.1396
+            }
+          },
+          "to": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "start": 1796411316000,
+          "end": 1796411433000,
+          "distanceM": 135,
+          "geometry": "smq|mA_|qaCgEg@oFkCsDsDSg@Sg@gJfE??kW{h@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 64,
+              "street": "Vestíbul de l'AVE",
+              "location": {
+                "lat": 41.37905,
+                "lon": 2.1396
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 71,
+              "street": "Estació RENFE / Pl. Països Catalans",
+              "location": {
+                "lat": 41.379563,
+                "lon": 2.139723
+              },
+              "geometryIndex": 6
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "to": {
+            "name": "Collblanc",
+            "location": {
+              "lat": 41.375743,
+              "lon": 2.119195
+            },
+            "realtimeId": "515",
+            "stationId": "TMB:6660515"
+          },
+          "start": 1796411448000,
+          "end": 1796411695000,
+          "distanceM": 1994,
+          "geometry": "{es|mAkmsaCrb@nbA~CvGrDbGzEnFzEfEnF~CjCnAnAf@~MzEfEbBnFrDfE~Cz@z@vBvBbmAryAvGjHv[b[rDrDfEjHbBjCvBnFz@jCjCfJvGvV??bGzTz@~CbBfJRnARbBz@~Hf@~H?vB?zJwG~sK??cGzwJSnn@g@vwA",
+          "line": "L5",
+          "headsign": "Cornellà Centre",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Plaça de Sants",
+              "location": {
+                "lat": 41.375727,
+                "lon": 2.135159
+              },
+              "realtimeId": "517",
+              "stationId": "TMB:6660120",
+              "at": 1796411522000
+            },
+            {
+              "name": "Badal",
+              "location": {
+                "lat": 41.375581,
+                "lon": 2.127402
+              },
+              "realtimeId": "516",
+              "stationId": "TMB:6660516",
+              "at": 1796411606000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660319:51802",
+            "stationId": "TMB:6660319",
+            "name": "Estació RENFE / Pl. Països Catalans",
+            "location": {
+              "lat": 41.37972,
+              "lon": 2.139923
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Collblanc",
+            "location": {
+              "lat": 41.375743,
+              "lon": 2.119195
+            },
+            "realtimeId": "515",
+            "stationId": "TMB:6660515"
+          },
+          "to": {
+            "name": "Collblanc",
+            "location": {
+              "lat": 41.376056,
+              "lon": 2.118397
+            },
+            "realtimeId": "916",
+            "stationId": "TMB:6660515"
+          },
+          "start": 1796411710000,
+          "end": 1796411830000,
+          "distanceM": 75,
+          "geometry": "w~j|mAk`j`CkR~p@",
+          "steps": [
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 75,
+              "instruction": "L5 - L9SL10S",
+              "location": {
+                "lat": 41.375743,
+                "lon": 2.119195
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.376056,
+                "lon": 2.118397
+              },
+              "geometryIndex": 1
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Collblanc",
+            "location": {
+              "lat": 41.376056,
+              "lon": 2.118397
+            },
+            "realtimeId": "916",
+            "stationId": "TMB:6660515"
+          },
+          "to": {
+            "name": "Aeroport T1",
+            "location": {
+              "lat": 41.288295,
+              "lon": 2.071152
+            },
+            "realtimeId": "901",
+            "stationId": "TMB:6660901"
+          },
+          "start": 1796412092000,
+          "end": 1796413883000,
+          "distanceM": 18419,
+          "geometry": "crk|mAknh`CrdIj_AbGz@fEf@rDz@rDf@zEnAzEbBfEbBbGjCvGrDfEjCzErDbwAr`A??z`DrwBvGfEzE~CrDbBnFvBbGvBnFbBbGnAbGnAbGf@nFf@vGRbG?bGSbGg@nFg@rD{@~Cg@zEoAnFoAjHkCvGkCjHsDvGsDvGgEbGgEbGoFbGoFnFcGnFwGzEwGzEkHfEkHfEsI~CcGjCwGjCwGbBwGvBkHbB_IbB_InA_InA_IR_Df@cGz@kHz@gOfEox@??nF{aAjCod@vB{YvB_SrDcVrDsNnFkR~HoUrq@kgBvLoZfJsSvGwLnUs]bt@{aA??v[sb@zO_SfO{OfToPzh@s]v~EoaD??nlAgw@bGgEnF_DbLsIrfCgnBfJwG~HoFbGgEjHgEnFkCrDcBbGwBvGwBrD{@vGcBvG{@rDg@jHg@vGg@rD?jH?rDRvGRjHf@vGnArDf@vGbBvGbBbGvBbGjCbG~CbGrDbGrDnFfEzEzEnFzEzEnFzEbGfEbGrDvGfEjH~CjHvBfEbBzEnArDbBfEnAfEbBbGfErNzEjRfuAzzF??f|@~hDzc@b|AjCnKjCnKjCbLvBvLf@jCvBvL~Mvy@rDzTrD~RfEjRfEvQvkBb}HnFfTzEvQbBbGbBnFbBnFbBzEbBzEbBfEz@vBrDrIfE~HfE~HzEjHzEvGnFbGnFbGbGnFbGnFbGfEvGfEvGrDvG~CjHjCjHvBrIvBrIbBfJnA~z@zJ??roAfOfJz@~Hf@~HRbL?rI?~a@g@~HSfJ?~HRvB?fJz@vGz@fJbBvGvB~MbGrNzJzJrIjH~HvGfJzE~HfJbQ~a@~z@rDrI~CbG~CrIbBfEjCfJnAfEnAvGz@zEz@fEz@~Hz@bLR~Cf@zERnF?bL?bG?~Hg@vL{@bL{@jH{@~H{@fE{@fE{@nFoArDwB~HcBnFcBrDcBrDoFvLwB~CcB~CwBjCsDzEsDfEsDrDgErD{ErDoFrD{E~Cw`@vV??sl@f^gJbG{E~CgJzE_DbBoFbBgEnAoFbBgEz@oFz@oFf@{m@bG{Ef@gEf@sDz@_IbBoFbBoFvB{EjC{EjCkCvB{E~CgEfEgEfE{EnFoFvGoFrIwbDnbFoFrIsDvG{E~HcBrDoAjCcBrDoArDwBvGoAfEoArDcBjH{@zEg@fEoA~H{@~HSfEg@zESzESzE?~H?~H?zERzERzERzEf@~Hf@zEz@vGz@zEnAbGbBnKvG~Wr]ryAvBrIbBjHbBbGnAfEjCvGvBbGjCbGjCbGrDnFbB~CrDnFfEfEvBjCzEfEvBvBzE~CjCbBnFjCjCbBnFvB~Cz@nFbB~Cf@nFz@nFf@bGf@nF?~C?bG?~Cg@~CS~Cg@~Cg@~Cg@fEoAfEoArDoA~CcB~CoAfEwB~HgEf^kR??fr@{^nKoFzEkCfEcBzEoA~CoAzE{@bG{@nF{@jHSfESbGSzm@g@~HSvGg@nFSjH{@bGoAnF{@~HwBrIwBns@gTjMgEr~Acj@~}Acj@vGwBrDoAzEcBrD{@~HcBjHoAzr@wL??ju@kMzJcBrIg@~Cg@rD?rDSjC?rD?rD?fERzERrNnA~nAnKnFf@nFz@zEz@rDf@vBf@~Cz@nFbBnFvBnFjCzE~CzE~CzErDfEfEfEfEfEzEvB~CrDnFvB~C~CbGbBrDjCvGbBfEvBjHvBvGbB~HnA~HnA~Hz@zEz@~HRzEf@rIRzERzE?zE?rI?nFSnFSzESnF{@fO{JjxA??sl@blIoArSg@~HSvGSjHSvG?bG?zERzER~Hf@~Hf@zERfEz@zEf@nFz@nFnAbGnAbGvBjHjCzJ~\\jnAvGvVbGzTbGnUbGnUnFnUbGjWnZnqAvBzJvBjHjCzJjCrInA~CnA~C~CvGbB~CbB~CrDbGrDzErDzEfEfEvBjCjCvBzE~CjCvBjCbBnFvBzEjC~Cz@~Cz@nFbB~Cf@~Cf@nFf@bGf@nFRbGSnFSnFg@bGg@fE{@zEoAnFoAzEwBjMgEni@{T??~sAoi@vL{EzO_I~MkHjM_Iv~@kk@rSkMvG_DzEwBzJsDbGcBvGoAfEg@nFg@bGSbG?jHRrIz@jHz@jHbBjHvBvG~CnFjCvGfEfE~CzEfErDrDrDfEfEzErDbGjCzEvBfEjCnFbBrDz@~CnA~CbBzEjCzJvGrXbLnd@??faAv`ErDzOvBfJvBvLbBzJrN~_AbBnKbBrIbB~HvBrIvj@b_CjCbLvBbLnAvGbBbLbBvLnAvLf@vGz@jHbGnx@nAbLf@vGnAvGnAbLvBbLnAvGbBjHvBzJ~dAzmEvL~a@nFzObGjMfJfOzJjMrIfJzJ~HjHzE~MvGrNzEfOjCvQbBfORvLg@vQkCvQoFjR_I~sAsq@jnAco@vQwLjRgOjRkRbQ{TvQc[bQg^j{BsyFb`@seAnP{h@z^soAzE_SfEsSjCgTf@cV?_NSwGcB{OcBkMwGs]s]wwA",
+          "line": "L9S",
+          "headsign": "Aeroport T1",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Torrassa",
+              "location": {
+                "lat": 41.368223,
+                "lon": 2.115756
+              },
+              "realtimeId": "915",
+              "stationId": "TMB:6660117",
+              "at": 1796412227000
+            },
+            {
+              "name": "Can Tries | Gornal",
+              "location": {
+                "lat": 41.360894,
+                "lon": 2.117993
+              },
+              "realtimeId": "914",
+              "stationId": "TMB:6660914",
+              "at": 1796412340000
+            },
+            {
+              "name": "Europa | Fira",
+              "location": {
+                "lat": 41.35756,
+                "lon": 2.125924
+              },
+              "realtimeId": "913",
+              "stationId": "TMB:6660913",
+              "at": 1796412437000
+            },
+            {
+              "name": "Fira",
+              "location": {
+                "lat": 41.351988,
+                "lon": 2.130452
+              },
+              "realtimeId": "912",
+              "stationId": "TMB:6660912",
+              "at": 1796412531000
+            },
+            {
+              "name": "Parc Logístic",
+              "location": {
+                "lat": 41.341664,
+                "lon": 2.127401
+              },
+              "realtimeId": "911",
+              "stationId": "TMB:6660911",
+              "at": 1796412672000
+            },
+            {
+              "name": "Mercabarna",
+              "location": {
+                "lat": 41.333485,
+                "lon": 2.111254
+              },
+              "realtimeId": "910",
+              "stationId": "TMB:6660910",
+              "at": 1796412819000
+            },
+            {
+              "name": "Les Moreres",
+              "location": {
+                "lat": 41.329119,
+                "lon": 2.103073
+              },
+              "realtimeId": "909",
+              "stationId": "TMB:6660909",
+              "at": 1796412945000
+            },
+            {
+              "name": "El Prat Estació",
+              "location": {
+                "lat": 41.331993,
+                "lon": 2.089927
+              },
+              "realtimeId": "907",
+              "stationId": "TMB:6660907",
+              "at": 1796413124000
+            },
+            {
+              "name": "Cèntric",
+              "location": {
+                "lat": 41.32225,
+                "lon": 2.093463
+              },
+              "realtimeId": "906",
+              "stationId": "TMB:6660906",
+              "at": 1796413240000
+            },
+            {
+              "name": "Parc Nou",
+              "location": {
+                "lat": 41.316628,
+                "lon": 2.087929
+              },
+              "realtimeId": "905",
+              "stationId": "TMB:6660905",
+              "at": 1796413349000
+            },
+            {
+              "name": "Mas Blau",
+              "location": {
+                "lat": 41.311225,
+                "lon": 2.073471
+              },
+              "realtimeId": "904",
+              "stationId": "TMB:6660904",
+              "at": 1796413499000
+            },
+            {
+              "name": "Aeroport T2",
+              "location": {
+                "lat": 41.303823,
+                "lon": 2.073113
+              },
+              "realtimeId": "903",
+              "stationId": "TMB:6660903",
+              "at": 1796413608000
+            }
+          ],
+          "exit": {
+            "id": "TMB:6660901:90101",
+            "stationId": "TMB:6660901",
+            "name": "Aeroport T1",
+            "location": {
+              "lat": 41.288192,
+              "lon": 2.07121
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Aeroport T1",
+            "location": {
+              "lat": 41.288295,
+              "lon": 2.071152
+            },
+            "realtimeId": "901",
+            "stationId": "TMB:6660901"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.2885,
+              "lon": 2.0716
+            }
+          },
+          "start": 1796413898000,
+          "end": 1796413993000,
+          "distanceM": 57,
+          "geometry": "ce`wmA{el}BfEwB{@z@{O_X",
+          "steps": [
+            {
+              "type": "exit_station",
+              "distanceM": 12,
+              "street": "Aeroport T1",
+              "location": {
+                "lat": 41.288295,
+                "lon": 2.071152
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 44,
+              "location": {
+                "lat": 41.2882255,
+                "lon": 2.0711897
+              },
+              "geometryIndex": 2
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.2885,
+                "lon": 2.0716
+              },
+              "geometryIndex": 3
+            }
+          ]
+        }
+      ],
+      "summary": "L5 » L9S",
+      "planner": "tmb-planner"
+    }
+  ],
+  "source": "tmb-planner",
+  "fetchedAt": 1796410562000
+}

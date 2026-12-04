@@ -1,0 +1,678 @@
+{
+  "data": [
+    {
+      "id": "it_f46d561a22a3",
+      "departure": 1796411121000,
+      "arrival": 1796413203000,
+      "durationS": 2082,
+      "walkDistanceM": 1629,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.3814,
+              "lon": 2.1731
+            }
+          },
+          "to": {
+            "name": "Liceu",
+            "location": {
+              "lat": 41.381445,
+              "lon": 2.17303
+            },
+            "realtimeId": "325",
+            "stationId": "TMB:6660325"
+          },
+          "start": 1796411121000,
+          "end": 1796411218000,
+          "distanceM": 102,
+          "geometry": "o`v|mAciscCzTgT??kWrX",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 47,
+              "street": "La Rambla",
+              "location": {
+                "lat": 41.3814,
+                "lon": 2.1731
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 55,
+              "street": "La Rambla / Teatre Liceu",
+              "location": {
+                "lat": 41.381059,
+                "lon": 2.17344
+              },
+              "geometryIndex": 1
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Liceu",
+            "location": {
+              "lat": 41.381445,
+              "lon": 2.17303
+            },
+            "realtimeId": "325",
+            "stationId": "TMB:6660325"
+          },
+          "to": {
+            "name": "Vallcarca",
+            "location": {
+              "lat": 41.411975,
+              "lon": 2.144337
+            },
+            "realtimeId": "331",
+            "stationId": "TMB:6660331"
+          },
+          "start": 1796411233000,
+          "end": 1796411801000,
+          "distanceM": 4240,
+          "geometry": "_cv|mAwdscC_jAv~@cGzEoKjH{E~CswB~nA_DnAoFjCkHjC_IbB_Df@{Ef@cGR_]R??wj@z@wGR_Iz@_IbB_Dz@{@RwGjCwGrD_DbB_IbGkCvB_D~CwG~H{@z@wmAn`Bka@ni@_tA~gB??gTfY{EbGcGrI{|@rjA{gC~hDo_@rg@??_SjWcrAbfBsNvQgEzEwGbGcVnUgErDsIzJsyAfiBguAzdBoFbGkHvG_NnK??{OvL_DjCgJnFgJfEgEbBgr@vVgJrDkHrD_DbBgE~Csv@~k@sD~CsD~Co_@r]??kWnUsDjCwGfEwG~CwBz@kCf@wGbBka@jHwGnA_Dz@wLrDwLfEcLbGoKvG{J~HgJ~HkH~Hco@ns@oFvGwQzTcQnUgJ~MkHzJ_S~WgJ~M{JzOwGbLoA~CkCfEcBfEwBjHoA~CsIb[",
+          "line": "L3",
+          "headsign": "Trinitat Nova",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Catalunya",
+              "location": {
+                "lat": 41.386322,
+                "lon": 2.170092
+              },
+              "realtimeId": "326",
+              "stationId": "TMB:6660126",
+              "at": 1796411313000
+            },
+            {
+              "name": "Passeig de Gràcia",
+              "location": {
+                "lat": 41.391603,
+                "lon": 2.165347
+              },
+              "realtimeId": "327",
+              "stationId": "TMB:6660213",
+              "at": 1796411409000
+            },
+            {
+              "name": "Diagonal",
+              "location": {
+                "lat": 41.395888,
+                "lon": 2.160047
+              },
+              "realtimeId": "328",
+              "stationId": "TMB:6660328",
+              "at": 1796411507000
+            },
+            {
+              "name": "Fontana",
+              "location": {
+                "lat": 41.402009,
+                "lon": 2.153022
+              },
+              "realtimeId": "329",
+              "stationId": "TMB:6660329",
+              "at": 1796411617000
+            },
+            {
+              "name": "Lesseps",
+              "location": {
+                "lat": 41.405738,
+                "lon": 2.150407
+              },
+              "realtimeId": "330",
+              "stationId": "TMB:6660330",
+              "at": 1796411698000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660325:32521",
+            "stationId": "TMB:6660325",
+            "name": "La Rambla / Teatre Liceu",
+            "location": {
+              "lat": 41.380925,
+              "lon": 2.173559
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          },
+          "exit": {
+            "id": "TMB:6660331:33101",
+            "stationId": "TMB:6660331",
+            "name": "Avinguda República Argentina",
+            "location": {
+              "lat": 41.41141,
+              "lon": 2.145043
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Vallcarca",
+            "location": {
+              "lat": 41.411975,
+              "lon": 2.144337
+            },
+            "realtimeId": "331",
+            "stationId": "TMB:6660331"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.4105,
+              "lon": 2.1368
+            }
+          },
+          "start": 1796411816000,
+          "end": 1796413203000,
+          "distanceM": 1527,
+          "geometry": "cwq~mAsc{aCnU{Y??bG?f@?nAsIz@g@f@_Df@oAz@{@{@{@g@z@cBv`@_Dr{@oFvLSbBbBf@f@RSbGS??RSz@?R?f@g@nAg@vBwBrIwBjHg@bB{@f@RRRf@g@f@?RcBbBoAvB{@jCSf@g@bBg@g@{T~u@{E~RwwAfiBsl@ju@Rf@f@z@RRbBvLrXvQzaAovAvB_D~CsDjHoKz@{@vBSnAbBf@nAnFwBvB?f@?jWj\\ja@rq@RRRz@?f@Sf@SR{@R?z@?bB?~CvGRrDRjCf@fEf@bGjCnFjCfErDnAnAz@bBf@nAf@z@vBnAvBbGrD~MjCjH?~C{J~Hz@nFRf@",
+          "steps": [
+            {
+              "type": "exit_station",
+              "distanceM": 54,
+              "street": "Avinguda República Argentina",
+              "location": {
+                "lat": 41.411975,
+                "lon": 2.144337
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "elevator",
+              "distanceM": 17,
+              "location": {
+                "lat": 41.411616,
+                "lon": 2.1447698
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 33,
+              "street": "Avinguda de la República Argentina",
+              "location": {
+                "lat": 41.411463,
+                "lon": 2.1447675
+              },
+              "geometryIndex": 4
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 157,
+              "location": {
+                "lat": 41.4113296,
+                "lon": 2.1451077
+              },
+              "geometryIndex": 9
+            },
+            {
+              "type": "turn",
+              "direction": "slight_left",
+              "distanceM": 25,
+              "street": "Baixada de Gomis",
+              "location": {
+                "lat": 41.4116262,
+                "lon": 2.1433759
+              },
+              "geometryIndex": 14
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 55,
+              "location": {
+                "lat": 41.4115885,
+                "lon": 2.1431646
+              },
+              "geometryIndex": 19
+            },
+            {
+              "type": "turn",
+              "direction": "slight_right",
+              "distanceM": 19,
+              "street": "Baixada de Gomis",
+              "location": {
+                "lat": 41.4117923,
+                "lon": 2.1425937
+              },
+              "geometryIndex": 30
+            },
+            {
+              "type": "turn",
+              "direction": "slight_left",
+              "distanceM": 17,
+              "street": "Carrer de Gomis",
+              "location": {
+                "lat": 41.4118955,
+                "lon": 2.1424386
+              },
+              "geometryIndex": 35
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 112,
+              "location": {
+                "lat": 41.4119791,
+                "lon": 2.1423122
+              },
+              "geometryIndex": 39
+            },
+            {
+              "type": "turn",
+              "direction": "slight_right",
+              "distanceM": 804,
+              "location": {
+                "lat": 41.4124372,
+                "lon": 2.1411146
+              },
+              "geometryIndex": 41
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 190,
+              "street": "Passeig de Sant Gervasi",
+              "location": {
+                "lat": 41.4114312,
+                "lon": 2.1384687
+              },
+              "geometryIndex": 61
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 44,
+              "street": "Avinguda del Tibidabo",
+              "location": {
+                "lat": 41.410325,
+                "lon": 2.1371922
+              },
+              "geometryIndex": 85
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.4105,
+                "lon": 2.1368
+              },
+              "geometryIndex": 89
+            }
+          ]
+        }
+      ],
+      "summary": "L3",
+      "planner": "tmb-planner"
+    },
+    {
+      "id": "it_88874e01ff7a",
+      "departure": 1796411121000,
+      "arrival": 1796413223000,
+      "durationS": 2102,
+      "walkDistanceM": 817,
+      "transfers": 1,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.3814,
+              "lon": 2.1731
+            }
+          },
+          "to": {
+            "name": "Liceu",
+            "location": {
+              "lat": 41.381445,
+              "lon": 2.17303
+            },
+            "realtimeId": "325",
+            "stationId": "TMB:6660325"
+          },
+          "start": 1796411121000,
+          "end": 1796411218000,
+          "distanceM": 102,
+          "geometry": "o`v|mAciscCzTgT??kWrX",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 47,
+              "street": "La Rambla",
+              "location": {
+                "lat": 41.3814,
+                "lon": 2.1731
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 55,
+              "street": "La Rambla / Teatre Liceu",
+              "location": {
+                "lat": 41.381059,
+                "lon": 2.17344
+              },
+              "geometryIndex": 1
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Liceu",
+            "location": {
+              "lat": 41.381445,
+              "lon": 2.17303
+            },
+            "realtimeId": "325",
+            "stationId": "TMB:6660325"
+          },
+          "to": {
+            "name": "Fontana",
+            "location": {
+              "lat": 41.402009,
+              "lon": 2.153022
+            },
+            "realtimeId": "329",
+            "stationId": "TMB:6660329"
+          },
+          "start": 1796411233000,
+          "end": 1796411617000,
+          "distanceM": 2886,
+          "geometry": "_cv|mAwdscC_jAv~@cGzEoKjH{E~CswB~nA_DnAoFjCkHjC_IbB_Df@{Ef@cGR_]R??wj@z@wGR_Iz@_IbB_Dz@{@RwGjCwGrD_DbB_IbGkCvB_D~CwG~H{@z@wmAn`Bka@ni@_tA~gB??gTfY{EbGcGrI{|@rjA{gC~hDo_@rg@??_SjWcrAbfBsNvQgEzEwGbGcVnUgErDsIzJsyAfiBguAzdBoFbGkHvG_NnK",
+          "line": "L3",
+          "headsign": "Trinitat Nova",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Catalunya",
+              "location": {
+                "lat": 41.386322,
+                "lon": 2.170092
+              },
+              "realtimeId": "326",
+              "stationId": "TMB:6660126",
+              "at": 1796411313000
+            },
+            {
+              "name": "Passeig de Gràcia",
+              "location": {
+                "lat": 41.391603,
+                "lon": 2.165347
+              },
+              "realtimeId": "327",
+              "stationId": "TMB:6660213",
+              "at": 1796411409000
+            },
+            {
+              "name": "Diagonal",
+              "location": {
+                "lat": 41.395888,
+                "lon": 2.160047
+              },
+              "realtimeId": "328",
+              "stationId": "TMB:6660328",
+              "at": 1796411507000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660325:32521",
+            "stationId": "TMB:6660325",
+            "name": "La Rambla / Teatre Liceu",
+            "location": {
+              "lat": 41.380925,
+              "lon": 2.173559
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          },
+          "exit": {
+            "id": "TMB:6660329:32901",
+            "stationId": "TMB:6660329",
+            "name": "Gran de Gràcia / Astúries",
+            "location": {
+              "lat": 41.402585,
+              "lon": 2.152678
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Fontana",
+            "location": {
+              "lat": 41.402009,
+              "lon": 2.153022
+            },
+            "realtimeId": "329",
+            "stationId": "TMB:6660329"
+          },
+          "to": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399098,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR3",
+            "stationId": "FGC:GR",
+            "track": "3"
+          },
+          "start": 1796411632000,
+          "end": 1796412369000,
+          "distanceM": 588,
+          "geometry": "_h~}mAwblbCgc@zT???RRz@nF_DbBcBjHcGnAvBf@nAzEkCf@RR?z@{@z@oAbQnZnPzYzEfJzJvQRf@vBrDz@vBz@bBnAnAbBnAjCf@bB?vGSvBkCz@oAvG_IvBkC~CgErDgEf@SRSrD{@~H_Iz@g@jCkCg@{@????Rf@RRbBcBbBcBz@{@bBcBf@nASRz^oZRR",
+          "steps": [
+            {
+              "type": "exit_station",
+              "distanceM": 70,
+              "street": "Gran de Gràcia / Astúries",
+              "location": {
+                "lat": 41.402009,
+                "lon": 2.153022
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "uturn",
+              "distanceM": 74,
+              "street": "Carrer Gran de Gràcia",
+              "location": {
+                "lat": 41.4025862,
+                "lon": 2.1526781
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 201,
+              "street": "Rambla de Prat",
+              "location": {
+                "lat": 41.402051,
+                "lon": 2.1528532
+              },
+              "geometryIndex": 12
+            },
+            {
+              "type": "turn",
+              "direction": "slight_left",
+              "distanceM": 176,
+              "street": "Via Augusta",
+              "location": {
+                "lat": 41.4008378,
+                "lon": 2.1512529
+              },
+              "geometryIndex": 25
+            },
+            {
+              "type": "turn",
+              "direction": "sharp_left",
+              "distanceM": 68,
+              "location": {
+                "lat": 41.399617,
+                "lon": 2.1522378
+              },
+              "geometryIndex": 50
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.399098,
+                "lon": 2.152662
+              },
+              "geometryIndex": 52
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399098,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR3",
+            "stationId": "FGC:GR",
+            "track": "3"
+          },
+          "to": {
+            "name": "Av. Tibidabo",
+            "location": {
+              "lat": 41.409648,
+              "lon": 2.137163
+            },
+            "realtimeId": "TB1",
+            "stationId": "FGC:TB",
+            "track": "1"
+          },
+          "start": 1796412615000,
+          "end": 1796412930000,
+          "distanceM": 1868,
+          "geometry": "crx}mAglkbCkdAvcA{ObVkMrX{Oni@wGja@_Drb@{@jf@Rjf@wBvQwBvGkRfc@??{Tjf@gc@~_AkCrI_Iz^gJjf@gEnUwBjH_Sz^??oPzY_IfToFbQ_S~z@sl@zkAsDrDoKzEoPbGsDz@_Dz@??g@RwaBz|@_q@~\\{pAvo@",
+          "line": "L7",
+          "headsign": "Av. Tibidabo",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Pl. Molina",
+              "location": {
+                "lat": 41.401694,
+                "lon": 2.146755
+              },
+              "realtimeId": "PM1",
+              "stationId": "FGC:PM",
+              "track": "1",
+              "at": 1796412680000
+            },
+            {
+              "name": "Pàdua",
+              "location": {
+                "lat": 41.403511,
+                "lon": 2.142759
+              },
+              "realtimeId": "PD1",
+              "stationId": "FGC:PD",
+              "track": "1",
+              "at": 1796412755000
+            },
+            {
+              "name": "El Putxet",
+              "location": {
+                "lat": 41.405826,
+                "lon": 2.139152
+              },
+              "realtimeId": "EP1",
+              "stationId": "FGC:EP",
+              "track": "1",
+              "at": 1796412830000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Av. Tibidabo",
+            "location": {
+              "lat": 41.409648,
+              "lon": 2.137163
+            },
+            "realtimeId": "TB1",
+            "stationId": "FGC:TB",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.4105,
+              "lon": 2.1368
+            }
+          },
+          "start": 1796412945000,
+          "end": 1796413223000,
+          "distanceM": 127,
+          "geometry": "oem~mAocmaC??oUjWz@jCcGvBcBf@cBS{@?oAg@{@oAoAkCSoAS{@gEjCScB",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 111,
+              "street": "Plaça de John F. Kennedy",
+              "location": {
+                "lat": 41.409648,
+                "lon": 2.1371628
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 17,
+              "street": "Avinguda del Tibidabo",
+              "location": {
+                "lat": 41.4103607,
+                "lon": 2.1368329
+              },
+              "geometryIndex": 12
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.4105,
+                "lon": 2.1368
+              },
+              "geometryIndex": 14
+            }
+          ]
+        }
+      ],
+      "summary": "L3 » L7",
+      "planner": "tmb-planner"
+    }
+  ],
+  "source": "tmb-planner",
+  "fetchedAt": 1796410561000
+}

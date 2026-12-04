@@ -1,0 +1,83 @@
+{
+  "data": [
+    {
+      "stationId": "TMB:6660328",
+      "fromLine": "L3",
+      "toLine": "L5",
+      "toStationId": "TMB:6660328",
+      "minTransferS": 240,
+      "hint": {
+        "es": "Sigue las indicaciones de la L5",
+        "en": "Follow the signs for L5"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660328",
+      "fromLine": "L3",
+      "toLine": "L6",
+      "toStationId": "FGC:PR",
+      "minTransferS": 420,
+      "walkDistanceM": 370,
+      "hint": {
+        "es": "Sigue las indicaciones a FGC Provença",
+        "en": "Follow the signs to FGC Provença"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660328",
+      "fromLine": "L3",
+      "toLine": "L7",
+      "toStationId": "FGC:PR",
+      "minTransferS": 420,
+      "walkDistanceM": 370,
+      "hint": {
+        "es": "Sigue las indicaciones a FGC Provença",
+        "en": "Follow the signs to FGC Provença"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660328",
+      "fromLine": "L5",
+      "toLine": "L3",
+      "toStationId": "TMB:6660328",
+      "minTransferS": 240,
+      "hint": {
+        "es": "Sigue las indicaciones de la L3",
+        "en": "Follow the signs for L3"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660328",
+      "fromLine": "L5",
+      "toLine": "L6",
+      "toStationId": "FGC:PR",
+      "minTransferS": 420,
+      "walkDistanceM": 370,
+      "hint": {
+        "es": "Sigue las indicaciones a FGC Provença",
+        "en": "Follow the signs to FGC Provença"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660328",
+      "fromLine": "L5",
+      "toLine": "L7",
+      "toStationId": "FGC:PR",
+      "minTransferS": 420,
+      "walkDistanceM": 370,
+      "hint": {
+        "es": "Sigue las indicaciones a FGC Provença",
+        "en": "Follow the signs to FGC Provença"
+      },
+      "source": "curated"
+    }
+  ],
+  "source": "merged",
+  "fetchedAt": 1796410563000,
+  "sourceUpdatedAt": 1796256000000
+}

@@ -1,0 +1,43 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660515:91601",
+      "stationId": "TMB:6660515",
+      "name": "Av. Sant Ramon",
+      "location": {
+        "lat": 41.375869,
+        "lon": 2.118448
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660515:51502",
+      "stationId": "TMB:6660515",
+      "name": "Doctor Martí i Julià",
+      "location": {
+        "lat": 41.375653,
+        "lon": 2.120625
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660515:51501",
+      "stationId": "TMB:6660515",
+      "name": "Travessera de les Corts",
+      "location": {
+        "lat": 41.37584,
+        "lon": 2.120434
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410562000,
+  "sourceUpdatedAt": 1796256000000
+}

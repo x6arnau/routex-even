@@ -645,7 +645,7 @@ Why the image is worth it: the arrow is the one element read at a glance while w
 **Banner cards** (swipe cycles; default is the first):
 
 1. Next maneuver preview: `Luego → C/ d'Aragó`
-2. Full instruction: `Gira a la izquierda en C/ de Mallorca`
+2. Full instruction: `Gira a la izquierda en C/ de Mallorca` (an unnamed street, e.g. OTP `bogusName`, reads `Gira a la izquierda en la calle` / `Turn left onto the street`; a name is never invented)
 3. Arrival: `Lleg. 22:06 · Sagrada Família`
 4. Next train for the upcoming metro leg (only if one follows): `[L3] Drassanes ~21:52` (scheduled; no polling in S4)
 
@@ -1562,6 +1562,7 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `man.right` | Gira a la derecha en {street} | Turn right onto {street} |
 | `man.sharpLeft` | Gira cerrado a la izquierda en {street} | Sharp left onto {street} |
 | `man.sharpRight` | Gira cerrado a la derecha en {street} | Sharp right onto {street} |
+| `man.genericStreet` | la calle | the street |
 | `man.uturn` | Da la vuelta | Make a U-turn |
 | `man.stairs` | Usa las escaleras | Take the stairs |
 | `man.elevator` | Usa el ascensor | Take the lift |

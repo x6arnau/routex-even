@@ -1,0 +1,805 @@
+{
+  "data": [
+    {
+      "id": "it_da0d52eaa7f1",
+      "departure": 1796411248000,
+      "arrival": 1796414086000,
+      "durationS": 2838,
+      "walkDistanceM": 1000,
+      "transfers": 2,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.387,
+              "lon": 2.17
+            }
+          },
+          "to": {
+            "name": "Catalunya",
+            "location": {
+              "lat": 41.386322,
+              "lon": 2.170092
+            },
+            "realtimeId": "326",
+            "stationId": "TMB:6660126"
+          },
+          "start": 1796411248000,
+          "end": 1796411522000,
+          "distanceM": 378,
+          "geometry": "c_a}mA_hmcC{@bQ?f@g@rIg@fEg@nKoPfOvBnFz@vBz@jCjHrIjCkCkCoA?ScVsSngAwcA",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 66,
+              "location": {
+                "lat": 41.3870102,
+                "lon": 2.1700022
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 104,
+              "street": "Plaça de Catalunya",
+              "location": {
+                "lat": 41.3871056,
+                "lon": 2.1692244
+              },
+              "geometryIndex": 5
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 209,
+              "street": "Ronda Universitat",
+              "location": {
+                "lat": 41.387115,
+                "lon": 2.168665
+              },
+              "geometryIndex": 13,
+              "instruction": "L1 - L3"
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Catalunya",
+            "location": {
+              "lat": 41.386322,
+              "lon": 2.170092
+            },
+            "realtimeId": "326",
+            "stationId": "TMB:6660126"
+          },
+          "to": {
+            "name": "Diagonal",
+            "location": {
+              "lat": 41.395888,
+              "lon": 2.160047
+            },
+            "realtimeId": "328",
+            "stationId": "TMB:6660328"
+          },
+          "start": 1796411537000,
+          "end": 1796411708000,
+          "distanceM": 1383,
+          "geometry": "_t_}mAsmmcCwj@z@wGR_Iz@_IbB_Dz@{@RwGjCwGrD_DbB_IbGkCvB_D~CwG~H{@z@wmAn`Bka@ni@_tA~gB??gTfY{EbGcGrI{|@rjA{gC~hDo_@rg@",
+          "line": "L3",
+          "headsign": "Trinitat Nova",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Passeig de Gràcia",
+              "location": {
+                "lat": 41.391603,
+                "lon": 2.165347
+              },
+              "realtimeId": "327",
+              "stationId": "TMB:6660213",
+              "at": 1796411612000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660126:12602",
+            "stationId": "TMB:6660126",
+            "name": "Ronda Universitat",
+            "location": {
+              "lat": 41.387166,
+              "lon": 2.168432
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          },
+          "exit": {
+            "id": "TMB:6660328:52111",
+            "stationId": "TMB:6660328",
+            "name": "Rosselló / FGC",
+            "location": {
+              "lat": 41.394246,
+              "lon": 2.15888
+            },
+            "kind": "stairs",
+            "accessible": false,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Diagonal",
+            "location": {
+              "lat": 41.395888,
+              "lon": 2.160047
+            },
+            "realtimeId": "328",
+            "stationId": "TMB:6660328"
+          },
+          "to": {
+            "name": "Provença",
+            "location": {
+              "lat": 41.392814,
+              "lon": 2.158031
+            },
+            "realtimeId": "PR1",
+            "stationId": "FGC:PR",
+            "track": "1"
+          },
+          "start": 1796411723000,
+          "end": 1796412241000,
+          "distanceM": 452,
+          "geometry": "oir}mAoyybCryArjAzJ{@?Rz@??rIRf@zEvGnKnPjMjRf@f@~HbLnAjCnFjHzEwGbB~CnUk\\Sg@",
+          "steps": [
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 191,
+              "instruction": "L3 - L5",
+              "location": {
+                "lat": 41.395888,
+                "lon": 2.160047
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "exit_station",
+              "distanceM": 21,
+              "street": "Rosselló / FGC",
+              "location": {
+                "lat": 41.394435,
+                "lon": 2.15883
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 158,
+              "street": "Carrer del Rosselló",
+              "location": {
+                "lat": 41.3942428,
+                "lon": 2.1588549
+              },
+              "geometryIndex": 3
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 82,
+              "street": "Carrer de Balmes",
+              "location": {
+                "lat": 41.3933265,
+                "lon": 2.1574828
+              },
+              "geometryIndex": 13
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.392814,
+                "lon": 2.158031
+              },
+              "geometryIndex": 17
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Provença",
+            "location": {
+              "lat": 41.392814,
+              "lon": 2.158031
+            },
+            "realtimeId": "PR1",
+            "stationId": "FGC:PR",
+            "track": "1"
+          },
+          "to": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.398499,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR1",
+            "stationId": "FGC:SR",
+            "track": "1"
+          },
+          "start": 1796412405000,
+          "end": 1796412960000,
+          "distanceM": 3323,
+          "geometry": "{jl}mAw}ubCgzA~vBgYvQkRbG{TjCg^rNgaAzh@stAbmAkp@rq@??kdAvcA{ObVkMrX{Oni@wGja@_Drb@g@vmAz@bQz@jMf@fE??fE~W~CrN~HvQfaAfiBjp@vmAfEvGjR~k@??rDjM~Rju@~Hrv@z@rInA~Mz@zm@SfYRrtAR~z@???fO?ns@RviC?bo@?r~A??Sb`@Rf`DoAb[cB~R{EbVgEbL{Tvo@",
+          "line": "L6",
+          "headsign": "Sarrià",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Gràcia",
+              "location": {
+                "lat": 41.399098,
+                "lon": 2.152662
+              },
+              "realtimeId": "GR1",
+              "stationId": "FGC:GR",
+              "track": "1",
+              "at": 1796412495000
+            },
+            {
+              "name": "Sant Gervasi",
+              "location": {
+                "lat": 41.401066,
+                "lon": 2.147134
+              },
+              "realtimeId": "SG1",
+              "stationId": "FGC:SG",
+              "track": "1",
+              "at": 1796412570000
+            },
+            {
+              "name": "Muntaner",
+              "location": {
+                "lat": 41.398526,
+                "lon": 2.142346
+              },
+              "realtimeId": "MN1",
+              "stationId": "FGC:MN",
+              "track": "1",
+              "at": 1796412690000
+            },
+            {
+              "name": "La Bonanova",
+              "location": {
+                "lat": 41.397816,
+                "lon": 2.136434
+              },
+              "realtimeId": "BN1",
+              "stationId": "FGC:BN",
+              "track": "1",
+              "at": 1796412750000
+            },
+            {
+              "name": "Les Tres Torres",
+              "location": {
+                "lat": 41.3978,
+                "lon": 2.130812
+              },
+              "realtimeId": "TT1",
+              "stationId": "FGC:TT",
+              "track": "1",
+              "at": 1796412870000
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.398499,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR4",
+            "stationId": "FGC:SR",
+            "track": "4"
+          },
+          "to": {
+            "name": "Reina Elisenda",
+            "location": {
+              "lat": 41.398746,
+              "lon": 2.118932
+            },
+            "realtimeId": "RE1",
+            "stationId": "FGC:RE",
+            "track": "1"
+          },
+          "start": 1796413620000,
+          "end": 1796413725000,
+          "distanceM": 679,
+          "geometry": "slw}mAcov`C_v@jp@oKfOgErSoAfERbGg@vGsI~p@cBzOsDvQz@n_@Sb[R~MR~HfEf^jCrN~CzJn}@rjA",
+          "line": "L12",
+          "headsign": "Reina Elisenda",
+          "agency": "FGC",
+          "intermediateStops": []
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Reina Elisenda",
+            "location": {
+              "lat": 41.398746,
+              "lon": 2.118932
+            },
+            "realtimeId": "RE1",
+            "stationId": "FGC:RE",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.3987,
+              "lon": 2.119
+            }
+          },
+          "start": 1796413740000,
+          "end": 1796414086000,
+          "distanceM": 170,
+          "geometry": "g|w}mAcpi`CRScBsD_N{ToAkCwBvBg@f@g@z@z@nARf@?f@g@vBRRvBkCg@oA?Sz@{@z@vBbBwBvBwBzErIbGbL",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 79,
+              "location": {
+                "lat": 41.3987352,
+                "lon": 2.118944
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 27,
+              "location": {
+                "lat": 41.3991286,
+                "lon": 2.1192663
+              },
+              "geometryIndex": 10
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 64,
+              "street": "Passeig de la Reina Elisenda de Montcada",
+              "location": {
+                "lat": 41.3990668,
+                "lon": 2.1193497
+              },
+              "geometryIndex": 16
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.3987,
+                "lon": 2.119
+              },
+              "geometryIndex": 21
+            }
+          ]
+        }
+      ],
+      "summary": "L3 » L6 » L12",
+      "planner": "tmb-planner"
+    },
+    {
+      "id": "it_41ed9aca5457",
+      "departure": 1796411045000,
+      "arrival": 1796414086000,
+      "durationS": 3041,
+      "walkDistanceM": 1136,
+      "transfers": 2,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.387,
+              "lon": 2.17
+            }
+          },
+          "to": {
+            "name": "Catalunya",
+            "location": {
+              "lat": 41.386322,
+              "lon": 2.170092
+            },
+            "realtimeId": "326",
+            "stationId": "TMB:6660126"
+          },
+          "start": 1796411045000,
+          "end": 1796411319000,
+          "distanceM": 378,
+          "geometry": "c_a}mA_hmcC{@bQ?f@g@rIg@fEg@nKoPfOvBnFz@vBz@jCjHrIjCkCkCoA?ScVsSngAwcA",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 66,
+              "location": {
+                "lat": 41.3870102,
+                "lon": 2.1700022
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 104,
+              "street": "Plaça de Catalunya",
+              "location": {
+                "lat": 41.3871056,
+                "lon": 2.1692244
+              },
+              "geometryIndex": 5
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 209,
+              "street": "Ronda Universitat",
+              "location": {
+                "lat": 41.387115,
+                "lon": 2.168665
+              },
+              "geometryIndex": 13,
+              "instruction": "L1 - L3"
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Catalunya",
+            "location": {
+              "lat": 41.386322,
+              "lon": 2.170092
+            },
+            "realtimeId": "326",
+            "stationId": "TMB:6660126"
+          },
+          "to": {
+            "name": "Fontana",
+            "location": {
+              "lat": 41.402009,
+              "lon": 2.153022
+            },
+            "realtimeId": "329",
+            "stationId": "TMB:6660329"
+          },
+          "start": 1796411334000,
+          "end": 1796411617000,
+          "distanceM": 2282,
+          "geometry": "_t_}mAsmmcCwj@z@wGR_Iz@_IbB_Dz@{@RwGjCwGrD_DbB_IbGkCvB_D~CwG~H{@z@wmAn`Bka@ni@_tA~gB??gTfY{EbGcGrI{|@rjA{gC~hDo_@rg@??_SjWcrAbfBsNvQgEzEwGbGcVnUgErDsIzJsyAfiBguAzdBoFbGkHvG_NnK",
+          "line": "L3",
+          "headsign": "Trinitat Nova",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Passeig de Gràcia",
+              "location": {
+                "lat": 41.391603,
+                "lon": 2.165347
+              },
+              "realtimeId": "327",
+              "stationId": "TMB:6660213",
+              "at": 1796411409000
+            },
+            {
+              "name": "Diagonal",
+              "location": {
+                "lat": 41.395888,
+                "lon": 2.160047
+              },
+              "realtimeId": "328",
+              "stationId": "TMB:6660328",
+              "at": 1796411507000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660126:12602",
+            "stationId": "TMB:6660126",
+            "name": "Ronda Universitat",
+            "location": {
+              "lat": 41.387166,
+              "lon": 2.168432
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          },
+          "exit": {
+            "id": "TMB:6660329:32901",
+            "stationId": "TMB:6660329",
+            "name": "Gran de Gràcia / Astúries",
+            "location": {
+              "lat": 41.402585,
+              "lon": 2.152678
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Fontana",
+            "location": {
+              "lat": 41.402009,
+              "lon": 2.153022
+            },
+            "realtimeId": "329",
+            "stationId": "TMB:6660329"
+          },
+          "to": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399098,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "start": 1796411632000,
+          "end": 1796412369000,
+          "distanceM": 588,
+          "geometry": "_h~}mAwblbCgc@zT???RRz@nF_DbBcBjHcGnAvBf@nAzEkCf@RR?z@{@z@oAbQnZnPzYzEfJzJvQRf@vBrDz@vBz@bBnAnAbBnAjCf@bB?vGSvBkCz@oAvG_IvBkC~CgErDgEf@SRSrD{@~H_Iz@g@jCkCg@{@????Rf@RRbBcBbBcBz@{@bBcBf@nASRz^oZRR",
+          "steps": [
+            {
+              "type": "exit_station",
+              "distanceM": 70,
+              "street": "Gran de Gràcia / Astúries",
+              "location": {
+                "lat": 41.402009,
+                "lon": 2.153022
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "uturn",
+              "distanceM": 74,
+              "street": "Carrer Gran de Gràcia",
+              "location": {
+                "lat": 41.4025862,
+                "lon": 2.1526781
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 201,
+              "street": "Rambla de Prat",
+              "location": {
+                "lat": 41.402051,
+                "lon": 2.1528532
+              },
+              "geometryIndex": 12
+            },
+            {
+              "type": "turn",
+              "direction": "slight_left",
+              "distanceM": 176,
+              "street": "Via Augusta",
+              "location": {
+                "lat": 41.4008378,
+                "lon": 2.1512529
+              },
+              "geometryIndex": 25
+            },
+            {
+              "type": "turn",
+              "direction": "sharp_left",
+              "distanceM": 68,
+              "location": {
+                "lat": 41.399617,
+                "lon": 2.1522378
+              },
+              "geometryIndex": 50
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.399098,
+                "lon": 2.152662
+              },
+              "geometryIndex": 52
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399098,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "to": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.398499,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR1",
+            "stationId": "FGC:SR",
+            "track": "1"
+          },
+          "start": 1796412525000,
+          "end": 1796412960000,
+          "distanceM": 2482,
+          "geometry": "crx}mAglkbCkdAvcA{ObVkMrX{Oni@wGja@_Drb@g@vmAz@bQz@jMf@fE??fE~W~CrN~HvQfaAfiBjp@vmAfEvGjR~k@??rDjM~Rju@~Hrv@z@rInA~Mz@zm@SfYRrtAR~z@???fO?ns@RviC?bo@?r~A??Sb`@Rf`DoAb[cB~R{EbVgEbL{Tvo@",
+          "line": "L6",
+          "headsign": "Sarrià",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Sant Gervasi",
+              "location": {
+                "lat": 41.401066,
+                "lon": 2.147134
+              },
+              "realtimeId": "SG1",
+              "stationId": "FGC:SG",
+              "track": "1",
+              "at": 1796412570000
+            },
+            {
+              "name": "Muntaner",
+              "location": {
+                "lat": 41.398526,
+                "lon": 2.142346
+              },
+              "realtimeId": "MN1",
+              "stationId": "FGC:MN",
+              "track": "1",
+              "at": 1796412690000
+            },
+            {
+              "name": "La Bonanova",
+              "location": {
+                "lat": 41.397816,
+                "lon": 2.136434
+              },
+              "realtimeId": "BN1",
+              "stationId": "FGC:BN",
+              "track": "1",
+              "at": 1796412750000
+            },
+            {
+              "name": "Les Tres Torres",
+              "location": {
+                "lat": 41.3978,
+                "lon": 2.130812
+              },
+              "realtimeId": "TT1",
+              "stationId": "FGC:TT",
+              "track": "1",
+              "at": 1796412870000
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.398499,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR4",
+            "stationId": "FGC:SR",
+            "track": "4"
+          },
+          "to": {
+            "name": "Reina Elisenda",
+            "location": {
+              "lat": 41.398746,
+              "lon": 2.118932
+            },
+            "realtimeId": "RE1",
+            "stationId": "FGC:RE",
+            "track": "1"
+          },
+          "start": 1796413620000,
+          "end": 1796413725000,
+          "distanceM": 679,
+          "geometry": "slw}mAcov`C_v@jp@oKfOgErSoAfERbGg@vGsI~p@cBzOsDvQz@n_@Sb[R~MR~HfEf^jCrN~CzJn}@rjA",
+          "line": "L12",
+          "headsign": "Reina Elisenda",
+          "agency": "FGC",
+          "intermediateStops": []
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Reina Elisenda",
+            "location": {
+              "lat": 41.398746,
+              "lon": 2.118932
+            },
+            "realtimeId": "RE1",
+            "stationId": "FGC:RE",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.3987,
+              "lon": 2.119
+            }
+          },
+          "start": 1796413740000,
+          "end": 1796414086000,
+          "distanceM": 170,
+          "geometry": "g|w}mAcpi`CRScBsD_N{ToAkCwBvBg@f@g@z@z@nARf@?f@g@vBRRvBkCg@oA?Sz@{@z@vBbBwBvBwBzErIbGbL",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 79,
+              "location": {
+                "lat": 41.3987352,
+                "lon": 2.118944
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 27,
+              "location": {
+                "lat": 41.3991286,
+                "lon": 2.1192663
+              },
+              "geometryIndex": 10
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 64,
+              "street": "Passeig de la Reina Elisenda de Montcada",
+              "location": {
+                "lat": 41.3990668,
+                "lon": 2.1193497
+              },
+              "geometryIndex": 16
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.3987,
+                "lon": 2.119
+              },
+              "geometryIndex": 21
+            }
+          ]
+        }
+      ],
+      "summary": "L3 » L6 » L12",
+      "planner": "tmb-planner"
+    }
+  ],
+  "source": "tmb-planner",
+  "fetchedAt": 1796410563000
+}

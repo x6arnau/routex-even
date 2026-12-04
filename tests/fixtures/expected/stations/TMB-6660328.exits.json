@@ -1,0 +1,91 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660328:32812",
+      "stationId": "TMB:6660328",
+      "name": "Diagonal / Pau Claris",
+      "location": {
+        "lat": 41.396216,
+        "lon": 2.160104
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660328:32811",
+      "stationId": "TMB:6660328",
+      "name": "Diagonal / Rambla Catalunya",
+      "location": {
+        "lat": 41.396072,
+        "lon": 2.159861
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660328:32803",
+      "stationId": "TMB:6660328",
+      "name": "Pg. de Gràcia (escala mecànica)",
+      "location": {
+        "lat": 41.39536,
+        "lon": 2.160571
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660328:32802",
+      "stationId": "TMB:6660328",
+      "name": "Pg. de Gràcia / Pau Claris",
+      "location": {
+        "lat": 41.395636,
+        "lon": 2.160807
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660328:32801",
+      "stationId": "TMB:6660328",
+      "name": "Pg. de Gràcia / Rambla Catalunya",
+      "location": {
+        "lat": 41.395436,
+        "lon": 2.160638
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660328:52101",
+      "stationId": "TMB:6660328",
+      "name": "Rambla Catalunya",
+      "location": {
+        "lat": 41.39441,
+        "lon": 2.159101
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660328:52111",
+      "stationId": "TMB:6660328",
+      "name": "Rosselló / FGC",
+      "location": {
+        "lat": 41.394246,
+        "lon": 2.15888
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410563000,
+  "sourceUpdatedAt": 1796256000000
+}

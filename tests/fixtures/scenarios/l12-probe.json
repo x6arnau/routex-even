@@ -1,0 +1,56 @@
+{
+  "meta": {
+    "id": "l12-probe",
+    "synthetic": false,
+    "source": "TMB Planner, recorded 2026-12-04T19:56:03+01:00"
+  },
+  "start": "2026-12-04T20:02:00+01:00",
+  "origin": {
+    "name": "Plaça de Catalunya",
+    "location": {
+      "lat": 41.387,
+      "lon": 2.17
+    }
+  },
+  "destination": {
+    "id": "icgc:address:41.39870,2.11900",
+    "name": "Reina Elisenda",
+    "label": "Reina Elisenda, Barcelona",
+    "location": {
+      "lat": 41.3987,
+      "lon": 2.119
+    },
+    "municipality": "Barcelona",
+    "kind": "toponym",
+    "source": "icgc"
+  },
+  "plan": "l12-probe",
+  "stations": [
+    "FGC:GR",
+    "FGC:PR",
+    "FGC:RE",
+    "FGC:SR",
+    "TMB:6660126",
+    "TMB:6660328",
+    "TMB:6660329"
+  ],
+  "seed": {
+    "places": {
+      "favourites": []
+    },
+    "recents": [
+      {
+        "id": "icgc:address:41.39870,2.11900",
+        "name": "Reina Elisenda",
+        "label": "Reina Elisenda, Barcelona",
+        "location": {
+          "lat": 41.3987,
+          "lon": 2.119
+        },
+        "municipality": "Barcelona",
+        "kind": "toponym",
+        "source": "icgc"
+      }
+    ]
+  }
+}

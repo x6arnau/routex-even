@@ -1,0 +1,83 @@
+{
+  "data": [
+    {
+      "stationId": "TMB:6660126",
+      "fromLine": "L1",
+      "toLine": "L3",
+      "toStationId": "TMB:6660126",
+      "minTransferS": 180,
+      "hint": {
+        "es": "Sigue las indicaciones de la L3",
+        "en": "Follow the signs for L3"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660126",
+      "fromLine": "L1",
+      "toLine": "L6",
+      "toStationId": "FGC:PC",
+      "minTransferS": 300,
+      "walkDistanceM": 200,
+      "hint": {
+        "es": "Sigue las indicaciones a FGC Catalunya",
+        "en": "Follow the signs to FGC Catalunya"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660126",
+      "fromLine": "L1",
+      "toLine": "L7",
+      "toStationId": "FGC:PC",
+      "minTransferS": 300,
+      "walkDistanceM": 200,
+      "hint": {
+        "es": "Sigue las indicaciones a FGC Catalunya",
+        "en": "Follow the signs to FGC Catalunya"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660126",
+      "fromLine": "L3",
+      "toLine": "L1",
+      "toStationId": "TMB:6660126",
+      "minTransferS": 180,
+      "hint": {
+        "es": "Sigue las indicaciones de la L1",
+        "en": "Follow the signs for L1"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660126",
+      "fromLine": "L3",
+      "toLine": "L6",
+      "toStationId": "FGC:PC",
+      "minTransferS": 300,
+      "walkDistanceM": 200,
+      "hint": {
+        "es": "Sigue las indicaciones a FGC Catalunya",
+        "en": "Follow the signs to FGC Catalunya"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660126",
+      "fromLine": "L3",
+      "toLine": "L7",
+      "toStationId": "FGC:PC",
+      "minTransferS": 300,
+      "walkDistanceM": 200,
+      "hint": {
+        "es": "Sigue las indicaciones a FGC Catalunya",
+        "en": "Follow the signs to FGC Catalunya"
+      },
+      "source": "curated"
+    }
+  ],
+  "source": "merged",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}

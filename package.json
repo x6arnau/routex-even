@@ -3,19 +3,28 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173",
-    "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && vite build && tsx scripts/check-bundle.ts",
-    "build:prod": "npm run typecheck && vite build --mode prod && tsx scripts/check-bundle.ts --prod",
+    "dev": "concurrently -n QR,VITE,SERVER -c cyan,green,yellow \"npm run qr\" \"npm run dev:web\" \"npm run server\"",
+    "dev:web": "vite --host 0.0.0.0 --port 5173",
+    "server": "wrangler dev --port 3001 --ip 0.0.0.0",
+    "typecheck": "tsc --noEmit && tsc -p server --noEmit",
+    "build": "npm run typecheck && vite build && tsx scripts/check-bundle.ts && tsx scripts/check-prod-bundle.ts",
+    "build:prod": "npm run typecheck && tsx scripts/check-app-json.ts && vite build --mode prod && tsx scripts/check-bundle.ts --prod",
     "qr": "node ../../scripts/qr.mjs",
     "pack": "npm run build:prod && evenhub pack app.json dist -o routex.ehpk --sdk-ver 0.0.16",
     "emulator": "npx evenhub-simulator http://localhost:5173/",
     "test": "vitest run --project unit",
+    "test:worker": "vitest run --project worker",
     "test:hud": "tsx tests/hud/run-hud.ts",
     "sim:smoke": "tsx tests/hud/run-hud.ts --scenario smoke",
     "screens": "tsx tests/hud/run-hud.ts --scenario gallery --lang en,es",
+    "check:app-json": "tsx scripts/check-app-json.ts",
+    "fixtures:record": "tsx scripts/record-fixtures.ts",
+    "fixtures:synthetic": "tsx scripts/make-synthetic-journey.ts",
+    "data:tmb": "tsx scripts/data/build-tmb-stations.ts",
+    "data:fgc": "tsx scripts/data/build-fgc-index.ts",
+    "deploy:worker": "wrangler deploy",
     "make:icon": "tsx scripts/make-icon.ts",
-    "fixtures:synthetic": "tsx scripts/make-synthetic-journey.ts"
+    "check:prod-bundle": "tsx scripts/check-prod-bundle.ts"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "0.0.16",
@@ -23,12 +32,14 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "even-toolkit": "^1.7.2",
+    "hono": "^4.13.23",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-router": "^7.13.2",
     "tailwind-merge": "^3.0.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261202.1",
     "@evenrealities/evenhub-cli": "^0.3.1",
     "@evenrealities/evenhub-simulator": "0.9.5",
     "@tailwindcss/vite": "^4.2.4",
@@ -37,11 +48,14 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
+    "concurrently": "^10.1.0",
+    "fflate": "^0.8.3",
     "pngjs": "^7.0.0",
     "tailwindcss": "^4.2.4",
     "tsx": "^4.23.15",
     "typescript": "~5.7.0",
     "vite": "^8.0.10",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   }
 }

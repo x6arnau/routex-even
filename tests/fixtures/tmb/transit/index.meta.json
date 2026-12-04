@@ -1,0 +1,404 @@
+{
+  "accessos-6660216.json": {
+    "capturedAt": "2026-12-04T18:56:03.581Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660216/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660216-21601.json": {
+    "capturedAt": "2026-12-04T18:56:03.626Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660216/accessos/21601/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660216-52301.json": {
+    "capturedAt": "2026-12-04T18:56:03.671Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660216/accessos/52301/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660216-52312.json": {
+    "capturedAt": "2026-12-04T18:56:03.713Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660216/accessos/52312/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660216-52311.json": {
+    "capturedAt": "2026-12-04T18:56:03.752Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660216/accessos/52311/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-2-216.json": {
+    "capturedAt": "2026-12-04T18:56:03.793Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/2/estacions/216/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-5-523.json": {
+    "capturedAt": "2026-12-04T18:56:03.858Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/5/estacions/523/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660319.json": {
+    "capturedAt": "2026-12-04T18:56:03.889Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660319/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660319-31902.json": {
+    "capturedAt": "2026-12-04T18:56:03.930Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660319/accessos/31902/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660319-31901.json": {
+    "capturedAt": "2026-12-04T18:56:03.971Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660319/accessos/31901/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660319-51802.json": {
+    "capturedAt": "2026-12-04T18:56:04.016Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660319/accessos/51802/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660319-51801.json": {
+    "capturedAt": "2026-12-04T18:56:04.056Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660319/accessos/51801/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660319-31911.json": {
+    "capturedAt": "2026-12-04T18:56:04.095Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660319/accessos/31911/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660319-31912.json": {
+    "capturedAt": "2026-12-04T18:56:04.136Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660319/accessos/31912/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-3-319.json": {
+    "capturedAt": "2026-12-04T18:56:04.182Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/3/estacions/319/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-5-518.json": {
+    "capturedAt": "2026-12-04T18:56:04.228Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/5/estacions/518/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660126.json": {
+    "capturedAt": "2026-12-04T18:56:04.264Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660126-12601.json": {
+    "capturedAt": "2026-12-04T18:56:04.310Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos/12601/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660126-12611.json": {
+    "capturedAt": "2026-12-04T18:56:04.352Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos/12611/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660126-12612.json": {
+    "capturedAt": "2026-12-04T18:56:04.395Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos/12612/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660126-12602.json": {
+    "capturedAt": "2026-12-04T18:56:04.443Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos/12602/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660126-32603.json": {
+    "capturedAt": "2026-12-04T18:56:04.484Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos/32603/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660126-32601.json": {
+    "capturedAt": "2026-12-04T18:56:04.525Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos/32601/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660126-32604.json": {
+    "capturedAt": "2026-12-04T18:56:04.581Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos/32604/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660126-12613.json": {
+    "capturedAt": "2026-12-04T18:56:04.645Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660126/accessos/12613/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-1-126.json": {
+    "capturedAt": "2026-12-04T18:56:04.689Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/1/estacions/126/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-3-326.json": {
+    "capturedAt": "2026-12-04T18:56:04.732Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/3/estacions/326/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660329.json": {
+    "capturedAt": "2026-12-04T18:56:04.804Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660329/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660329-32901.json": {
+    "capturedAt": "2026-12-04T18:56:04.846Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660329/accessos/32901/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-3-329.json": {
+    "capturedAt": "2026-12-04T18:56:04.896Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/3/estacions/329/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660325.json": {
+    "capturedAt": "2026-12-04T18:56:04.928Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660325/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660325-32501.json": {
+    "capturedAt": "2026-12-04T18:56:04.965Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660325/accessos/32501/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660325-32521.json": {
+    "capturedAt": "2026-12-04T18:56:05.011Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660325/accessos/32521/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660325-32531.json": {
+    "capturedAt": "2026-12-04T18:56:05.050Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660325/accessos/32531/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660325-32511.json": {
+    "capturedAt": "2026-12-04T18:56:05.091Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660325/accessos/32511/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-3-325.json": {
+    "capturedAt": "2026-12-04T18:56:05.129Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/3/estacions/325/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660331.json": {
+    "capturedAt": "2026-12-04T18:56:05.161Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660331/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660331-33101.json": {
+    "capturedAt": "2026-12-04T18:56:05.202Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660331/accessos/33101/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660331-33103.json": {
+    "capturedAt": "2026-12-04T18:56:05.242Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660331/accessos/33103/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660331-33102.json": {
+    "capturedAt": "2026-12-04T18:56:05.283Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660331/accessos/33102/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-3-331.json": {
+    "capturedAt": "2026-12-04T18:56:05.326Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/3/estacions/331/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660515.json": {
+    "capturedAt": "2026-12-04T18:56:05.358Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660515/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660515-91601.json": {
+    "capturedAt": "2026-12-04T18:56:05.398Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660515/accessos/91601/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660515-51501.json": {
+    "capturedAt": "2026-12-04T18:56:05.438Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660515/accessos/51501/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660515-51502.json": {
+    "capturedAt": "2026-12-04T18:56:05.478Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660515/accessos/51502/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-5-515.json": {
+    "capturedAt": "2026-12-04T18:56:05.520Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/5/estacions/515/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-91-916.json": {
+    "capturedAt": "2026-12-04T18:56:05.569Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/91/estacions/916/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-101-916.json": {
+    "capturedAt": "2026-12-04T18:56:05.616Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/101/estacions/916/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660901.json": {
+    "capturedAt": "2026-12-04T18:56:05.647Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660901/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660901-90101.json": {
+    "capturedAt": "2026-12-04T18:56:05.688Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660901/accessos/90101/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-91-901.json": {
+    "capturedAt": "2026-12-04T18:56:05.729Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/91/estacions/901/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660320.json": {
+    "capturedAt": "2026-12-04T18:56:05.762Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660320/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660320-32001.json": {
+    "capturedAt": "2026-12-04T18:56:05.811Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660320/accessos/32001/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660320-32002.json": {
+    "capturedAt": "2026-12-04T18:56:05.850Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660320/accessos/32002/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660320-32003.json": {
+    "capturedAt": "2026-12-04T18:56:05.891Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660320/accessos/32003/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660320-32004.json": {
+    "capturedAt": "2026-12-04T18:56:05.931Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660320/accessos/32004/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-3-320.json": {
+    "capturedAt": "2026-12-04T18:56:05.976Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/3/estacions/320/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "accessos-6660328.json": {
+    "capturedAt": "2026-12-04T18:56:06.008Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660328/accessos",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660328-32803.json": {
+    "capturedAt": "2026-12-04T18:56:06.057Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660328/accessos/32803/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660328-32801.json": {
+    "capturedAt": "2026-12-04T18:56:06.099Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660328/accessos/32801/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660328-52101.json": {
+    "capturedAt": "2026-12-04T18:56:06.144Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660328/accessos/52101/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660328-52111.json": {
+    "capturedAt": "2026-12-04T18:56:06.198Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660328/accessos/52111/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660328-32802.json": {
+    "capturedAt": "2026-12-04T18:56:06.237Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660328/accessos/32802/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660328-32811.json": {
+    "capturedAt": "2026-12-04T18:56:06.277Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660328/accessos/32811/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "fisics-6660328-32812.json": {
+    "capturedAt": "2026-12-04T18:56:06.316Z",
+    "url": "https://api.tmb.cat/v1/transit/estacions/6660328/accessos/32812/fisics",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-3-328.json": {
+    "capturedAt": "2026-12-04T18:56:06.363Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/3/estacions/328/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  },
+  "corresp-5-521.json": {
+    "capturedAt": "2026-12-04T18:56:06.405Z",
+    "url": "https://api.tmb.cat/v1/transit/linies/metro/5/estacions/521/corresp",
+    "provider": "tmb-transit",
+    "status": 200
+  }
+}

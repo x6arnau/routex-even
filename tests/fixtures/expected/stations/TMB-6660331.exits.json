@@ -1,0 +1,43 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660331:33101",
+      "stationId": "TMB:6660331",
+      "name": "Avinguda República Argentina",
+      "location": {
+        "lat": 41.41141,
+        "lon": 2.145043
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660331:33103",
+      "stationId": "TMB:6660331",
+      "name": "Avinguda Vallcarca + Parc Güell",
+      "location": {
+        "lat": 41.411696,
+        "lon": 2.145265
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660331:33102",
+      "stationId": "TMB:6660331",
+      "name": "Gomis",
+      "location": {
+        "lat": 41.411782,
+        "lon": 2.144553
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}

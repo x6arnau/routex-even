@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "id": "espanya-sagrada-rec",
+    "synthetic": false,
+    "source": "TMB Planner, recorded 2026-12-04T19:56:02+01:00"
+  },
+  "start": "2026-12-04T20:02:00+01:00",
+  "origin": {
+    "name": "Hotel Plaça d'Espanya",
+    "location": {
+      "lat": 41.3778,
+      "lon": 2.1458
+    }
+  },
+  "destination": {
+    "id": "photon:W15000000",
+    "name": "Basílica de la Sagrada Família",
+    "label": "Basílica de la Sagrada Família, Barcelona",
+    "location": {
+      "lat": 41.4036,
+      "lon": 2.1744
+    },
+    "municipality": "Barcelona",
+    "kind": "poi",
+    "category": "amenity=place_of_worship",
+    "source": "photon"
+  },
+  "plan": "espanya-sagrada-rec",
+  "stations": [
+    "TMB:6660216",
+    "TMB:6660319",
+    "TMB:6660320"
+  ],
+  "seed": {
+    "places": {
+      "favourites": []
+    },
+    "recents": [
+      {
+        "id": "photon:W15000000",
+        "name": "Basílica de la Sagrada Família",
+        "label": "Basílica de la Sagrada Família, Barcelona",
+        "location": {
+          "lat": 41.4036,
+          "lon": 2.1744
+        },
+        "municipality": "Barcelona",
+        "kind": "poi",
+        "category": "amenity=place_of_worship",
+        "source": "photon"
+      }
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "meta": {
+    "source": "curated",
+    "updated": "2026-12-04",
+    "note": "Hand-curated interchanges (api-contract 7.2). minTransferS and walkDistanceM are estimates from station layouts and straight-line distances; verify on site (testing 7). In-station rows get a generic 'follow the signs' hint per target line."
+  },
+  "inStation": [
+    { "stationId": "TMB:6660328", "name": "Diagonal", "lines": ["L3", "L5"], "minTransferS": 240 },
+    { "stationId": "TMB:6660126", "name": "Catalunya", "lines": ["L1", "L3"], "minTransferS": 180 },
+    { "stationId": "TMB:6660122", "name": "Espanya", "lines": ["L1", "L3"], "minTransferS": 240 },
+    { "stationId": "TMB:6660213", "name": "Passeig de Gràcia", "lines": ["L2", "L3", "L4"], "minTransferS": 300 },
+    { "stationId": "TMB:6660216", "name": "Sagrada Família", "lines": ["L2", "L5"], "minTransferS": 180 },
+    { "stationId": "TMB:6660319", "name": "Sants Estació", "lines": ["L3", "L5"], "minTransferS": 240 },
+    { "stationId": "TMB:6660133", "name": "La Sagrera", "lines": ["L1", "L5", "L9N", "L10N"], "minTransferS": 300 },
+    { "stationId": "TMB:6660515", "name": "Collblanc", "lines": ["L5", "L9S", "L10S"], "minTransferS": 300 },
+    { "stationId": "TMB:6660117", "name": "Torrassa", "lines": ["L1", "L9S", "L10S"], "minTransferS": 300 },
+    { "stationId": "TMB:6660314", "name": "Zona Universitària", "lines": ["L3", "L9S"], "minTransferS": 240 },
+    { "stationId": "TMB:6660125", "name": "Universitat", "lines": ["L1", "L2"], "minTransferS": 180 },
+    { "stationId": "TMB:6660210", "name": "Paral·lel", "lines": ["L2", "L3"], "minTransferS": 180 },
+    { "stationId": "TMB:6660427", "name": "Verdaguer", "lines": ["L4", "L5"], "minTransferS": 240 },
+    { "stationId": "FGC:SR", "name": "Sarrià", "lines": ["L6", "L12"], "minTransferS": 120 }
+  ],
+  "links": [
+    {
+      "a": { "stationId": "TMB:6660328", "lines": ["L3", "L5"] },
+      "b": { "stationId": "FGC:PR", "lines": ["L6", "L7"] },
+      "minTransferS": 420,
+      "walkDistanceM": 370,
+      "hintAtoB": { "es": "Sigue las indicaciones a FGC Provença", "en": "Follow the signs to FGC Provença" },
+      "hintBtoA": { "es": "Sigue las indicaciones a Diagonal (L3, L5)", "en": "Follow the signs to Diagonal (L3, L5)" }
+    },
+    {
+      "a": { "stationId": "TMB:6660126", "lines": ["L1", "L3"] },
+      "b": { "stationId": "FGC:PC", "lines": ["L6", "L7"] },
+      "minTransferS": 300,
+      "walkDistanceM": 200,
+      "hintAtoB": { "es": "Sigue las indicaciones a FGC Catalunya", "en": "Follow the signs to FGC Catalunya" },
+      "hintBtoA": { "es": "Sigue las indicaciones a Metro Catalunya", "en": "Follow the signs to Metro Catalunya" }
+    },
+    {
+      "a": { "stationId": "TMB:6660122", "lines": ["L1", "L3"] },
+      "b": { "stationId": "FGC:PE", "lines": ["L8"] },
+      "minTransferS": 300,
+      "walkDistanceM": 230,
+      "hintAtoB": { "es": "Sigue las indicaciones a FGC Espanya", "en": "Follow the signs to FGC Espanya" },
+      "hintBtoA": { "es": "Sigue las indicaciones a Metro Espanya", "en": "Follow the signs to Metro Espanya" }
+    },
+    {
+      "a": { "stationId": "TMB:6660329", "lines": ["L3"] },
+      "b": { "stationId": "FGC:GR", "lines": ["L6", "L7"] },
+      "minTransferS": 480,
+      "walkDistanceM": 520,
+      "hintAtoB": { "es": "Sal a la calle hacia FGC Gràcia", "en": "Exit to the street towards FGC Gràcia" },
+      "hintBtoA": { "es": "Sal a la calle hacia Metro Fontana", "en": "Exit to the street towards Metro Fontana" }
+    }
+  ]
+}

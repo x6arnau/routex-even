@@ -1,7 +1,8 @@
 // Provider interfaces (architecture §4). They import only shared/types.ts so the Worker adapters
 // can `import type` them. Client implementations:
 //   - dev:   src/dev/fixture-client.ts (fixtures=client / scenario=…; no network)
-//   - prod:  src/data/worker-client.ts (slice 3); until then createUnavailableProviders()
+//   - Worker: src/data/worker-client.ts (production, and dev without fixtures; '/v1' via the Vite proxy)
+//   - createUnavailableProviders() when no Worker URL is configured
 import type {
   ApiEnvelope,
   ApiErrorCode,
@@ -108,8 +109,8 @@ export function errorCode(error: unknown): ProviderErrorCode {
 }
 
 /**
- * Production placeholder until the Worker client lands (slice 3): every call fails with
- * NOT_CONFIGURED, so planning shows the S12 error card instead of hanging.
+ * Used when no Worker URL is configured (a non-prod build without VITE_WORKER_URL): every call
+ * fails with NOT_CONFIGURED, so planning shows the S12 error card instead of hanging.
  */
 export function createUnavailableProviders(): Providers {
   const fail = <T>(): Promise<T> => Promise.reject(new ProviderError('NOT_CONFIGURED', 'no data provider configured'));

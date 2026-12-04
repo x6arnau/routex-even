@@ -2,7 +2,7 @@
 
 Status: **Draft v0.1 — 2026-12-04**
 
-This file is the source of truth for the HTTP API between the Routex client (phone WebView + glasses HUD) and the Routex Cloudflare Worker, and for the normalized types in `shared/types.ts`. Nothing here is implemented yet.
+This file is the source of truth for the HTTP API between the Routex client (phone WebView + glasses HUD) and the Routex Cloudflare Worker, and for the normalized types in `shared/types.ts`. **Implemented so far (slice 3, 2026-12-04):** `/v1/health`, `/v1/plan` (TMB Planner only; the Transitous fallback is slice 5), `/v1/stations/:stationId/exits` and `/transfers` (`server/`), and the client in `src/data/worker-client.ts`. The other routes answer `404 NOT_FOUND` until their slice lands.
 
 Related docs: [architecture](./architecture.md) (Worker internals, caching, rate limiting, FGC pipeline), [data-sources](./data-sources.md) (upstream facts and licences), [decisions](./decisions.md) (ADR-001 planner choice, ADR-006 metro scope, ADR-008 walking router), [navigation-engine](./navigation-engine.md) (how the client uses these types). Platform rules: [networking](../../../docs/networking.md).
 
@@ -152,7 +152,7 @@ HUD copy for these states lives with the screen specs; the short ES/EN strings a
 ### 2.5 Time
 
 - **Responses:** every instant is `EpochMs` (milliseconds since the Unix epoch, UTC, a JSON number): `fetchedAt`, `departure`, `arrival`, `start`, `end`, `at`, `activeFrom`, `activeTo`. Durations are whole seconds (`…S`), distances whole metres (`…M`).
-- **Requests:** instants are **ISO 8601 with an explicit offset**: `2026-12-04T13:30:00+01:00` or `2026-12-04T12:30:00Z`. A string without offset is rejected (`400 BAD_REQUEST`), because "13:30" alone is ambiguous across the DST change. The client sends `new Date().toISOString()`.
+- **Requests:** instants are **ISO 8601 with an explicit offset**: `2026-12-04T13:30:00+01:00` or `2026-12-04T12:30:00Z`. A string without offset is rejected (`400 BAD_REQUEST`), because "13:30" alone is ambiguous across the DST change. The client sends the time of its **injected clock** (`clock.now()`, so dev fake-clock runs and the Worker agree) as `new Date(ms).toISOString()` (`src/data/worker-client.ts`).
 - **Display:** the client formats with `Intl.DateTimeFormat(locale, { timeZone: 'Europe/Madrid' })`, so the HUD shows Barcelona time even if the phone is set to another zone.
 - **Clock skew:** countdowns compare `Arrival.at` with the phone clock. Phones are NTP-synced; the Worker does not correct for skew (Assumption).
 
@@ -161,7 +161,7 @@ Upstream time formats the Worker converts:
 | Upstream | Format | Conversion |
 |---|---|---|
 | TMB Planner request | `date=MM-DD-YYYY`, `time=hh:mm(am\|pm)`, local Europe/Madrid (**Verified**, planner docs) | [§4.4](#44-upstream-tmb-planner) |
-| TMB Planner response (OTP) | epoch ms (Assumption: OTP 1.x convention, Open check 1) | none |
+| TMB Planner response (OTP) | epoch ms (**Verified** 2026-12-04, recorded fixtures) | none |
 | Transitous `/api/v6/plan` | ISO 8601 UTC strings (`"2026-12-04T12:32:00Z"`, **Observed**) | `Date.parse` |
 | TMB iMetro | `temps_arribada` epoch ms (**Verified**, iMetro docs) | none |
 | GTFS-RT (FGC, ATM) | POSIX **seconds** (`uint64`) | `× 1000` |
@@ -196,7 +196,7 @@ Why:
 
 Rules:
 
-- The Worker **re-encodes** any geometry that is not precision 6. TMB Planner is OTP-based, and OTP 1.x encodes `legGeometry.points` at **precision 5** (Assumption, Open check 1). The Worker decodes TMB shapes with precision 5 and checks that the result lies inside the Catalunya bbox; if not, it retries with precision 6 and logs the mismatch.
+- The Worker **re-encodes** any geometry that is not precision 6. TMB Planner is OTP-based and encodes `legGeometry.points` at **precision 5** (**Verified** 2026-12-04: every recorded shape decodes inside Catalunya at precision 5). The Worker decodes TMB shapes with precision 5 and checks that the result lies inside the Catalunya bbox; if not, it retries with precision 6 and logs the mismatch.
 - `Maneuver.geometryIndex` *(Addition)* indexes into the **decoded** points of the geometry it belongs to.
 - A shared encoder/decoder (`shared/polyline.ts`, Addition to the planned layout) is used by the Worker and the client, so both agree byte for byte.
 
@@ -204,7 +204,7 @@ Rules:
 
 | Identifier | Format | Example | Notes |
 |---|---|---|---|
-| `StationId` | `TMB:<codi_grup_estacio>` or `FGC:<parent stop_id>` | `TMB:6660216`, `FGC:PR` | A whole station, all lines of one operator. Used by `/stations/:stationId/*`. **Assumption pending Open check 2**; see [§9](#9-station-identifier-mapping) |
+| `StationId` | `TMB:<codi_grup_estacio>` or `FGC:<parent stop_id>` | `TMB:6660216`, `FGC:PR` | A whole station, all lines of one operator. Used by `/stations/:stationId/*`. **Verified** 2026-12-04 (Transit `CODI_GRUP_ESTACIO`); see [§9](#9-station-identifier-mapping) |
 | TMB `stationCode` | iMetro `codi_estacio`, 3–4 digits | `523` (Sagrada Família L5) | One line at one station. Used by `/realtime/metro/:stationCode`. Carried as `StopRef.realtimeId` |
 | FGC `stopId` | FGC GTFS `stop_id`: 2 letters = station, + digit = platform | `PR` (Provença), `PR1` (platform 1) | Used by `/realtime/fgc/:stopId`. Carried as `StopRef.realtimeId` |
 | `StationExit.id` | `TMB:<codi_grup_estacio>:<codi_acces>` or `OSM:node/<osm id>` | `TMB:6660216:2` | Stable across fetches |
@@ -223,7 +223,7 @@ Rules:
 
 ### 2.10 Caching and staleness
 
-Storage: Workers Cache API (`caches.default`), namespaced synthetic keys as in `apps/birdie/server/lib/cache.ts`, e.g. `https://cache.routex.internal/v1/<route>/<sha256 of normalized params>`. Keys are hashed so raw coordinates and search text never appear in them ([architecture §9.3](./architecture.md#93-caching)).
+Storage: a per-isolate memory LRU, the Workers Cache API (`caches.default`, only effective on a custom domain or route) and, for the exits/transfers tiers, an optional Workers KV namespace (`ROUTEX_CACHE`, needed on `*.workers.dev`); see [architecture §9.3](./architecture.md#93-caching). Namespaced synthetic keys as in `apps/birdie/server/lib/cache.ts`, e.g. `https://cache.routex.internal/v1/<route>/<sha256 of normalized params>` (KV keys drop the origin: `v1/<route>/<sha256>`). Keys are hashed so raw coordinates and search text never appear in them.
 
 | Route | TTL | Key normalization | Last-good copy (stale-if-error) | Negative cache |
 |---|---|---|---|---|
@@ -238,11 +238,11 @@ Storage: Workers Cache API (`caches.default`), namespaced synthetic keys as in `
 
 - **Upstream-error marker:** after an upstream failure the Worker caches a 30 s marker so that a broken upstream is not hammered by every client.
 - **Stale rule:** when the whole provider chain fails and a last-good copy exists, the Worker returns it with `stale: true`, the original `fetchedAt`, and `X-Cache: STALE`. Real-time last-good copies are filtered to arrivals with `at ≥ now − 30 s` before being served.
-- **Caveat:** the Cache API is per Cloudflare data centre. Also verify early that `caches.default` is effective on the `workers.dev` hostname (check `X-Cache`); if not, route the Worker through a custom domain or move the long-TTL tiers (exits, transfers) to KV. Assumption.
+- **Caveat:** the Cache API is per Cloudflare data centre, and Cloudflare documents it as a no-op on `*.workers.dev`. **Resolved 2026-12-04:** the Worker skips it there; production must use a custom domain or bind the `ROUTEX_CACHE` KV namespace (exits/transfers fresh + last-good copies). The memory tier works everywhere ([architecture §9.3](./architecture.md#93-caching)).
 
 ### 2.11 Rate limiting
 
-- **Per client IP** (`CF-Connecting-IP`), sliding 60 s window, using the Cloudflare Workers Rate Limiting binding (proposed; verify the `wrangler.toml` syntax at implementation, see [architecture §9.4](./architecture.md#94-rate-limiting)). IPs are transient counter keys only and are never logged.
+- **Per client IP** (`CF-Connecting-IP`), sliding 60 s window. **v1 implementation:** in-isolate counters (`server/lib/rate-limit.ts`), adequate at low traffic but not global; the Cloudflare Rate Limiting binding (or a Durable Object) replaces it before public launch ([architecture §9.4](./architecture.md#94-rate-limiting)). IPs are transient counter keys only and are never logged.
 - Limits are in [§1](#1-endpoints-at-a-glance). They are generous because phones behind carrier NAT share IPs; the real protection of upstreams is the cache.
 - Excess → `429 RATE_LIMITED` with `Retry-After: <seconds>` and `error.retryAfterS`.
 - **Upstream guards** (Worker side, per isolate in v1; a Durable Object before public launch, [architecture §9.4](./architecture.md#94-rate-limiting)):
@@ -773,25 +773,25 @@ Checked with Node's ICU on 2026-12-04:
 | `2026-12-04T23:15:00Z` | 00:15 CET next day | `12-05-2026` | `12:15am` |
 | `2026-07-01T10:05:00Z` | 12:05 CEST | `07-01-2026` | `12:05pm` |
 
-**Response mapping.** The documented top level is `{ requestParameters, plan: { date, from, to, itineraries[] }, debugOutput, error: { id, msg, message, missing, noPath } }` (**Verified**). Itinerary and leg fields below follow the OTP 1.x schema; the ones confirmed by the community client `alemuro/tmb` are marked; the rest are an Assumption until Open check 1.
+**Response mapping.** The documented top level is `{ requestParameters, plan: { date, from, to, itineraries[] }, debugOutput, error: { id, msg, message, missing, noPath } }` (**Verified**). Itinerary and leg fields below follow the OTP schema and were **Verified** against the responses recorded on 2026-12-04 (`tests/fixtures/tmb/planner/`). The planner is OTP2 (`metadata.searchWindowUsed`, page cursors); `requestParameters` echoes the keys and is never read or forwarded, `debugOutput` is dropped.
 
 | TMB / OTP field | Routex field | Notes |
 |---|---|---|
-| `plan.error.noPath` / `error` with no itineraries | `data: []` | Negative cache 60 s. Any other `error` → treated as failure → Transitous |
+| `plan.error.noPath`, an OTP no-route message (`PATH_NOT_FOUND`, `NO_TRANSIT_TIMES`, …), or `itineraries: []` with no error (**Observed** for an unreachable point) | `data: []` | Negative cache 60 s. Any other `error` → failure (→ Transitous from slice 5; `502` until then) |
 | `itinerary.startTime` / `endTime` | `departure` / `arrival` | epoch ms (Assumption) |
 | `itinerary.duration` | `durationS` | confirmed in `alemuro/tmb` |
 | `itinerary.walkDistance` | `walkDistanceM` (rounded) | confirmed in `alemuro/tmb`; recomputed from WALK legs if absent |
 | `itinerary.transfers` | `transfers` | confirmed in `alemuro/tmb` |
 | `leg.mode` | `mode` | `WALK` → `WALK`; `SUBWAY` → `SUBWAY`; anything else → **drop the itinerary** (v1 scope) |
-| `leg.route` / `routeShortName` | `line` | `route` confirmed in `alemuro/tmb`. Normalize with `/^L?(\d{1,2})([NS])?$/i` → `L5`, `L9N`. Not in `V1_LINES` → drop the itinerary |
-| `leg.agencyName` / `agencyId` | `agency` | `TMB`; FGC if TMB returns it (Open check 1) |
+| `leg.routeShortName` (else `route`) | `line` | **Verified** (`L3`, `L6`, `L8`, `L9S`). Normalized by `shared/lines.ts` (`/^L?(\d{1,2})([NS])?$/i` → `L5`, `L9N`). Not in `V1_LINES` → drop the itinerary |
+| `leg.agencyName` / `agencyId` | `agency` | `TMB` or `FGC` (**Verified**). The line's v1 operator must match, else the itinerary is dropped (FGC also runs an unrelated `L1`, Lleida–La Pobla) |
 | `leg.headsign` | `headsign` | |
-| `leg.from` / `leg.to` `{ name, lat, lon, stopId, stopCode }` | `from` / `to` (`StopRef`) | `name` confirmed. `stopId` → `stationId` + `realtimeId` via the station index ([§9](#9-station-identifier-mapping)). Non-station endpoints → `name: ''` |
+| `leg.from` / `leg.to` `{ name, lat, lon, stopId, stopCode }` | `from` / `to` (`StopRef`) | **Verified**: TMB `stopId` `3:1.326` + `stopCode` `326` (= iMetro `codi_estacio` → `realtimeId`); FGC `stopId` `2:GR1`, no `stopCode` (platform → `realtimeId`, parent → `FGC:GR`). Mapped via the station index ([§9](#9-station-identifier-mapping)). Non-station endpoints (`Origin`/`Destination`) → `name: ''` |
 | `leg.startTime` / `endTime` | `start` / `end` | |
 | `leg.distance` | `distanceM` | |
-| `leg.legGeometry.points` | `geometry` | precision 5 → re-encode to 6 ([§2.7](#27-geometry-encoding-polyline6)) |
-| `leg.intermediateStops[] { name, lat, lon, stopId, arrival }` | `intermediateStops[]` | `arrival` → `at` |
-| `leg.steps[] { relativeDirection, streetName, absoluteDirection, distance, lat, lon }` | `steps` | Only if present (Open check 1); table below. Then the client skips `/walk` for that leg |
+| `leg.legGeometry.points` | `geometry` | precision 5 (**Verified**) → bbox check → re-encode to 6 ([§2.7](#27-geometry-encoding-polyline6)) |
+| `leg.intermediateStops[] { name, lat, lon, stopId, stopCode, arrival }` | `intermediateStops[]` | `arrival` → `at`; ids mapped like `from`/`to` |
+| `leg.steps[] { relativeDirection, streetName, absoluteDirection, distance, lat, lon, bogusName }` | `steps` | **Verified** present on WALK legs; mapped by `shared/maneuvers.ts` (table below, then the [navigation-engine §5.2](./navigation-engine.md#52-normalization-and-merging) rules). The client skips `/walk` for those legs |
 
 OTP `relativeDirection` → `Maneuver`:
 
@@ -805,10 +805,12 @@ OTP `relativeDirection` → `Maneuver`:
 | `UTURN_LEFT` / `UTURN_RIGHT` | `turn` | `uturn` |
 | `CIRCLE_CLOCKWISE` / `CIRCLE_COUNTERCLOCKWISE` | `turn` | from the bearing change ([§5.5](#55-post-processing)) |
 | `ELEVATOR` | `elevator` | — |
-| `ENTER_STATION` / `EXIT_STATION` (OTP 2) | `enter_station` / `exit_station` | — |
+| `ENTER_STATION` / `EXIT_STATION` (OTP 2, **Verified**) | `enter_station` / `exit_station`; `street` = the access name (= Transit `NOM_ACCES`) | — |
+| `TRANSFER_STATION` (`L1 - L3`, an in-station corridor, **Verified**) | not a maneuver of its own: its name becomes the `instruction` of the previous maneuver (distance added), or a leading `continue` when it is the first step | — |
+| a step named `Ascensor - <exit>` (**Verified**) | `elevator` | — |
 | anything else | `continue` | — |
 
-The Worker appends the final `arrive` (or `enter_station`) step, which OTP does not emit.
+Street names: `bogusName: true` (`Carrer Sense Nom`, `-1`, …) and generic OTP names (`open area`, `default level`, `Platforms 1-3`, `Vies 1-2`) never become `street`; the maneuver keeps direction and distance only, and the HUD supplies the generic wording. The Worker appends the final `arrive` step, which OTP does not emit, unless the leg ends with `enter_station`. Entrances and exits: `Leg.entrance` / `Leg.exit` are the station accesses named by the adjacent `ENTER_STATION` / `EXIT_STATION` step (same normalized name, else the access within 60 m of the step).
 
 ### 4.5 Upstream: Transitous (fallback)
 
@@ -858,10 +860,11 @@ User-Agent: ${UPSTREAM_USER_AGENT}
 | Situation | Response |
 |---|---|
 | TMB ok | `200`, `source: tmb-planner` (or `merged` if FGC itineraries were added) |
-| TMB fails, Transitous ok | `200`, `source: transitous`; logged as a fallback call |
+| TMB fails, Transitous ok | `200`, `source: transitous`; logged as a fallback call (slice 5; until then TMB failures map straight to the rows below) |
 | TMB `noPath` and Transitous empty | `200`, `data: []`; negative cache 60 s |
 | Both fail | `502 UPSTREAM_ERROR` (or `504 UPSTREAM_TIMEOUT` if both timed out). No stale plans: departures in an old plan may already have left |
 | TMB answers 429 | `503 UPSTREAM_QUOTA` if Transitous also fails |
+| TMB answers 401/403 (bad or missing keys; invalid keys gave **401** on 2026-12-04) | `502 UPSTREAM_ERROR`, logged as `tmb-planner-auth` (a config error). The body never echoes keys |
 
 Cache: 60 s, key = rounded from/to + minute + `arriveBy` ([§2.10](#210-caching-and-staleness)).
 
@@ -1146,9 +1149,9 @@ Static station data, fetched by the client on READY for every station of the cho
 |---|---|---|---|
 | `stationId` | path | `StationId`, URL-encoded (`TMB%3A6660216`) | `^(TMB:\d{1,10}\|FGC:[A-Z]{2})$`; unknown → `404 NOT_FOUND` |
 
-`200` → `ApiEnvelope<StationExit[]>` sorted by `name`. `source: tmb-transit | osm-exits`. `sourceUpdatedAt` = build date of the station index or OSM extract.
+`200` → `ApiEnvelope<StationExit[]>` sorted by `name` (Catalan collation). `source: tmb-transit | osm-exits`. `sourceUpdatedAt` = the newest Transit `DATA` date of the accesses (fallback: the station index's TMB data date), or the build date of the FGC index / OSM extract. FGC stations answer `data: []` until the OSM extract lands (slice 6).
 
-**Example** — `GET /v1/stations/TMB%3A6660216/exits` (Sagrada Família). Names, ids and positions are illustrative until Open check 2.
+**Example** — `GET /v1/stations/TMB%3A6660216/exits` (Sagrada Família). Shape as served; the real answer (4 accesses, recorded 2026-12-04) is in `tests/fixtures/expected/stations/TMB-6660216.exits.json`, e.g. `TMB:6660216:21601` "Mallorca - Marina" (`mixed`: lift + stairs, `accessible: true`).
 
 ```json
 {
@@ -1165,18 +1168,19 @@ Static station data, fetched by the client on READY for every station of the cho
 
 The S10 copy for exit 2 is "Salida: Provença (ascensor)" / "Exit via: Provença (lift)".
 
-**TMB upstream** (paths **Verified**, <https://developer.tmb.cat/api-docs/v1/transit>; field contents Open check 2):
+**TMB upstream** (paths and fields **Verified** 2026-12-04, <https://developer.tmb.cat/api-docs/v1/transit>):
 
 1. `GET https://api.tmb.cat/v1/transit/estacions/{codi_grup_estacio}/accessos` → GeoJSON FeatureCollection, one feature per access.
 2. For each access: `GET …/estacions/{codi_grup_estacio}/accessos/{codi_acces}/fisics` → physical accesses (lift, stairs, escalator). Bounded N+1 (stations have about 2–10 accesses), cached 7 d.
 
 | TMB data | `StationExit` field | Status |
 |---|---|---|
-| access code (likely `CODI_ACCES`) | `id` = `TMB:<grup>:<codi_acces>` | Assumption (property name) |
-| access name (likely `NOM_ACCES`) | `name` | Assumption (property name) |
+| `CODI_ACCES` | `id` = `TMB:<grup>:<codi_acces>` | **Verified** |
+| `NOM_ACCES` (equals the planner's `EXIT_STATION` step name) | `name` | **Verified** |
 | feature `geometry.coordinates [lon, lat]` (EPSG:4326 by default, **Verified**) | `location` | |
-| physical access types (Catalan names such as "Escala", "Escala mecànica", "Ascensor") | `kind`: one distinct type → that type; several → `mixed` | Assumption |
-| a lift present, or an explicit accessibility flag if one exists | `accessible` | Assumption |
+| `fisics` `NOM_TIPUS_ACCES` (`Ascensor` → elevator, `… mecànica` → escalator, `Escala …` such as `Escala d'obra` → stairs) | `kind`: one distinct type → that type; several → `mixed`; none known → `elevator` if `NUM_ASCENSORS > 0`, else `mixed` | **Verified** names |
+| `NOM_TIPUS_ACCESSIBILITAT` = `Accessible` | `accessible` | **Verified** |
+| `DATA` (`2026-12-03Z`) | envelope `sourceUpdatedAt` | **Verified** |
 | — | `source: 'TMB'` | |
 
 The TMB static GTFS entrances (`stops.txt` `location_type=2`) are a second TMB source to evaluate at Open check 2 ([data-sources](./data-sources.md)).
@@ -1196,7 +1200,7 @@ The TMB static GTFS entrances (`stops.txt` `location_type=2`) are a second TMB s
 | Situation | Response |
 |---|---|
 | TMB ok | `200`, `source: tmb-transit` |
-| TMB station, TMB fails | OSM extract → `200`, `source: osm-exits`; if OSM has none, last-good (30 d, `stale: true`); else `502` |
+| TMB station, TMB fails | OSM extract → `200`, `source: osm-exits` (from slice 6); if OSM has none, last-good (30 d, `stale: true`, `X-Cache: STALE`); else `502` |
 | FGC station | OSM extract → `200`, `source: osm-exits` (may be `data: []`) |
 | Station known but no exits anywhere | `200`, `data: []`; negative cache 1 h. The HUD shows "Sal hacia <street>" / "Exit towards <street>" |
 
@@ -1237,7 +1241,7 @@ S9 then shows "Cambia a L3 → Trinitat Nova" / "Change to L3 → Trinitat Nova"
 
 **Upstream:**
 
-- TMB: `GET https://api.tmb.cat/v1/transit/linies/metro/{codi_linia}/estacions/{codi_estacio}/corresp` for each TMB line at the station (codes from the station index) (**Verified** path). Its fields are unknown (Open check 2): the Worker keeps only connections to `V1_LINES` and sets `minTransferS` from a walking time if one is present, else the default.
+- TMB: `GET https://api.tmb.cat/v1/transit/linies/metro/{codi_linia}/estacions/{codi_estacio}/corresp` for each TMB line at the station (codes from the station index) (**Verified**). Rows list connecting lines (`NOM_OPERADOR`, `NOM_LINIA`, `CODI_ELEMENT_CORRESP`), not walking times: the Worker keeps the `Metro` rows on v1 TMB lines (`source: 'TMB'`, `minTransferS` 180) and caches only these rows; curated rows and defaults are merged per request.
 - Curated table `server/data/transfers.json` (Addition): TMB ↔ FGC interchanges and known long corridors, with `minTransferS`, `walkDistanceM` and ES/EN `hint`. Candidates: Catalunya (L1/L3 ↔ FGC L6/L7), Espanya (L1/L3 ↔ FGC L8), Diagonal ↔ Provença (L3/L5 ↔ FGC L6/L7), Passeig de Gràcia (L2/L4 ↔ L3), Sants Estació (L3 ↔ L5), La Sagrera (L1/L5/L9N/L10N). Values are filled from site visits or TMB pathways data (Assumption).
 - Defaults when nothing is known: `minTransferS: 180`, `source: 'default'`.
 
@@ -1379,7 +1383,15 @@ No parameters, no upstream calls, not cached. Lets the phone Settings screen and
 
 ## 9. Station identifier mapping
 
-> **Assumption pending Open check 2.** The scheme below is our design. TMB `codi_grup_estacio` values have not been seen yet; the TMB examples use the numeric part of the TMB GTFS parent station ids **Observed** through Transitous, on the hypothesis that they are the same thing. If they differ, only the station index changes; the `StationId` *format* stays.
+> **Verified 2026-12-04 (Open checks 1–2).** Transit `CODI_GRUP_ESTACIO` values are the 7-digit numbers of the TMB GTFS parent stations (`6660216` Sagrada Família), so `TMB:<codi_grup_estacio>` holds. Planner `stopCode` = line-station `CODI_ESTACIO` = iMetro code. FGC parents are the 2-letter GTFS `parent_station` ids.
+
+**Bundled data** (rebuilt by scripts, compact JSON, built date in `meta` → `sourceUpdatedAt`):
+
+| File | Built by | Content |
+|---|---|---|
+| `server/data/stations.json` | `npm run data:tmb` (TMB Transit `linies/metro` + `linies/metro/{l}/estacions`) and `npm run data:fgc` (FGC static GTFS) | `{ meta, byStationId, byTmbCode, byFgcStop }`: per station `{ name, location, agency, lines, tmb?: [{ line, lineCode, code }], stops? }`; `byTmbCode` maps `CODI_ESTACIO` → `TMB:<grup>`; `byFgcStop` maps platform and parent `stop_id` → `FGC:<parent>`. 138 TMB + 100 FGC stations on 2026-12-04 |
+| `server/data/fgc-patterns.json` | `npm run data:fgc` | `{ meta, routeIdToLine, patterns: [{ line, routeId, dir, stops (parent ids, in order), trips }] }` for **every** FGC line, S/R lines included (slice 4 infers the line of GTFS-RT trips from stop sequences) |
+| `server/data/transfers.json` | hand-curated | `{ meta, inStation: [{ stationId, lines, minTransferS }], links: [{ a, b, minTransferS, walkDistanceM, hintAtoB, hintBtoA }] }`, expanded to `TransferInfo` rows (`source: 'curated'`) |
 
 **Our scheme:**
 
@@ -1390,12 +1402,12 @@ No parameters, no upstream calls, not cached. Lets the phone Settings screen and
 
 | Source system | Identifier | Level | Example (**Observed** unless noted) | Maps to | Status |
 |---|---|---|---|---|---|
-| TMB Transit API | `codi_grup_estacio` | Station (all TMB lines) | — | `StationId` `TMB:<codi_grup_estacio>` | Open check 2 |
+| TMB Transit API | `codi_grup_estacio` | Station (all TMB lines) | `6660216` Sagrada Família, `6660319` Sants Estació | `StationId` `TMB:<codi_grup_estacio>` | **Verified** 2026-12-04 |
 | TMB Transit API / iMetro | `codi_estacio` | One line at one station | `523` Sagrada Família L5; `216` Sagrada Família L2 | `realtimeId`; station via index | iMetro use **Verified**; values match GTFS (below) |
-| TMB Transit API | `codi_acces` | One access | — | `StationExit.id` `TMB:<grup>:<acces>` | Open check 2 |
+| TMB Transit API | `codi_acces` | One access | `21601` (Mallorca - Marina) | `StationExit.id` `TMB:<grup>:<acces>` | **Verified** 2026-12-04 |
 | TMB GTFS `stops.txt` `stop_id` | `1.<codi_estacio>` | Line platform | `1.523`, `1.216`, `1.518` | `codi_estacio` = text after `1.` | Inferred from two matches: iMetro doc example codes `122,321` = GTFS `1.122` Espanya L1, `1.321` Espanya L3 |
-| TMB GTFS `parent_station` | `P.<7 digits>` | Station (all TMB lines) | `P.6660216` (parent of `1.216` **and** `1.523`); `P.6660319` (`1.319` L3 and `1.518` L5, Sants Estació); `P.6660328` (`1.521` Diagonal L5) | `TMB:6660216` if the digits equal `codi_grup_estacio` | Hypothesis, Open check 2 |
-| TMB Planner (OTP) `stopId` | probably `<feedId>:<gtfs stop_id>` | Line platform | — | strip up to the first `:` → GTFS id → as above | Assumption, Open check 1 |
+| TMB GTFS `parent_station` | `P.<7 digits>` | Station (all TMB lines) | `P.6660216` (parent of `1.216` **and** `1.523`); `P.6660319` (`1.319` L3 and `1.518` L5, Sants Estació); `P.6660328` (`1.521` Diagonal L5) | `TMB:6660216` (the digits equal `codi_grup_estacio`) | **Verified** 2026-12-04 |
+| TMB Planner (OTP) `stopId` / `stopCode` | `<feedId>:<gtfs stop_id>` | Line platform | TMB `3:1.326` + `stopCode` `326`; FGC `2:GR1` (no `stopCode`) | strip up to the first `:` → GTFS id → as above; TMB uses `stopCode` | **Verified** 2026-12-04 |
 | Transitous `stopId` / `parentId` | `<feed>_<gtfs id>` | Platform / station | `es-Transporte-metropolitano-de-Barcelona-(Bus-y-Metro)_1.523`, parent `…_P.6660216` | strip up to the **last** `_` → GTFS id | **Observed** 2026-12-04; feed prefixes may change |
 | FGC GTFS `stop_id` (platform) | 2 letters + digit | Platform | `PR1` (Provença), `PC1`–`PC4` (Barcelona - Plaça Catalunya) | `realtimeId`; `Arrival.platform` | **Observed** via Transitous |
 | FGC GTFS `parent_station` | 2 letters | Station | `PR`, `PC` | `StationId` `FGC:PR`, `FGC:PC` | **Observed** via Transitous |
@@ -1427,18 +1439,17 @@ Matching fallback when an id cannot be mapped (e.g. a new station): match by nor
 | `lang` | `/walk`, `/alerts` | Upstream text language |
 | `TransferInfo` shape | [§3](#3-types-sharedtypests) | The brief named the type without fields |
 | `shared/polyline.ts` | planned layout | One encoder for client and Worker |
-| `server/data/{stations,transfers,osm-exits}.json` | Worker | Station index, curated transfers, OSM exits |
+| `server/data/{stations,fgc-patterns,transfers}.json` (+ `osm-exits.json`, slice 6) | Worker | Station index, FGC stop-sequence patterns, curated transfers (OSM exits later); see [§9](#9-station-identifier-mapping) |
+| `BUILD` Worker var | `/v1/health` `data.build` | Which Worker build answers (`dev` locally) |
 
 **Main assumptions** (each is also marked inline):
 
-- TMB Planner response fields beyond those confirmed by `alemuro/tmb` follow OTP 1.x, including epoch-ms times and precision-5 `legGeometry` (Open check 1).
-- TMB line short names normalize to `L1`…`L11` with `L9N/L9S/L10N/L10S` branch names (Open check 1).
-- TMB GTFS parent-station digits equal `codi_grup_estacio`; FGC 2-letter parents are station ids (Open check 2).
-- TMB `accessos` / `fisics` property names and physical-access type names (Open check 2).
+- ~~TMB Planner fields, epoch-ms times, precision-5 geometry, line short names~~ **Verified** 2026-12-04 (recorded fixtures).
+- ~~TMB parent-station digits = `codi_grup_estacio`; `accessos` / `fisics` property names~~ **Verified** 2026-12-04.
 - FGC trip updates carry absolute arrival/departure times; headsign = name of the trip's last updated stop (Open check 5).
 - ATM alert `route_id` format and TMB metro coverage (Open check 4).
 - Valhalla maneuver type numbers beyond those observed.
-- Workers Cache API is effective on the `workers.dev` hostname.
+- ~~Workers Cache API is effective on the `workers.dev` hostname.~~ **No** (Cloudflare docs, checked 2026-12-04): custom domain or `ROUTEX_CACHE` KV required; see §2.10.
 - Phone clocks are accurate enough for countdowns without skew correction.
 
 ---

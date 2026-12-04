@@ -24,6 +24,9 @@ function isLocalWorkerUrl(value: string | undefined): boolean {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  if (mode === 'prod' && !env.VITE_WORKER_URL?.trim()) {
+    throw new Error('[routex] VITE_WORKER_URL is required for a prod build. Create .env.prod (see .env.prod.example) with the deployed Worker URL.');
+  }
   if (mode === 'prod' && isLocalWorkerUrl(env.VITE_WORKER_URL)) {
     throw new Error('[routex] Refusing to build prod with a local VITE_WORKER_URL. Create .env.prod with the deployed Worker URL.');
   }

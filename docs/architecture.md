@@ -122,19 +122,24 @@ These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is 
 
 ---
 
-## 3. Source layout (canonical; slices 0–2 implemented, the rest planned)
+## 3. Source layout (canonical; slices 0–3 implemented, the rest planned)
 
 File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
 
 ```
 apps/routex/
-├── app.json                      manifest (adds `location` + `network` whitelist at implementation time)
+├── app.json                      manifest: `location` + `network` (Worker origin placeholder until deploy, ICGC)
+├── LICENSE, NOTICE               MIT; data sources and their licences
 ├── wrangler.toml                 Worker config: main = server/index.ts, nodejs_compat, observability, [vars]
 ├── .dev.vars.example             TMB_APP_ID / TMB_APP_KEY placeholders (real .dev.vars is gitignored)
-├── .env.example                  VITE_WORKER_URL for dev
-├── .env.prod.example             VITE_WORKER_URL of the deployed Worker, used by build:prod / pack (proposed, birdie pattern)
+├── .env.example                  VITE_WORKER_URL for non-dev builds (dev always uses the /v1 proxy)
+├── .env.prod.example             VITE_WORKER_URL of the deployed Worker, used by build:prod / pack (birdie pattern)
 ├── shared/
-│   └── types.ts                  normalized wire types shared by client and Worker (see api-contract.md)
+│   ├── types.ts                  normalized wire types shared by client and Worker (see api-contract.md)
+│   ├── polyline.ts               polyline6 codec
+│   ├── geo.ts                    haversine, bearings, Catalunya bbox
+│   ├── lines.ts                  line-name normalization, V1 allow-list helpers, summary chain
+│   └── maneuvers.ts              OTP steps → Maneuver, navigation-engine §5.2 normalization
 ├── src/
 │   ├── main.tsx                  React entry; mounts App and side-effect-imports ./glasses-main
 │   ├── App.tsx                   AppShell + router for the phone screens
@@ -198,7 +203,7 @@ apps/routex/
 │   │   └── overview.ts           576×248 north-up frame split into 4 tiles of 288×124, changed-tile detection
 │   ├── data/
 │   │   ├── providers.ts          provider interfaces (section 4), Providers bag, ProviderError, unavailable placeholder
-│   │   ├── worker-client.ts      Worker HTTP client: base URL, envelope parsing, timeouts, abort, retry
+│   │   ├── worker-client.ts      Worker HTTP client: ISO time from the injected clock, timeouts, one retry, supersede, ApiError → ProviderError
 │   │   └── geocode-icgc.ts       ICGC autocompletar / invers, direct from the WebView
 │   ├── store/
 │   │   ├── storage.ts            typed localStorage wrapper, key registry, schema versions, safe writes
@@ -223,9 +228,13 @@ apps/routex/
 │       ├── es.ts                 Spanish strings (typed Record<MessageKey, string>)
 │       ├── index.ts              t(), Msg (key + typed params), resolveLang
 │       └── format.ts             distance, duration, Madrid clock, countdown, `~`, cardinals, line badges
-├── server/
-│   ├── index.ts                  Hono app: CORS, rate limit, route registration, error envelope
-│   ├── types.ts                  Env bindings (proposed, birdie pattern)
+├── server/                       (tsconfig.json: ES2022 + @cloudflare/workers-types)
+│   ├── index.ts                  Hono app: /v1 routes, request log + CORS middleware, 404 + error envelopes
+│   ├── types.ts                  Env bindings, Hono context
+│   ├── data/
+│   │   ├── stations.json         station index (TMB Transit + FGC GTFS), built by scripts/data/*
+│   │   ├── fgc-patterns.json     FGC ordered stop sequences per route (all lines), built by scripts/data/build-fgc-index.ts
+│   │   └── transfers.json        curated interchanges (hand-edited)
 │   ├── routes/
 │   │   ├── plan.ts               GET /plan
 │   │   ├── walk.ts               GET /walk
@@ -245,18 +254,29 @@ apps/routex/
 │   │   ├── atm-alerts.ts         ATM / T-mobilitat GTFS-RT alerts
 │   │   └── photon.ts             Photon POI search
 │   └── lib/
-│       ├── cache.ts              Cache API helpers, TTL table, negative cache, last-good copies
-│       ├── cors.ts               CORS headers + OPTIONS
-│       ├── rate-limit.ts         client and upstream limits (proposed)
-│       ├── gtfs-rt.ts            protobuf prefix stripping + validation + decode (proposed)
-│       └── envelope.ts           { data, source, fetchedAt, stale? } and error responses (proposed)
-└── tests/                        vitest: engine, map math, Worker adapters with recorded fixtures (proposed, this-day pattern)
+│       ├── cache.ts              memory LRU + Cache API + optional KV tiers, hashed keys, TTL table, negative cache, last-good copies, 30 s error marker
+│       ├── cors.ts               CORS headers (+ Expose-Headers)
+│       ├── middleware.ts         request log, CORS, OPTIONS 204, per-route rate limit
+│       ├── rate-limit.ts         per-IP sliding window (in-isolate in v1)
+│       ├── upstream.ts           fetch with timeout + User-Agent, typed UpstreamError, TMB auth
+│       ├── validate.ts           lat,lon / bbox / ISO time / station id validation
+│       ├── errors.ts, envelope.ts, log.ts
+│       ├── station-index.ts, data.ts   station index types and the bundled JSON
+│       ├── itineraries.ts        itinerary ids, ranking, entrance/exit attachment
+│       ├── transfers.ts          curated table expansion and merge
+│       └── gtfs-rt.ts            protobuf prefix stripping + validation + decode (slice 4)
+├── scripts/
+│   ├── check-bundle.ts, check-prod-bundle.ts, check-app-json.ts   build guards (dev code / secrets / local Worker URL in dist; manifest rules, Worker placeholder, workers.dev cache warning)
+│   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios
+│   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts
+│   └── lib/                      dev-vars.ts (reads .dev.vars, redacts), scrub.ts
+└── tests/                        unit/ (engine, HUD, client), worker/ (adapters, routes, cache; recorded fixtures), hud/ (simulator), fixtures/
 ```
 
 Notes:
 
-- `tsconfig.json` today includes only `src`. Add `shared` to `include`, and give `server/` its own `tsconfig.json` with `@cloudflare/workers-types` (Wrangler bundles the Worker itself).
-- Add `.dev.vars`, `.env.prod` and `.wrangler/` to `.gitignore`.
+- The root `tsconfig.json` covers `src`, `shared`, `scripts` and the unit/HUD tests; `server/tsconfig.json` covers `server`, `shared` and `tests/worker` with `@cloudflare/workers-types` (`npm run typecheck` runs both).
+- `.dev.vars`, `.env`, `.env.prod`, `.wrangler/` and `.cache/` are gitignored.
 - The provider interfaces live in `src/data/providers.ts`. They import only `shared/types.ts`, so the Worker adapters can `import type` them. Moving them to `shared/providers.ts` later is a pure rename.
 
 ---
@@ -751,7 +771,7 @@ Same pattern as `apps/birdie/server`:
 - `export default app`.
 
 ```toml
-# wrangler.toml (planned)
+# wrangler.toml
 name = "routex-api"
 main = "server/index.ts"
 compatibility_date = "2026-12-01"
@@ -759,22 +779,31 @@ compatibility_flags = ["nodejs_compat"]
 
 [observability]
 enabled = true
+redact_query_string = true   # plan queries carry coordinates
 
 [vars]
 ALLOWED_ORIGIN = "*"
+BUILD = "dev"
 UPSTREAM_USER_AGENT = "Routex/0.1 (+https://github.com/x6arnau/routex-even)"
 
 # TMB_APP_ID and TMB_APP_KEY are secrets: .dev.vars locally, `wrangler secret put` in production.
+
+# Only needed when the Worker stays on *.workers.dev (Cache API is a no-op there, §9.3):
+# [[kv_namespaces]]
+# binding = "ROUTEX_CACHE"
+# id = "<namespace id from `npx wrangler kv namespace create ROUTEX_CACHE`>"
 ```
 
 ```ts
-// server/types.ts (planned)
-export type Env = {
-  TMB_APP_ID: string;          // secret
-  TMB_APP_KEY: string;         // secret
-  ALLOWED_ORIGIN: string;      // [vars]
-  UPSTREAM_USER_AGENT: string; // [vars] identifies Routex to FOSSGIS, Photon, Transitous, FGC
-};
+// server/types.ts
+export interface Env {
+  TMB_APP_ID?: string;          // secret
+  TMB_APP_KEY?: string;         // secret
+  ALLOWED_ORIGIN?: string;      // [vars]
+  BUILD?: string;               // [vars] build label reported by /v1/health ('dev' locally)
+  UPSTREAM_USER_AGENT?: string; // [vars] identifies Routex to FOSSGIS, Photon, Transitous, FGC
+  ROUTEX_CACHE?: KvLike;        // optional KV binding for the long-lived cache tiers (§9.3)
+}
 ```
 
 ### 9.2 Routes
@@ -801,7 +830,17 @@ Full request and response shapes are in [api-contract.md](./api-contract.md). Al
 
 ### 9.3 Caching
 
-The Workers Cache API (`caches.default`) is used with namespaced synthetic keys, as in birdie's `server/lib/cache.ts`. Cache keys are a SHA-256 of the normalized parameters, so no raw coordinates or search text sit in cache keys.
+Cache keys are namespaced synthetic keys, as in birdie's `server/lib/cache.ts`: a SHA-256 of the normalized parameters, so no raw coordinates or search text sit in cache keys.
+
+**Backends** (`server/lib/cache.ts`), read in this order; a hit in a lower tier refills the memory tier:
+
+1. **Memory:** a bounded per-isolate LRU (512 entries). Always on, on every deployment. Isolates are reused across requests, so hot keys and the 30 s upstream-error marker hold within an isolate.
+2. **Workers Cache API** (`caches.default`), per data centre. Cloudflare documents Cache API operations as having no effect on `*.workers.dev` deployments (and in dashboard/Playground previews; [R2 Cache API example](https://developers.cloudflare.com/r2/examples/cache-api/)): it needs a **custom domain or route**. The Worker skips it when the request host ends in `.workers.dev`.
+3. **Workers KV** (optional `ROUTEX_CACHE` binding): global, works on `*.workers.dev`. Only the long-lived "durable" routes use it (exits and transfers: fresh 7 d + last-good 30 d), a few writes per station per week. Plan entries (60 s) and upstream-error markers (30 s) never go to KV: KV's minimum expiry is 60 s, it allows 1 write/s per key and the free plan 1,000 writes/day.
+
+A failing backend (Cache API 413, KV quota) never fails the request; it is logged as a note (`kv-write-failed`, …). The first request of each isolate logs the live tiers (`cache:memory+cache-api`, `cache:memory+kv`, …).
+
+**Deployment requirement:** serve the production Worker from a **custom domain** (recommended; whitelist that origin in `app.json`), or, if it stays on `*.workers.dev`, create and bind the `ROUTEX_CACHE` KV namespace. With neither, only the memory tier caches: no shared 7 d exits cache and no last-good copies across isolates. `npm run check:app-json` warns about a `*.workers.dev` origin while the binding is commented out in `wrangler.toml`.
 
 | Data | Route TTL | Key normalization | Upstream-side cache |
 |---|---|---|---|
@@ -821,7 +860,7 @@ The Workers Cache API (`caches.default`) is used with namespaced synthetic keys,
 - **Client HTTP caching:**
   - Real-time responses are sent with `Cache-Control: no-store`.
   - Static data (exits, transfers, POIs) is sent with `max-age` equal to the route TTL.
-- **Caveat:** the Cache API is per Cloudflare data centre, not global. Routex users are concentrated in Catalunya, so few locations serve them. Section 9.4 covers quota math under that assumption.
+- **Caveat:** the Cache API is per Cloudflare data centre, not global (and inert on `*.workers.dev`, see Backends above). Routex users are concentrated in Catalunya, so few locations serve them. Section 9.4 covers quota math under that assumption.
 
 ### 9.4 Rate limiting
 
@@ -836,7 +875,7 @@ The Workers Cache API (`caches.default`) is used with namespaced synthetic keys,
 | everything else | 60/min |
 
 - Excess gets 429 with the error envelope.
-- *Proposed:* the Cloudflare Workers Rate Limiting binding (`[[ratelimits]]` in `wrangler.toml`). Verify the binding syntax at implementation. IPs are used only as transient counter keys, never logged.
+- **v1 (slice 3):** in-isolate sliding-window counters (`server/lib/rate-limit.ts`), keyed by `CF-Connecting-IP`. Not global; the Cloudflare Workers Rate Limiting binding (`[[ratelimits]]`, needs a namespace id and only allows 10 s / 60 s periods) or a Durable Object replaces it before public launch. IPs are used only as transient counter keys, never logged.
 
 **Upstream side:**
 
@@ -883,7 +922,7 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified), so a 60 s snapsh
 ### 9.7 Secrets and observability
 
 - **Secrets:** `TMB_APP_ID` / `TMB_APP_KEY` are in `.dev.vars` locally (`.dev.vars.example` is committed with placeholders) and set with `wrangler secret put TMB_APP_ID` / `TMB_APP_KEY` in production. They never reach the client bundle.
-- **Logs** (`[observability] enabled = true`): one structured line per request with route, provider chain used, upstream status, cache hit/miss/stale and latency. **Never** coordinates, search text or IP addresses.
+- **Logs** (`[observability] enabled = true`, `redact_query_string = true` so Cloudflare's own invocation logs drop the query string): one structured JSON line per request (`server/lib/log.ts`) with the route template, provider calls (`provider:status:ms`), cache status, HTTP status, latency and fixed note tokens (`tmb-planner-auth`, `geometry-precision-6`, …). **Never** coordinates, search text, IP addresses or keys; upstream URLs (which carry the TMB keys) are never logged or put in error messages.
 
 ---
 
@@ -901,10 +940,27 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified), so a 60 s snapsh
 - ICGC geocoder and tile requests are absolute URLs and are not proxied.
 - Birdie's `fullReloadPlugin` is worth copying: SDK singletons (bridge, location stream, HUD session) must be re-initialized on every change.
 
-### 10.2 npm scripts to add
+### 10.2 npm scripts
 
 | Script | Command | Why |
 |---|---|---|
+| `dev` | `concurrently -n QR,VITE,SERVER -c cyan,green,yellow "npm run qr" "npm run dev:web" "npm run server"` | One command for sideload dev |
+| `dev:web` | `vite --host 0.0.0.0 --port 5173` | Vite only |
+| `server` | `wrangler dev --port 3001 --ip 0.0.0.0` | Local Worker (reads `.dev.vars`) |
+| `typecheck` | `tsc --noEmit && tsc -p server --noEmit` | Client + Worker |
+| `build` / `build:prod` | typecheck + `vite build [--mode prod]` + `check-bundle` (prod also runs `check-app-json` first). `build` also runs `check-prod-bundle`: a `--mode prod` build with a dummy Worker URL into `.cache/` checked with `check-bundle --prod`, so a local Worker address in client code fails before deploy | Bundle guards |
+| `pack` | `npm run build:prod && evenhub pack app.json dist -o routex.ehpk --sdk-ver 0.0.16` | Keeps `--sdk-ver` matched to the pinned SDK |
+| `test` / `test:worker` | `vitest run --project unit` / `--project worker` | Unit and Worker suites |
+| `test:hud`, `sim:smoke`, `screens` | `tsx tests/hud/run-hud.ts …` | Simulator scenarios |
+| `fixtures:record` | `tsx scripts/record-fixtures.ts` | Re-record TMB fixtures and goldens (needs `.dev.vars`) |
+| `data:tmb` / `data:fgc` | `tsx scripts/data/build-tmb-stations.ts` / `build-fgc-index.ts` | Rebuild `server/data/*.json` |
+| `check:app-json` | `tsx scripts/check-app-json.ts` | Manifest rules; fails while the Worker origin is `REPLACE_ME` |
+| `deploy:worker` | `wrangler deploy` | Production Worker (secrets via `wrangler secret put`) |
+
+- **Dependencies added in slice 3:** `hono`; dev: `wrangler`, `@cloudflare/workers-types`, `concurrently`, `fflate` (FGC GTFS unzip at build time). Map rendering (slice 9) adds `@mapbox/vector-tile@3` + `pbf`.
+- Check current versions with `npm view` before pinning. The SDK stays an exact pin (`0.0.16`).
+
+---|---|---|
 | `server` | `wrangler dev --port 3001 --ip 0.0.0.0` | Local Worker |
 | `dev` | `concurrently -n QR,VITE,SERVER -c cyan,green,yellow "npm run qr" "vite --host 0.0.0.0 --port 5173" "npm run server"` | One command for sideload dev |
 | `build:prod` | `tsc && vite build --mode prod` | Production bundle with `.env.prod` |
@@ -1019,7 +1075,7 @@ Explicitly out of v1 (later or considered): step-free/accessible routing, best c
 
 ## 14. Open checks that affect this architecture
 
-Repeated from the brief. Each one can change a module boundary:
+Repeated from the brief. Checks 1–5 were answered on 2026-12-04 ([data-sources results](./data-sources.md#results-2026-12-04)); the module boundaries below held. 6–7 remain open (hardware):
 
 | # | Check | Affects |
 |---|---|---|

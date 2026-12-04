@@ -1,0 +1,33 @@
+{
+  "data": [
+    {
+      "stationId": "TMB:6660329",
+      "fromLine": "L3",
+      "toLine": "L6",
+      "toStationId": "FGC:GR",
+      "minTransferS": 480,
+      "walkDistanceM": 520,
+      "hint": {
+        "es": "Sal a la calle hacia FGC Gràcia",
+        "en": "Exit to the street towards FGC Gràcia"
+      },
+      "source": "curated"
+    },
+    {
+      "stationId": "TMB:6660329",
+      "fromLine": "L3",
+      "toLine": "L7",
+      "toStationId": "FGC:GR",
+      "minTransferS": 480,
+      "walkDistanceM": 520,
+      "hint": {
+        "es": "Sal a la calle hacia FGC Gràcia",
+        "en": "Exit to the street towards FGC Gràcia"
+      },
+      "source": "curated"
+    }
+  ],
+  "source": "curated",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}

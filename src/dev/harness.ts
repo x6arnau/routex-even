@@ -20,6 +20,9 @@ import { replayScenario } from './scenario-runner';
 import { seedPlaces } from './seed';
 import { DEV_SENTINEL } from './sentinel';
 
+/** Fixture set used by `fixtures=client` when no `scenario` is given. */
+const DEFAULT_FIXTURE_SCENARIO = 'espanya-sagrada';
+
 /** Plaça de Catalunya: mock origin when neither a scenario nor lat/lng is given. */
 const DEFAULT_ORIGIN = { lat: 41.387, lon: 2.17 };
 
@@ -87,9 +90,12 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
   }
   if (params.seedPlaces) seedPlaces(store, params.seedPlaces, fixtures?.scenario);
 
+  // fixtures=client without a scenario still answers from the default scenario's fixtures
+  // (without its fake-clock start); no fixtures param and no scenario → the Worker client.
+  const providerFixtures = params.fixtures === 'client' ? (fixtures ?? new FixtureData(await loadScenario(DEFAULT_FIXTURE_SCENARIO))) : null;
   let providers: Providers | undefined;
-  if (params.fixtures === 'client' && fixtures) {
-    providers = createFixtureProviders(fixtures, {
+  if (providerFixtures) {
+    providers = createFixtureProviders(providerFixtures, {
       now: () => clock.now(),
       latencyMs: params.latency,
       ...(params.hold ? { hold: params.hold } : {}),

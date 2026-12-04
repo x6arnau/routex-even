@@ -9,6 +9,14 @@
     {
       "name": "location",
       "desc": "Uses your position to plan routes, give walking turn-by-turn directions and show nearby metro arrivals."
+    },
+    {
+      "name": "network",
+      "desc": "Loads routes, metro arrivals and alerts from the Routex server, and place search from ICGC.",
+      "whitelist": [
+        "https://routex-api.REPLACE_ME.workers.dev",
+        "https://eines.icgc.cat"
+      ]
     }
   ],
   "supported_languages": [
