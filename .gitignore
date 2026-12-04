@@ -14,3 +14,13 @@ dist/
 Thumbs.db
 # Logs
 *.log
+# Worker / tooling
+.wrangler/
+.env.prod
+.env.*.local
+worker-configuration.d.ts
+.cache/
+coverage/
+# HUD test output and stray simulator screenshots
+tests/hud/out/
+glasses_*.png
