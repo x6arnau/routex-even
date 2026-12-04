@@ -4,17 +4,15 @@
 import type { Arrival, ExitKind, Leg, Place, StationExit } from '../../shared/types';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import { bearingDeg, haversineM, signedDeltaDeg } from '../engine/geo';
-import { isActive, isInStationTransfer, legAt, realtimeKey, selectExit } from '../engine/journey';
+import { departureInputs, isActive, isInStationTransfer, legAt, realtimeKey, selectExit, transferTiming } from '../engine/journey';
 import { currentStreet, legModel, nextManeuverIndex, stageFor } from '../engine/progress';
 import {
   departureStatus,
   journeyEta,
-  matchingArrivals,
-  planSpeedMps,
+  legCandidates,
   rideEstimate,
   rideOffsets,
   rideStops,
-  scheduledArrival,
   walkSeconds,
 } from '../engine/timing';
 import type { JourneyState } from '../engine/types';
@@ -115,36 +113,51 @@ function exitView(exit: StationExit | null | undefined): ExitView | null {
   return { name: exit.name, kind: exit.kind as ExitKind, ...(exit.accessible ? { accessible: true } : {}) };
 }
 
+/**
+ * Trains listed on S6/S7/S9: up to 3 real-time ones; on the schedule only the first (the
+ * itinerary's time or, after a miss / Next train, the engine's target): headway estimates
+ * (`scheduledTrains`) are not shown as a "luego" list (hud-design S7, Honest data).
+ */
+function listed(arrivals: readonly ArrivalView[], realtime: boolean): ArrivalView[] {
+  return arrivals.slice(0, realtime ? 3 : 1);
+}
+
 function upcoming(arrivals: readonly Arrival[], now: number): ArrivalView[] {
   return arrivals.filter((a) => a.at >= now - 30_000).map((a) => ({ at: a.at, realtime: a.realtime }));
 }
 
-/** Matching realtime arrivals for a SUBWAY leg, else its scheduled departure. */
+/**
+ * Trains of a SUBWAY leg for the HUD (navigation-engine §9.3): matching real-time arrivals, else
+ * the scheduled departure (`realtime: false` → `~`). Stale (flag, error or > 45 s old) values are
+ * dimmed with `~`; data older than 3 min is replaced by the schedule (hud-design S6).
+ */
 function legArrivals(state: JourneyState, legIndex: number, leg: Leg, now: number) {
   const entry = state.arrivals[realtimeKey(legIndex, leg)];
-  const matched = entry ? matchingArrivals(entry.arrivals, leg) : [];
-  const list = matched.length ? matched : [scheduledArrival(leg)];
-  const stale = !!entry && (entry.stale === true || now - entry.fetchedAt > 45_000);
-  return { arrivals: upcoming(list, now), entry, stale, realtime: matched.length > 0 };
+  const c = legCandidates(leg, entry, now);
+  return { arrivals: upcoming(c.list, now), entry, stale: c.realtime && c.stale, realtime: c.realtime };
 }
 
 /**
- * Departure status against the target train (§14): the first arrival still reachable. Trains
- * the user can no longer reach are skipped silently (§14.3 "retarget silently"), so the list
- * returned starts at the target; `missed` only when no listed train is reachable.
+ * The trains from the engine's target on (§10.2: trains before it are skipped silently) and its
+ * §14 status. The status is the engine's, with hysteresis; a view built before the engine
+ * evaluated the departure (first frame) falls back to the instant formula.
  */
 function departureFor(
+  state: JourneyState,
+  legIndex: number,
   arrivals: readonly ArrivalView[],
   now: number,
-  remainingM: number,
-  speed: number,
-  accessS: number,
   cfg: EngineConfig,
 ): { status: DepartureStatus; arrivals: ArrivalView[] } {
-  const statusOf = (a: ArrivalView) => departureStatus({ departureAt: a.at, now, remainingWalkM: remainingM, walkSpeedMps: speed, stationAccessS: accessS }, cfg);
-  const index = arrivals.findIndex((a) => statusOf(a) !== 'missed');
-  if (index < 0) return { status: arrivals.length ? 'missed' : 'ok', arrivals: [...arrivals] };
-  return { status: statusOf(arrivals[index]), arrivals: arrivals.slice(index) };
+  const target = state.target?.legIndex === legIndex ? state.target : undefined;
+  const fromTarget = target ? arrivals.filter((a) => a.at >= target.at - 30_000) : [...arrivals];
+  const list = fromTarget.length ? fromTarget : [...arrivals];
+  if (state.departure?.legIndex === legIndex) return { status: state.departure.status, arrivals: list };
+  const inp = departureInputs(state, now, cfg);
+  const first = list[0];
+  if (!inp || !first) return { status: 'ok', arrivals: list };
+  const status = departureStatus({ departureAt: first.at, now, remainingWalkM: inp.remainingM, walkSpeedMps: inp.speedMps, stationAccessS: inp.accessS }, cfg);
+  return { status, arrivals: list };
 }
 
 function bearingTo(from: { lat: number; lon: number }, to: { lat: number; lon: number }, headingDeg: number | undefined): BearingView {
@@ -163,7 +176,7 @@ function walkFamily(state: JourneyState, ctx: ViewContext, cfg: EngineConfig): W
   const model = legModel(leg, cfg);
   const s = state.walk?.progressM ?? 0;
   const remainingM = Math.max(0, model.geom.length - s);
-  const remainingS = walkSeconds(remainingM, leg, cfg);
+  const remainingS = walkSeconds(remainingM, leg, cfg, state.pace);
   const fix = state.gps.last;
   const speed = fix?.speed;
   const mi = nextManeuverIndex(model.maneuvers, s, cfg);
@@ -225,11 +238,10 @@ function walkView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig): Wal
 
 function approachView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig): ApproachView {
   const base = walkFamily(state, ctx, cfg);
-  const walkLeg = legAt(state)!;
   const board = legAt(state, state.legIndex + 1)!;
-  const listed = legArrivals(state, state.legIndex + 1, board, ctx.now);
-  const stale = listed.stale;
-  const { status, arrivals } = departureFor(listed.arrivals, ctx.now, base.remainingM, planSpeedMps(walkLeg, cfg), cfg.STATION_ACCESS_S, cfg);
+  const known = legArrivals(state, state.legIndex + 1, board, ctx.now);
+  const stale = known.stale;
+  const { status, arrivals } = departureFor(state, state.legIndex + 1, known.arrivals, ctx.now, cfg);
   const entrance = state.entrance ?? null;
   const pos = state.walk?.position;
   return {
@@ -238,7 +250,7 @@ function approachView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig):
     station: board.from.name,
     line: board.line ?? '',
     headsign: board.headsign ?? board.to.name,
-    arrivals: arrivals.slice(0, 3),
+    arrivals: listed(arrivals, known.realtime),
     ...(stale ? { stale: true } : {}),
     status,
     entrance: exitView(entrance),
@@ -294,7 +306,7 @@ function platformView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig):
     screen: 'platform',
     line: leg.line ?? '',
     headsign: leg.headsign ?? leg.to.name,
-    arrivals: arrivals.slice(0, 3),
+    arrivals: listed(arrivals, realtime),
     ...(stale ? { stale: true } : {}),
     stopsToRide: (leg.intermediateStops?.length ?? 0) + 1,
     alightStop: leg.to.name,
@@ -335,17 +347,12 @@ function transferView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig):
   const leg = legAt(state)!;
   const walk = it.legs[state.legIndex - 1]?.mode === 'WALK' ? it.legs[state.legIndex - 1] : undefined;
   const from = walk ? it.legs[state.legIndex - 2] : it.legs[state.legIndex - 1];
-  const listed = legArrivals(state, state.legIndex, leg, ctx.now);
-  const { entry, stale, realtime } = listed;
-  const info = from?.to.stationId
-    ? state.stations[from.to.stationId]?.transfers?.find((t) => t.fromLine === from.line && t.toLine === leg.line)
-    : undefined;
-  const walkS = walk ? (walk.end - walk.start) / 1000 : (info?.minTransferS ?? cfg.TRANSFER_MIN_S);
-  const elapsedS = state.transferStartedAt !== undefined ? (ctx.now - state.transferStartedAt) / 1000 : 0;
-  const walkM = walk?.distanceM ?? info?.walkDistanceM ?? 0;
-  const remainingM = walkS > 0 ? Math.max(0, walkM * (1 - elapsedS / walkS)) : 0;
-  const speed = walk ? planSpeedMps(walk, cfg) : cfg.WALK_SPEED_DEFAULT_MPS;
-  const { status, arrivals } = departureFor(listed.arrivals, ctx.now, remainingM, speed, 0, cfg);
+  const known = legArrivals(state, state.legIndex, leg, ctx.now);
+  const { entry, stale, realtime } = known;
+  const timing = transferTiming(state, ctx.now, cfg);
+  const info = timing.info;
+  const walkS = timing.walkS;
+  const { status, arrivals } = departureFor(state, state.legIndex, known.arrivals, ctx.now, cfg);
   const indoor = (walk?.steps ?? []).filter((s) => s.type === 'elevator').map(() => 'lift' as const);
   return {
     ...transitBase(state, ctx),
@@ -353,7 +360,7 @@ function transferView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig):
     fromLine: from?.line ?? '',
     toLine: leg.line ?? '',
     headsign: leg.headsign ?? leg.to.name,
-    arrivals: arrivals.slice(0, 3),
+    arrivals: listed(arrivals, realtime),
     ...(stale ? { stale: true } : {}),
     ...(info?.hint ? { hint: info.hint } : {}),
     walkMin: Math.max(1, Math.round(walkS / 60)),
@@ -382,7 +389,7 @@ function exitScreenView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig
   }
   return {
     ...transitBase(state, ctx),
-    eta: journeyEta(it, state.legIndex, ctx.now, walkSeconds(walk.distanceM, walk, cfg)),
+    eta: journeyEta(it, state.legIndex, ctx.now, walkSeconds(walk.distanceM, walk, cfg, state.pace)),
     screen: 'exit',
     line: ride?.line ?? '',
     exit: exitView(exit),

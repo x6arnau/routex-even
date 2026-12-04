@@ -12,7 +12,7 @@ const plannerByName = new Map(Object.entries(planner).map(([k, v]) => [base(k), 
 const transitByName = new Map(Object.entries(transit).map(([k, v]) => [base(k), v]));
 
 /** Recorded plan sets (tests/fixtures/tmb/planner/<id>.json). */
-export const PLAN_SETS = ['ft1', 'ft3', 'ft4', 'ft5', 'espanya-sagrada-rec', 'l8-probe', 'l12-probe'] as const;
+export const PLAN_SETS = ['ft1', 'ft3', 'ft4', 'ft5', 'espanya-sagrada-rec', 'l8-probe', 'l12-probe', 'ft3-gracia'] as const;
 
 export function plannerRaw(id: string): TmbPlanResponse {
   const raw = plannerByName.get(`${id}.json`);

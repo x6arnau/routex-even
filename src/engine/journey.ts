@@ -1,15 +1,17 @@
 // Journey state machine (navigation-engine §2): step(state, event) → { state, effects, alerts }.
 // Pure: no SDK, DOM, network, storage or wall clock; every event carries `now`.
 //
-// Implemented transitions (§2.3): #1–6, 12, 13, 15, 17, 18, 21 (get-off alert), 22–25, 27, 32.
-// Everything else is reported as `ignored` with the state unchanged (testing J3). Off-route,
-// reroute, re-plan, next-train and restore arrive in later slices.
+// Implemented transitions (§2.3): #1–6, 12, 13, 15, 17, 18, 19, 19b, 20, 21 (get-off alert),
+// 22–25, 27, 32, plus the §14 departure status (only just / run / missed, hysteresis, silent
+// retarget) in WALK (to a station), AT_STATION and TRANSFER. Everything else is reported as
+// `ignored` with the state unchanged (testing J3). Off-route, reroute, re-plan and restore arrive
+// in later slices.
 //
 // Leg index convention: WALK / AT_STATION / EXITING point at the walk leg being walked (or about
 // to be walked, in EXITING); WAITING / ON_BOARD / TRANSFER point at the SUBWAY leg being waited
 // for or ridden (in TRANSFER: the next SUBWAY leg; the in-station walk leg, if any, is the one
 // before it).
-import type { Itinerary, LatLon, Leg, StationExit } from '../../shared/types';
+import type { Agency, Arrival, Itinerary, LatLon, Leg, StationExit, StopRef, TransferInfo } from '../../shared/types';
 import type { ScreenId } from '../glasses/types';
 import { advanceStage, makeAlert, raiseOnce } from './alerts';
 import { DEFAULT_CONFIG, type EngineConfig } from './config';
@@ -17,14 +19,30 @@ import { decodeGeom, haversineM, nearestOnLine, pointAt } from './geo';
 import {
   acceptFix,
   gpsAfterTick,
+  etaSpeedMps,
   initialProgress,
   legModel,
   nextManeuverIndex,
   remainingOnLeg,
   snapProgress,
   stageFor,
+  updatePace,
 } from './progress';
-import { reanchorNextStop, rideEstimate, rideOffsets, targetDeparted, targetFor } from './timing';
+import {
+  departureStatus,
+  findTrain,
+  legCandidates,
+  matchingArrivals,
+  nextTrainAfter,
+  planSpeedMps,
+  reanchorNextStop,
+  rideEstimate,
+  rideOffsets,
+  stepDepartureStatus,
+  targetDeparted,
+  targetFor,
+  type Candidates,
+} from './timing';
 import {
   ACTIVE_STATES,
   type Effect,
@@ -35,6 +53,7 @@ import {
   type LocationMode,
   type RealtimeStation,
   type StepResult,
+  type TargetDeparture,
 } from './types';
 
 export function initialState(now = 0): JourneyState {
@@ -102,10 +121,25 @@ export function realtimeKey(legIndex: number, leg: Leg): string {
   return `${legIndex}:${leg.from.realtimeId ?? leg.from.stationId ?? leg.from.name}:${leg.line ?? ''}`;
 }
 
+/**
+ * Real-time code of a stop: the TMB iMetro code, or for FGC the 2-letter station (every platform,
+ * api-contract §6.2): the planner's platform (`GR1`) is not always the one GTFS-RT reports, and
+ * the line + headsign filter picks the direction anyway.
+ */
+export function realtimeCode(stop: StopRef, agency: Agency): string {
+  const raw = stop.realtimeId ?? stop.stationId?.split(':')[1] ?? stop.name;
+  return agency === 'FGC' ? raw.replace(/\d+$/, '') : raw;
+}
+
+export function legAgency(leg: Leg): Agency {
+  return leg.agency ?? (leg.from.stationId?.startsWith('FGC:') ? 'FGC' : 'TMB');
+}
+
 export function realtimeStation(leg: Leg): RealtimeStation {
+  const agency = legAgency(leg);
   return {
-    agency: leg.agency ?? (leg.from.stationId?.startsWith('FGC:') ? 'FGC' : 'TMB'),
-    code: leg.from.realtimeId ?? leg.from.stationId?.split(':')[1] ?? leg.from.name,
+    agency,
+    code: realtimeCode(leg.from, agency),
     ...(leg.from.stationId ? { stationId: leg.from.stationId } : {}),
   };
 }
@@ -234,6 +268,7 @@ function enterWalk(state: JourneyState, walkIndex: number, now: number, ctx: Ctx
     legStartedAt: now,
     walk: initialProgress(walkIndex),
     target: undefined,
+    departure: undefined,
     ride: undefined,
     transferStartedAt: undefined,
     exitingStartedAt: undefined,
@@ -284,10 +319,13 @@ function enterWaiting(state: JourneyState, subwayIndex: number, now: number, ctx
   const leg = legAt(state, subwayIndex);
   if (!leg) return state;
   const entry = state.arrivals[realtimeKey(subwayIndex, leg)];
-  // In WAITING a target must still be reachable (at ≥ now, §10.2). With no such train known
-  // (no realtime and the scheduled departure already passed) there is no target: boarding is
-  // then never assumed (#18) until an `arrivals` answer gives one, or the user clicks.
-  const found = targetFor(subwayIndex, leg, entry?.arrivals, now, now);
+  // The train tracked on the way in (AT_STATION / TRANSFER) is locked if it is still to come;
+  // otherwise the earliest reachable one. In WAITING a target must be reachable (at ≥ now,
+  // §10.2). With no such train known (no realtime and the scheduled departure already passed)
+  // there is no target: boarding is then never assumed (#18) until an `arrivals` answer gives
+  // one, or the user clicks.
+  const carried = state.target?.legIndex === subwayIndex && state.target.at >= now ? state.target : undefined;
+  const found = carried ? { legIndex: subwayIndex, at: carried.at, realtime: carried.realtime, locked: true } : targetFor(subwayIndex, leg, entry?.arrivals, now, now);
   const target = found ? { ...found, locked: true } : undefined;
   let next: JourneyState = {
     ...state,
@@ -295,6 +333,7 @@ function enterWaiting(state: JourneyState, subwayIndex: number, now: number, ctx
     legIndex: subwayIndex,
     legStartedAt: now,
     target,
+    departure: undefined,
     ride: undefined,
     transferStartedAt: undefined,
   };
@@ -341,7 +380,7 @@ function alight(state: JourneyState, now: number, ctx: Ctx): JourneyState {
     });
     const raised = raiseOnce(state, { id: `transfer:${nextSubway}`, kind: 'transfer', legIndex: nextSubway }, now);
     if (raised.alert) ctx.alerts.push(raised.alert);
-    let s: JourneyState = { ...raised.state, name: 'TRANSFER', legIndex: nextSubway, legStartedAt: now, transferStartedAt: now, ride: undefined, target: undefined };
+    let s: JourneyState = { ...raised.state, name: 'TRANSFER', legIndex: nextSubway, legStartedAt: now, transferStartedAt: now, ride: undefined, target: undefined, departure: undefined };
     s = setMode(s, 'medium', ctx);
     ctx.effects.push({ type: 'persist' });
     return s;
@@ -388,6 +427,267 @@ function onBoardProgress(state: JourneyState, now: number, ctx: Ctx): JourneySta
   return next;
 }
 
+
+// ─────────────────────────── §14 Departure tracking (only just / run / missed) ───────────────────────────
+
+/** The TransferInfo row for the change into the current SUBWAY leg (TRANSFER). */
+export function transferInfoFor(state: JourneyState): TransferInfo | undefined {
+  const it = state.itinerary;
+  const leg = legAt(state);
+  if (!it || !leg) return undefined;
+  const walk = it.legs[state.legIndex - 1]?.mode === 'WALK' ? it.legs[state.legIndex - 1] : undefined;
+  const from = walk ? it.legs[state.legIndex - 2] : it.legs[state.legIndex - 1];
+  if (!from?.to.stationId) return undefined;
+  return state.stations[from.to.stationId]?.transfers?.find((t) => t.fromLine === from.line && t.toLine === leg.line);
+}
+
+export interface TransferTiming {
+  info?: TransferInfo;
+  /** Planned transfer walk (leg duration, else TransferInfo.minTransferS, else TRANSFER_MIN_S). */
+  walkS: number;
+  /** Its distance (walk leg, else TransferInfo.walkDistanceM, else walkS at the default speed). */
+  walkM: number;
+  remainingS: number;
+  /** The part of `walkM` not yet walked: walkM × remainingS / walkS. */
+  remainingM: number;
+  /** walkM / walkS: the pace that walks `remainingM` in `remainingS` (t_walk, §14.1). */
+  speedMps: number;
+}
+
+/** Remaining transfer walk in TRANSFER (§12, §14.1: the walk time, no station access). */
+export function transferTiming(state: JourneyState, now: number, cfg: EngineConfig): TransferTiming {
+  const it = state.itinerary;
+  const walk = it?.legs[state.legIndex - 1]?.mode === 'WALK' ? it.legs[state.legIndex - 1] : undefined;
+  const info = transferInfoFor(state);
+  const walkS = walk ? (walk.end - walk.start) / 1000 : (info?.minTransferS ?? cfg.TRANSFER_MIN_S);
+  const fallbackMps = walk ? planSpeedMps(walk, cfg) : cfg.WALK_SPEED_DEFAULT_MPS;
+  const walkM = walk?.distanceM ?? info?.walkDistanceM ?? walkS * fallbackMps;
+  const elapsedS = state.transferStartedAt !== undefined ? Math.max(0, (now - state.transferStartedAt) / 1000) : 0;
+  const remainingS = Math.max(0, walkS - elapsedS);
+  // The real distance, scaled by the share of the planned time still to walk; the §14 `run` test
+  // (remainingM / RUN_SPEED_MPS, RUN_MAX_DISTANCE_M) needs metres, not seconds × a default speed.
+  const remainingM = walkS > 0 ? (walkM * remainingS) / walkS : 0;
+  const speedMps = walkS > 0 && walkM > 0 ? walkM / walkS : fallbackMps;
+  return { ...(info ? { info } : {}), walkS, walkM, remainingS, remainingM, speedMps };
+}
+
+export interface DepartureInputs {
+  subwayIndex: number;
+  leg: Leg;
+  remainingM: number;
+  speedMps: number;
+  /** STATION_ACCESS_S, or 0 in TRANSFER (§14.2). */
+  accessS: number;
+}
+
+/** What §14.1 needs in WALK (next leg SUBWAY), AT_STATION and TRANSFER; undefined elsewhere. */
+export function departureInputs(state: JourneyState, now: number, cfg: EngineConfig): DepartureInputs | undefined {
+  if (state.name === 'WALK' || state.name === 'AT_STATION') {
+    const walk = legAt(state);
+    const board = legAt(state, state.legIndex + 1);
+    if (!walk || walk.mode !== 'WALK' || board?.mode !== 'SUBWAY') return undefined;
+    const remainingM = remainingOnLeg(decodeGeom(walk.geometry), state.walk?.progressM ?? 0);
+    // §14.1: t_walk = remainingWalkM / v_eta + STATION_ACCESS_S (v_eta blends the measured pace, §3.3).
+    return { subwayIndex: state.legIndex + 1, leg: board, remainingM, speedMps: etaSpeedMps(state.pace, planSpeedMps(walk, cfg), cfg), accessS: cfg.STATION_ACCESS_S };
+  }
+  if (state.name === 'TRANSFER') {
+    const leg = legAt(state);
+    if (!leg || leg.mode !== 'SUBWAY') return undefined;
+    const t = transferTiming(state, now, cfg);
+    // The planned remaining distance at the user's pace (v_eta, §3.3), no station access (§14.2).
+    return { subwayIndex: state.legIndex, leg, remainingM: t.remainingM, speedMps: etaSpeedMps(state.pace, t.speedMps, cfg), accessS: 0 };
+  }
+  return undefined;
+}
+
+function statusFor(inp: DepartureInputs, at: number, now: number, cfg: EngineConfig) {
+  return departureStatus({ departureAt: at, now, remainingWalkM: inp.remainingM, walkSpeedMps: inp.speedMps, stationAccessS: inp.accessS }, cfg);
+}
+
+/** The trains of `leg` (realtime if known, else the schedule). */
+export function candidatesFor(state: JourneyState, subwayIndex: number, leg: Leg, now: number): Candidates {
+  return legCandidates(leg, state.arrivals[realtimeKey(subwayIndex, leg)], now);
+}
+
+/**
+ * §14.3 on `missed`: retarget silently to the next train still reachable (skipping any that are
+ * missed too), raise `departure_missed` with its time, and flag "other route" when that train
+ * delays the trip by more than REPLAN_DELAY_S or is more than MAX_WAIT_S away. With no later
+ * train known the status stays `missed` (no "next train" offer, testing T6).
+ */
+function retargetAfterMiss(state: JourneyState, inp: DepartureInputs, list: Candidates['list'], missedAt: number, now: number, ctx: Ctx): JourneyState {
+  let next = nextTrainAfter(list, missedAt, now);
+  while (next && statusFor(inp, next.at, now, ctx.cfg) === 'missed') next = nextTrainAfter(list, next.at, now);
+  if (!next) return state;
+  const cfg = ctx.cfg;
+  // Judged against known (real-time) trains only: a headway estimate says nothing about delays.
+  const otherRoute = next.realtime && (next.at - inp.leg.start > cfg.REPLAN_DELAY_S * 1000 || next.at - now > cfg.MAX_WAIT_S * 1000);
+  ctx.alerts.push(
+    makeAlert({ id: `missed:${inp.subwayIndex}:${missedAt}`, kind: 'departure_missed', legIndex: inp.subwayIndex, data: { nextAt: next.at, line: inp.leg.line ?? '', realtime: next.realtime ? 1 : 0 } }, now),
+  );
+  let out: JourneyState = {
+    ...state,
+    target: { legIndex: inp.subwayIndex, at: next.at, realtime: next.realtime, locked: false, floorAt: missedAt },
+    departure: { legIndex: inp.subwayIndex, status: statusFor(inp, next.at, now, cfg), ...(otherRoute ? { otherRoute: true } : {}) },
+  };
+  if (otherRoute) {
+    const raised = raiseOnce(out, { id: `otherroute:${inp.subwayIndex}`, kind: 'other_route', legIndex: inp.subwayIndex }, now);
+    if (raised.alert) ctx.alerts.push(raised.alert);
+    out = raised.state;
+  }
+  return out;
+}
+
+/**
+ * Tracks the target train (§10.2: the earliest reachable matching train, re-identified in every
+ * poll) and its §14 status. `stepStatus` (ticks) advances the hysteresis; other events only
+ * re-track the train (a first status applies at once).
+ */
+function trackDeparture(state: JourneyState, now: number, ctx: Ctx, stepStatus: boolean): JourneyState {
+  const inp = departureInputs(state, now, ctx.cfg);
+  if (!inp) return state;
+  const { list } = candidatesFor(state, inp.subwayIndex, inp.leg, now);
+  const prev = state.target?.legIndex === inp.subwayIndex ? state.target : undefined;
+  const floor = prev?.floorAt;
+  let tracking = state.departure?.legIndex === inp.subwayIndex ? state.departure : undefined;
+  let train = prev ? findTrain(list, prev.at) : undefined;
+  if (train && floor !== undefined && train.at <= floor) train = undefined;
+  if (!train) {
+    const pool = list.filter((a) => (floor === undefined || a.at > floor) && a.at >= now - 30_000);
+    train = pool.find((a) => statusFor(inp, a.at, now, ctx.cfg) !== 'missed') ?? pool[0];
+    tracking = undefined; // another train: its status applies at once
+  }
+  if (!train) return state.target || state.departure ? { ...state, target: undefined, departure: undefined } : state;
+  const target: TargetDeparture = { legIndex: inp.subwayIndex, at: train.at, realtime: train.realtime, locked: false, ...(floor !== undefined ? { floorAt: floor } : {}) };
+  const instant = statusFor(inp, train.at, now, ctx.cfg);
+  const departure = stepStatus || !tracking ? stepDepartureStatus(tracking, inp.subwayIndex, instant, now) : tracking;
+  const out: JourneyState = { ...state, target, departure };
+  // Missed (newly, or still: e.g. carried from a WALK on schedule only until real time arrived).
+  if (departure.status === 'missed') return retargetAfterMiss(out, inp, list, train.at, now, ctx);
+  return out;
+}
+
+/** Menu item 3 "Next train" (#19, #19b, #20; hud-design §10). */
+function handleNextTrain(state: JourneyState, now: number, ctx: Ctx): JourneyState {
+  const info = (data: Record<string, string | number>) => ctx.alerts.push(makeAlert({ id: `next:${now}`, kind: 'next_train', legIndex: state.legIndex, data }, now));
+  switch (state.name) {
+    case 'WAITING': {
+      // #19: retarget to the next arrival on the same line + direction, locked.
+      const leg = legAt(state);
+      if (!leg) return state;
+      const { list } = candidatesFor(state, state.legIndex, leg, now);
+      const from = state.target?.at ?? now - 30_000;
+      const next = list.find((a) => a.at > from + 30_000 && a.at >= now);
+      if (!next) {
+        info({ outcome: 'none', line: leg.line ?? '' });
+        return state;
+      }
+      info({ outcome: 'retarget', at: next.at, line: leg.line ?? '', realtime: next.realtime ? 1 : 0 });
+      return { ...state, target: { legIndex: state.legIndex, at: next.at, realtime: next.realtime, locked: true } };
+    }
+    case 'AT_STATION':
+    case 'TRANSFER': {
+      // #19b: the following departure, and poll now.
+      const inp = departureInputs(state, now, ctx.cfg);
+      if (!inp) return state;
+      const key = realtimeKey(inp.subwayIndex, inp.leg);
+      ctx.effects.push({ type: 'refreshRealtime', key });
+      const tracked = trackDeparture(state, now, ctx, false);
+      const current = tracked.target?.legIndex === inp.subwayIndex ? tracked.target : undefined;
+      const { list } = candidatesFor(tracked, inp.subwayIndex, inp.leg, now);
+      const next = current ? nextTrainAfter(list, current.at, now) : list.find((a) => a.at >= now);
+      if (!next) {
+        info({ outcome: 'none', line: inp.leg.line ?? '' });
+        return tracked;
+      }
+      info({ outcome: 'retarget', at: next.at, line: inp.leg.line ?? '', realtime: next.realtime ? 1 : 0 });
+      return {
+        ...tracked,
+        target: { legIndex: inp.subwayIndex, at: next.at, realtime: next.realtime, locked: false, floorAt: current?.at ?? now },
+        departure: { legIndex: inp.subwayIndex, status: statusFor(inp, next.at, now, ctx.cfg) },
+      };
+    }
+    case 'ON_BOARD': {
+      // #20: "I missed it" within UNDO_BOARD_S of an assumed boarding → WAITING for the next one.
+      const leg = legAt(state);
+      const ride = state.ride;
+      if (!leg || !ride || ride.boarded !== 'assumed' || now - ride.boardedAt > ctx.cfg.UNDO_BOARD_S * 1000) {
+        info({ outcome: 'onTrain' });
+        return state;
+      }
+      const key = realtimeKey(state.legIndex, leg);
+      const { list } = candidatesFor(state, state.legIndex, leg, now);
+      const next = list.find((a) => a.at > ride.t0 + 30_000 && a.at >= now);
+      ctx.effects.push({ type: 'startRealtime', key, station: realtimeStation(leg), line: leg.line ?? '', legIndex: state.legIndex, everyS: ctx.cfg.REALTIME_POLL_S });
+      info({ outcome: 'missed', line: leg.line ?? '', ...(next ? { at: next.at, realtime: next.realtime ? 1 : 0 } : {}) });
+      ctx.effects.push({ type: 'persist' });
+      return {
+        ...state,
+        name: 'WAITING',
+        legStartedAt: now,
+        ride: undefined,
+        target: next ? { legIndex: state.legIndex, at: next.at, realtime: next.realtime, locked: true } : undefined,
+      };
+    }
+    default: {
+      // S4 / S10: the next departure of the upcoming metro leg, or "no more metro". Answers at
+      // once from what is known, and asks for one real-time fetch of that leg's boarding station
+      // (hud-design §10); its answer repeats the banner with live times (handleArrivals).
+      if (!state.itinerary || !isActive(state.name)) return state;
+      const upcoming = upcomingSubway(state);
+      if (!upcoming) {
+        info({ outcome: 'noMetro' });
+        return state;
+      }
+      const { index, leg } = upcoming;
+      const key = realtimeKey(index, leg);
+      ctx.effects.push({ type: 'fetchRealtimeOnce', key, station: realtimeStation(leg), legIndex: index });
+      info(upcomingInfo(state, index, leg, now));
+      return { ...state, nextTrainReq: key };
+    }
+  }
+}
+
+/** The next SUBWAY leg after the current one (menu item 3 on S4 / S10). */
+function upcomingSubway(state: JourneyState): { index: number; leg: Leg } | undefined {
+  const legs = state.itinerary?.legs ?? [];
+  const index = legs.findIndex((l, i) => i > state.legIndex && l.mode === 'SUBWAY');
+  return index < 0 ? undefined : { index, leg: legs[index] };
+}
+
+/**
+ * The menu-3 answer for an upcoming leg: the tracked train (if any) or the next one still to come.
+ * A train that has already left is never offered: with nothing to come the answer is `none`.
+ */
+function upcomingInfo(state: JourneyState, index: number, leg: Leg, now: number): Record<string, string | number> {
+  const { list } = candidatesFor(state, index, leg, now);
+  const live = list.filter((a) => a.at >= now - 30_000);
+  const tracked = state.target?.legIndex === index ? state.target.at : undefined;
+  const next = (tracked !== undefined ? live.find((a) => a.at >= tracked - 30_000) : undefined) ?? live[0];
+  if (!next) return { outcome: 'none', line: leg.line ?? '' };
+  return { outcome: 'info', line: leg.line ?? '', at: next.at, realtime: next.realtime ? 1 : 0 };
+}
+
+/** On board: the sparse poll of the next station ahead nudges δ (§11.2; slice 6 completes it). */
+function onBoardCorrection(state: JourneyState, key: string, arrivals: readonly Arrival[], now: number, ctx: Ctx): JourneyState {
+  const leg = legAt(state);
+  const ride = state.ride;
+  const m = key.match(/^onboard:(\d+):(\d+)$/);
+  if (!leg || !ride || !m || Number(m[1]) !== state.legIndex) return state;
+  const k = Number(m[2]);
+  const offsets = rideOffsets(leg);
+  const est = rideEstimate(ride, offsets, now, ctx.cfg);
+  if (k <= est.reached || k > est.n) return state;
+  const expected = est.est[k];
+  const maxMs = ctx.cfg.ONBOARD_MAX_CORRECTION_S * 1000;
+  // The matching train nearest the estimate within ±120 s is ours; δ moves halfway toward it,
+  // each update clamped to ±ONBOARD_MAX_CORRECTION_S (§11.2).
+  const hit = findTrain(matchingArrivals(arrivals, leg), expected, maxMs);
+  if (!hit) return state;
+  const step = Math.max(-maxMs, Math.min(maxMs, 0.5 * (hit.at - expected)));
+  return { ...state, ride: { ...ride, deltaMs: ride.deltaMs + Math.round(step) } };
+}
+
 function handleFix(state: JourneyState, event: Extract<EngineEvent, { type: 'fix' }>, ctx: Ctx): JourneyState {
   const verdict = acceptFix(event.fix, state.gps, event.now, ctx.cfg);
   let next: JourneyState = { ...state, gps: verdict.gps };
@@ -395,6 +695,10 @@ function handleFix(state: JourneyState, event: Extract<EngineEvent, { type: 'fix
   const fix = verdict.fix;
   const pos = { lat: fix.lat, lon: fix.lon };
   const good = verdict.quality === 'good';
+  // §3.3 pace: good fixes of the walking states only (a fix on board would measure the train).
+  if (good && (next.name === 'WALK' || next.name === 'REROUTING' || next.name === 'AT_STATION' || next.name === 'EXITING')) {
+    next = { ...next, pace: updatePace(next.pace, fix, ctx.cfg) };
+  }
 
   if (next.name === 'WALK' || next.name === 'AT_STATION') {
     const leg = legAt(next);
@@ -511,6 +815,7 @@ function handleRouteChosen(state: JourneyState, event: Extract<EngineEvent, { ty
     options: undefined,
     startedAt: now,
     legIndex: 0,
+    pace: undefined,
     announced: {},
     arrivals: {},
     entrance: undefined,
@@ -600,16 +905,50 @@ function handleArrivals(state: JourneyState, event: Extract<EngineEvent, { type:
       ? { arrivals: event.arrivals, fetchedAt: event.now, ...(event.stale ? { stale: true as const } : {}) }
       : { arrivals: prev?.arrivals ?? [], fetchedAt: prev?.fetchedAt ?? event.now, stale: true, error: true };
   let next: JourneyState = { ...state, arrivals: { ...state.arrivals, [event.key]: entry } };
-  // WAITING with a scheduled target (or none: the scheduled train had already left): the first
-  // answer picks the real train (§10.2). Only trains still to come (at ≥ now) are targeted.
-  if (next.name === 'WAITING' && (!next.target || !next.target.realtime) && event.type === 'arrivals') {
-    const leg = legAt(next);
-    if (leg && realtimeKey(next.legIndex, leg) === event.key) {
-      const t = targetFor(next.legIndex, leg, event.arrivals, event.now, event.now);
-      if (t && (t.realtime || !next.target)) next = { ...next, target: { ...t, locked: true } };
+  if (state.nextTrainReq === event.key) {
+    // The menu-3 one-shot fetch on S4 / S10 answered: repeat the banner with what it says.
+    next = { ...next, nextTrainReq: undefined };
+    const upcoming = upcomingSubway(next);
+    const stillAsked = !['AT_STATION', 'WAITING', 'ON_BOARD', 'TRANSFER'].includes(next.name) && isActive(next.name);
+    if (event.type === 'arrivals' && stillAsked && upcoming && realtimeKey(upcoming.index, upcoming.leg) === event.key) {
+      const data = upcomingInfo(next, upcoming.index, upcoming.leg, event.now);
+      ctx.alerts.push(makeAlert({ id: `next:${event.now}`, kind: 'next_train', legIndex: next.legIndex, data }, event.now));
     }
   }
-  if (next.name === 'WAITING' && next.target && targetDeparted(next.target, event.now, ctx.cfg)) return enterOnBoard(next, event.now, 'assumed', ctx);
+  if (event.type !== 'arrivals') return next;
+  if (next.name === 'ON_BOARD') return onBoardCorrection(next, event.key, event.arrivals, event.now, ctx);
+  if (next.name !== 'WAITING') return next;
+  const leg = legAt(next);
+  if (!leg || realtimeKey(next.legIndex, leg) !== event.key) return next;
+  const now = event.now;
+  const target = next.target;
+  if (!target || !target.realtime) {
+    // WAITING with a scheduled target (or none: the scheduled train had already left): the first
+    // answer picks the real train (§10.2). Only trains still to come (at ≥ now) are targeted.
+    const t = targetFor(next.legIndex, leg, event.arrivals, now, now);
+    if (t && (t.realtime || !target)) next = { ...next, target: { ...t, locked: true } };
+  } else {
+    // Locked realtime target (§10.2, §10.3): follow its new prediction; if it vanished before its
+    // time, take the next train; if it vanished around its time, that is departure evidence. Only
+    // an answer that still has real-time trains of this line and direction says anything about
+    // it: `[]` means "no prediction" (api-contract §6), so it and a schedule-only answer keep the
+    // target, and the schedule never replaces a real-time target.
+    const live = matchingArrivals(event.arrivals, leg).filter((a) => a.realtime);
+    const same = live.length ? findTrain(live, target.at) : undefined;
+    if (!live.length) {
+      // Keep the target: the tick still assumes boarding once it has left (#18).
+    } else if (same) {
+      if (same.at !== target.at) next = { ...next, target: { ...target, at: same.at } };
+    } else if (now < target.at - 30_000) {
+      const t = live.find((a) => a.at >= now);
+      if (t) next = { ...next, target: { legIndex: next.legIndex, at: t.at, realtime: true, locked: true } };
+    } else {
+      const delayed = live.find((a) => a.at > target.at && a.at <= target.at + 120_000);
+      if (delayed) next = { ...next, target: { ...target, at: delayed.at } };
+      else return enterOnBoard(next, now, 'assumed', ctx); // #18: gone from a feed that covers the line, at its time
+    }
+  }
+  if (next.target && targetDeparted(next.target, now, ctx.cfg)) return enterOnBoard(next, now, 'assumed', ctx);
   return next;
 }
 
@@ -683,6 +1022,10 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
         out = endJourney(base, now, ctx); // #27
         break;
       }
+      if (event.itemID === 3 && isActive(state.name)) {
+        out = handleNextTrain(base, now, ctx); // #19, #19b, #20
+        break;
+      }
       return ignore(state, event);
     case 'stationData':
       out = handleStationData(base, event, ctx);
@@ -720,6 +1063,9 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
 
   // A rejected event leaves the original state untouched (not even `now`).
   if ('state' in out) return out.ignored ? ignore(state, event) : out;
+  // §14: every tick advances the departure status; a new arrivals answer re-tracks the train.
+  if (event.type === 'tick') out = trackDeparture(out, now, ctx, true);
+  else if (event.type === 'arrivals' || event.type === 'arrivalsError') out = trackDeparture(out, now, ctx, false);
   return { state: out, effects: ctx.effects, alerts: ctx.alerts };
 }
 

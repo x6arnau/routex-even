@@ -3,20 +3,29 @@
 // glasses-main.ts only builds the dependencies and calls start().
 //
 // Logs (never coordinates): `state=<NAME>` on every transition, `effect=<type>` per effect,
-// `input=<cmd>` per gesture, `ignored <event> in <STATE>` for rejected user events.
+// `input=<cmd>` per gesture, `ignored <event> in <STATE>` for rejected user events,
+// `departure=<status> in=<s>s realtime=<0|1>` when the §14 status changes,
+// `alert=departure_missed next=<hh:mm>` (plus ` shown=0` in WALK) and
+// `alert=next_train outcome=<retarget|info|none|missed|onTrain|noMetro>` per engine alert.
+//
+// Banners from the engine (hud-design §11): P3 `departure` (only just / run, and missed with no
+// later train) follows the engine's departure status while S4 (to a station), S6 or S9 is up; P3
+// `missed` (6 s, never in S4: the WALK retarget is silent) and the menu-3 answer (5 s) come from
+// engine alerts; P2 `otherRoute` from the engine's other_route alert.
 import type { Place } from '../../shared/types';
 import type { Providers } from '../data/providers';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
-import { initialState, isActive, legAt, planOrigin, step } from '../engine/journey';
-import type { EngineAlert, EngineEvent, Fix, JourneyState } from '../engine/types';
-import { activeBanner, createBannerQueue, pushBanner, tickBanners, toBannerView, type BannerQueue } from '../glasses/banners';
+import { boardLegIndex, initialState, isActive, legAt, planOrigin, realtimeKey, step } from '../engine/journey';
+import type { DepartureStatus, EngineAlert, EngineEvent, Fix, JourneyState } from '../engine/types';
+import { activeBanner, clearBanner, createBannerQueue, pushBanner, tickBanners, toBannerView, type BannerItem, type BannerQueue } from '../glasses/banners';
 import type { HudCommand } from '../glasses/input';
 import { isMenuItemId } from '../glasses/menu';
 import { renderScreen } from '../glasses/screens';
 import { maneuverMsg } from '../glasses/screens/walk-family';
 import type { HudRenderState, HudScreenView, RenderFlags } from '../glasses/types';
 import { buildView, initialUi, isRootPage, withFeedback, type HudUi, type ViewContext } from '../glasses/view';
-import { msg, type Lang } from '../i18n';
+import { msg, type Lang, type Msg } from '../i18n';
+import { formatClock, lineBadge, minutesUntil } from '../i18n/format';
 import type { LocationSource } from '../location/types';
 import { addRecent, destinationEntries, hasAnyPlace, loadPlaces, loadRecents, type PlacesData } from '../store/places';
 import type { Store } from '../store/storage';
@@ -98,6 +107,7 @@ export class RoutexApp {
       getState: () => this.state,
       log: deps.log,
       warn: deps.warn,
+      config: this.cfg,
     });
     this.renderLoop = new RenderLoop({
       compose: () => this.compose(),
@@ -136,7 +146,7 @@ export class RoutexApp {
     this.cancelGpsWait();
   }
 
-  /** Dev checkpoint: replaces the engine and HUD state (the clock is frozen by the caller). */
+  /** Dev checkpoint: replaces the engine and HUD state (the clock is frozen by the caller) and syncs the polls. */
   load(state: JourneyState, ui: Partial<HudUi>): void {
     if (this.bootTimer) clearTimeout(this.bootTimer);
     this.state = state;
@@ -144,6 +154,13 @@ export class RoutexApp {
     this.banners = createBannerQueue();
     this.ticker.resync();
     this.deps.log(`state=${state.name}`);
+    for (const [key, entry] of Object.entries(state.arrivals)) {
+      this.deps.log(`arrivals key=${key} n=${entry.arrivals.length} realtime=${entry.arrivals.filter((x) => x.realtime).length}${entry.stale ? ' stale=1' : ''}`);
+    }
+    this.syncDepartureBanner();
+    // The loaded state's real-time polls start now, not at the next tick (a frozen checkpoint
+    // clock never ticks): the station shown is fetched once, as on entering its state.
+    this.runner.pollers.sync(state, this.deps.clock.now(), this.cfg);
     this.renderLoop.request(true);
   }
 
@@ -161,6 +178,7 @@ export class RoutexApp {
     if (result.state.name !== prev.name) this.onTransition(prev, result.state);
     this.runner.run(result.effects);
     for (const alert of result.alerts) this.onAlert(alert);
+    this.syncDepartureBanner(prev);
     // Ticks and fixes follow the ~1 s text cadence; transitions, alerts and data answers render now.
     const routine = event.type === 'tick' || event.type === 'fix';
     this.renderLoop.request(result.state.name !== prev.name || result.alerts.length > 0 || !routine);
@@ -198,9 +216,62 @@ export class RoutexApp {
       case 'get_ready':
         this.banners = pushBanner(this.banners, { id: 'getReady', priority: 5, msg: msg('alert.getReady', { n: Number(alert.data?.stops ?? 2) }), color: 3, durationMs: 6_000 }, now);
         return;
+      case 'departure_missed': {
+        // §14.3: "Lo pierdes · siguiente 22:14" for 6 s, then the retargeted train. Not in S4
+        // (WALK, e.g. after leaving the station area, #14): there the retarget stays silent.
+        const nextAt = Number(alert.data?.nextAt ?? 0);
+        const walking = this.state.name === 'WALK';
+        this.deps.log(`alert=departure_missed next=${nextAt ? formatClock(nextAt) : '-'}${walking ? ' shown=0' : ''}`);
+        if (!nextAt || walking) return;
+        const missed = missedBannerMsg(nextAt, Number(alert.data?.realtime ?? 1) !== 0);
+        this.banners = pushBanner(this.banners, { id: MISSED_BANNER, priority: 3, msg: missed, color: 4, durationMs: MISSED_BANNER_MS }, now);
+        return;
+      }
+      case 'other_route':
+        this.banners = pushBanner(this.banners, { id: 'otherRoute', priority: 2, msg: msg('alert.otherRoute'), color: 4 }, now);
+        return;
+      case 'next_train': {
+        this.deps.log(`alert=next_train outcome=${String(alert.data?.outcome ?? '-')}`);
+        const banner = nextTrainBanner(alert.data ?? {}, now);
+        if (banner) this.banners = pushBanner(this.banners, banner, now);
+        return;
+      }
       default:
         return;
     }
+  }
+
+  /**
+   * The P3 departure banner follows the engine's §14 status (only just / run; missed only when no
+   * later train is known). A user-facing P3 answer (missed, menu 3) keeps the slot until it ends.
+   */
+  private syncDepartureBanner(prev?: JourneyState): void {
+    const s = this.state;
+    const now = this.deps.clock.now();
+    const dep = s.departure;
+    const target = s.target;
+    if (dep && (dep.status !== prev?.departure?.status || dep.legIndex !== prev?.departure?.legIndex)) {
+      const inS = target ? Math.round((target.at - now) / 1000) : -1;
+      this.deps.log(`departure=${dep.status} in=${inS}s realtime=${target?.realtime ? 1 : 0}`);
+    }
+    const onScreen = s.name === 'AT_STATION' || s.name === 'TRANSFER' || (s.name === 'WALK' && dep !== undefined);
+    const show = onScreen && dep && target && dep.legIndex === target.legIndex && (dep.status === 'only_just' || dep.status === 'run' || (dep.status === 'missed' && s.name !== 'WALK'));
+    if (!show || !dep || !target) {
+      if (this.banners.current?.item.id === DEPARTURE_BANNER || this.banners.waiting.some((w) => w.id === DEPARTURE_BANNER)) {
+        this.banners = clearBanner(this.banners, DEPARTURE_BANNER, now);
+        this.renderLoop.request(true);
+      }
+      return;
+    }
+    const current = this.banners.current?.item.id;
+    if (current === MISSED_BANNER || current === NEXT_TRAIN_BANNER) return;
+    const leg = legAt(this.state, dep.legIndex);
+    const badge = s.name === 'TRANSFER' && leg?.line ? lineBadge(leg.line) : undefined;
+    const text = departureBannerMsg(dep.status, target, now, badge);
+    if (!text) return;
+    const before = activeBanner(this.banners);
+    this.banners = pushBanner(this.banners, { id: DEPARTURE_BANNER, priority: 3, msg: text, color: 4 }, now);
+    if (activeBanner(this.banners) !== before) this.renderLoop.request(true);
   }
 
   private onTick(now: number): void {
@@ -339,7 +410,10 @@ export class RoutexApp {
         if (this.ui.page === 'home') {
           this.go({ refreshing: true });
           setTimeout(() => this.ui.page === 'home' && this.go({ refreshing: false }), FEEDBACK_MS);
-        } else this.feedback();
+          return;
+        }
+        this.refreshStationRealtime();
+        this.feedback();
         return;
       case 'menu':
         this.cancelPendingClick();
@@ -356,6 +430,16 @@ export class RoutexApp {
         // Foreground events also fire when the menu opens/closes: never tear anything down.
         return;
     }
+  }
+
+  /** Long press on S6 / S7 / S9: an immediate real-time refresh of the station shown (hud-design S6, S7, S9). */
+  private refreshStationRealtime(): void {
+    const s = this.state;
+    if (this.ui.page !== 'journey' || this.ui.overview) return;
+    if (s.name !== 'AT_STATION' && s.name !== 'WAITING' && s.name !== 'TRANSFER') return;
+    const index = boardLegIndex(s);
+    const leg = legAt(s, index);
+    if (leg?.mode === 'SUBWAY') this.runner.run([{ type: 'refreshRealtime', key: realtimeKey(index, leg) }]);
   }
 
   private onSwipe(delta: number): void {
@@ -548,6 +632,60 @@ export class RoutexApp {
   reloadPlaces(): void {
     this.places = loadPlaces(this.deps.store);
     this.recents = loadRecents(this.deps.store);
+  }
+}
+
+const DEPARTURE_BANNER = 'departure';
+const MISSED_BANNER = 'departureMissed';
+const NEXT_TRAIN_BANNER = 'nextTrain';
+/** hud-design §11 P3: `missed` shows 6 s, then the default card with the retargeted train. */
+export const MISSED_BANNER_MS = 6_000;
+export const NEXT_TRAIN_BANNER_MS = 5_000;
+
+/**
+ * P3 text for a departure status (hud-design §11): `Vas justo · tren en 3min`, `Corre para
+ * llegar · [L5] en 1min`; a scheduled target carries `~` (testing T5); `missed` with no later
+ * train known has no "next" part (T6). Null for `ok`.
+ */
+export function departureBannerMsg(status: DepartureStatus, target: { at: number; realtime: boolean }, now: number, badge?: string): Msg | null {
+  const n = `${target.realtime ? '' : '~'}${Math.max(1, minutesUntil(target.at, now))}`;
+  switch (status) {
+    case 'only_just':
+      return badge ? msg('alert.tightLine', { badge, n }) : msg('alert.tight', { n });
+    case 'run':
+      return badge ? msg('alert.runLine', { badge, n }) : msg('alert.run', { n });
+    case 'missed':
+      return msg('alert.missedNoNext');
+    default:
+      return null;
+  }
+}
+
+/** `Lo pierdes · siguiente 22:14`; a scheduled / headway-estimated next train carries `~` (hud-design principle 7). */
+export function missedBannerMsg(nextAt: number, realtime: boolean): Msg {
+  return msg('alert.missed', { 'hh:mm': realtime ? { clock: nextAt } : `~${formatClock(nextAt)}` });
+}
+
+/** Banner for an engine `next_train` alert (menu item 3, hud-design §10). */
+export function nextTrainBanner(data: Record<string, string | number>, now: number): BannerItem | null {
+  const base = { id: NEXT_TRAIN_BANNER, priority: 3 as const, color: 4 as const, durationMs: NEXT_TRAIN_BANNER_MS };
+  switch (data.outcome) {
+    case 'retarget':
+    case 'missed':
+    case 'info': {
+      const at = Number(data.at ?? 0);
+      if (!at) return { ...base, msg: msg('alert.noNextKnown') };
+      const n = `${Number(data.realtime ?? 0) ? '' : '~'}${minutesUntil(at, now)}`;
+      return { ...base, msg: msg('alert.nextChosen', { badge: lineBadge(String(data.line ?? '')), 'hh:mm': { clock: at }, n }) };
+    }
+    case 'none':
+      return { ...base, msg: msg('alert.noNextKnown') };
+    case 'onTrain':
+      return { ...base, msg: msg('alert.onTrain') };
+    case 'noMetro':
+      return { ...base, msg: msg('alert.noMoreMetro') };
+    default:
+      return null;
   }
 }
 

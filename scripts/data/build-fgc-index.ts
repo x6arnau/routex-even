@@ -4,12 +4,15 @@
 //   fgc-patterns   ordered parent-station sequences per route + direction, for EVERY FGC line
 //                  (S/R lines included: slice 4 infers the line of GTFS-RT trips, which carry no
 //                  route_id, by matching stop sequences, and must tell L6/L7 apart from S1/S2)
+//                  + tripKeys: trip-id key (first byte of the part after '|') → lines of the static
+//                  trips carrying it; resolves the trunk trips stop sequences cannot (fgc-lines.ts)
 // Usage: npm run data:fgc [-- --offline]  (--offline reuses .cache/fgc/google_transit.zip)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { normalizeLine } from '../../shared/lines';
 import { V1_LINES } from '../../shared/types';
+import { tripKeyOf } from '../../server/lib/fgc-lines';
 import { EMPTY_INDEX, type IndexedStation, type StationIndexFile } from '../../server/lib/station-index';
 
 const GTFS_URL = 'https://www.fgc.cat/google/google_transit.zip';
@@ -151,6 +154,18 @@ async function main(): Promise<void> {
     for (const p of platforms) byFgcStop[p] = id;
   }
 
+  // Trip-id keys (fgc-lines.ts tripKeyOf): which lines' static trips carry each key. The GTFS-RT
+  // trip_ids are the static ones (Verified 2026-12-04: 63/63 found in trips.txt).
+  const keyLines = new Map<string, Set<string>>();
+  for (const t of trips) {
+    const key = tripKeyOf(t.trip_id);
+    if (!key) continue;
+    (keyLines.get(key) ?? keyLines.set(key, new Set()).get(key)!).add(routeIdToLine[t.route_id] ?? t.route_id);
+  }
+  const tripKeys = Object.fromEntries(
+    [...keyLines.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, [...v].sort((a, b) => lineOrder(a).localeCompare(lineOrder(b)))]),
+  );
+
   const patterns = [...patternCounts.values()].sort((a, b) => lineOrder(a.line).localeCompare(lineOrder(b.line)) || a.dir - b.dir || b.trips - a.trips);
   const builtAt = new Date().toISOString();
   const dates = calendar.flatMap((c) => [c.start_date, c.end_date]).filter(Boolean).sort();
@@ -159,7 +174,7 @@ async function main(): Promise<void> {
 
   writeFileSync(
     PATTERNS_OUT,
-    `${JSON.stringify({ meta: { builtAt, source: GTFS_URL, licence: 'CC BY 4.0 (FGC)', feedStart, feedEnd }, routeIdToLine, patterns })}\n`,
+    `${JSON.stringify({ meta: { builtAt, source: GTFS_URL, licence: 'CC BY 4.0 (FGC)', feedStart, feedEnd }, routeIdToLine, tripKeys, patterns })}\n`,
   );
 
   const prev: StationIndexFile = existsSync(STATIONS_OUT) ? (JSON.parse(readFileSync(STATIONS_OUT, 'utf8')) as StationIndexFile) : EMPTY_INDEX;
@@ -175,7 +190,7 @@ async function main(): Promise<void> {
   const v1Lines = new Set(patterns.map((p) => p.line).filter((l) => (V1_LINES as Record<string, string>)[l] === 'FGC'));
   console.log(
     `FGC GTFS: ${stops.length} stops, ${routes.length} routes, ${trips.length} trips → ${Object.keys(byStationId).length} stations, ` +
-      `${patterns.length} patterns (lines: ${[...new Set(patterns.map((p) => p.line))].join(' ')}; v1: ${[...v1Lines].join(' ')}), feed ${feedStart}–${feedEnd}`,
+      `${patterns.length} patterns, ${Object.keys(tripKeys).length} trip keys (lines: ${[...new Set(patterns.map((p) => p.line))].join(' ')}; v1: ${[...v1Lines].join(' ')}), feed ${feedStart}–${feedEnd}`,
   );
 }
 

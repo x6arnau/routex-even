@@ -1,0 +1,12 @@
+{
+  "capturedAt": "2026-12-04T21:04:52+01:00",
+  "url": "https://api.tmb.cat/v1/itransit/metro/estacions?estacions=328%2C521",
+  "provider": "tmb-imetro",
+  "status": 200,
+  "label": "Diagonal L3 + L5",
+  "codes": [
+    "328",
+    "521"
+  ],
+  "synthetic": false
+}

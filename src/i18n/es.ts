@@ -143,6 +143,8 @@ export const es: Record<MessageKey, string> = {
   'alert.otherRoute': 'Otra ruta disponible · Menú: Recalcular',
   'alert.missed': 'Lo pierdes · siguiente {hh:mm}',
   'alert.nextChosen': 'Siguiente: {badge} {hh:mm} ({n}min)',
+  'alert.missedNoNext': 'Lo pierdes · sin más trenes conocidos',
+  'alert.noNextKnown': 'Sin datos del tren siguiente',
   'alert.onTrain': 'Ya vas en el metro',
   'alert.noMoreMetro': 'Sin más metro en la ruta',
   'alert.gpsWeak': 'GPS débil ±{n}m',

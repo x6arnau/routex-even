@@ -1,0 +1,39 @@
+{
+  "data": [
+    {
+      "line": "L3",
+      "headsign": "Zona Universitària",
+      "track": "2",
+      "at": 1796414732000,
+      "realtime": true,
+      "source": "tmb-imetro"
+    },
+    {
+      "line": "L3",
+      "headsign": "Trinitat Nova",
+      "track": "1",
+      "at": 1796414857000,
+      "realtime": true,
+      "source": "tmb-imetro"
+    },
+    {
+      "line": "L3",
+      "headsign": "Trinitat Nova",
+      "track": "1",
+      "at": 1796415045000,
+      "realtime": true,
+      "source": "tmb-imetro"
+    },
+    {
+      "line": "L3",
+      "headsign": "Zona Universitària",
+      "track": "2",
+      "at": 1796415094000,
+      "realtime": true,
+      "source": "tmb-imetro"
+    }
+  ],
+  "source": "tmb-imetro",
+  "fetchedAt": 1796414692000,
+  "sourceUpdatedAt": 1796414692603
+}

@@ -25,6 +25,7 @@ Related docs: [data-sources.md](./data-sources.md) (endpoints, licences, limits)
 | [ADR-007](#adr-007-repo-create-app-scaffold-instead-of-the-official-minimal-template) | Repo `create-app` scaffold instead of the official minimal template | Accepted | SDK upgrade; official templates catch up |
 | [ADR-008](#adr-008-walking-maneuvers-from-valhalla--osrm-until-tmb-otp-steps-are-confirmed) | Walking maneuvers from Valhalla / OSRM until TMB OTP steps are confirmed | Accepted — updated 2026-12-04: TMB steps primary, Valhalla/OSRM for reroutes | Before public launch (self-host) |
 | [ADR-009](#adr-009-cloudflare-worker--hono-for-the-backend-like-the-other-apps) | Cloudflare Worker + Hono for the backend, like the other apps | Accepted | Self-hosted routing needs a VPS; Worker CPU or request limits |
+| [ADR-010](#adr-010-fgc-line-of-a-gtfs-rt-trip-from-its-static-trip-id-key) | FGC line of a GTFS-RT trip from its static trip-id key | Accepted | FGC publishes a new static GTFS or adds `route_id`; a snapshot logs ignored keys (`:x<n>`) |
 
 ---
 
@@ -496,6 +497,40 @@ Heading-source priority, evaluated on every location update:
 - Self-hosted routing needs a VPS, and it makes sense to colocate the proxy.
 - The Worker hits CPU, request or cache limits.
 - A mode in v2/v3 needs scheduled ingestion (Cron Triggers, KV or D1, as in `apps/this-day`).
+
+---
+
+## ADR-010: FGC line of a GTFS-RT trip from its static trip-id key
+
+**Status:** Accepted, 2026-12-04 (slice 4)
+
+### Context
+
+- FGC trip updates carry no `route_id` ([data-sources](./data-sources.md#fgc-open-data)). The line was inferred from the stop sequence alone (ordered subsequence of the static patterns + end anchoring). That attributes every outbound L-line trip, but not the inbound trips on the shared trunks (Gràcia → Pl. Catalunya: L6, L7, S1, S2; the Llobregat line into Pl. Espanya: L8 and the S/R lines): 10 of 23 and 7 of 18 trips with an L-line candidate on 2026-12-04, far from the plan's ≥ 90 % gate. Those are the main commuting directions.
+- The opaque `trip_id`s of the feed are the static GTFS ones: 63 of 63 found in `trips.txt` (**Verified** 2026-12-04). In the whole static feed, the first byte of the part after `|` maps to one line per network (`6f` L6, `6c` L7, `6a` S1, `68` S2, `62` L12 or L8, `61` S4, `63` S8, ...). FGC does not document this scheme (**Observed**).
+
+### Decision
+
+- `npm run data:fgc` writes `tripKeys` (key → lines of the static trips carrying it) into `server/data/fgc-patterns.json`; the Worker intersects each trip's stop-sequence candidates with the lines of its key (`server/lib/fgc-lines.ts`). The network is decided by the stop sequence (`62` → L8 on the Llobregat line).
+- Guard per snapshot: a key whose lines are disjoint from the candidates of any trip carrying it is ignored for the whole snapshot (logged `fgc-coverage:…:x<n>`); an empty intersection keeps the candidates. A changed scheme or an outdated table therefore falls back to stop sequences (schedule on the HUD), never to a wrong line.
+- The ≥ 90 % gate is a Worker test over the recorded snapshots.
+
+### Consequences
+
+- Recorded 21:04: 17 of 17 L-line trips attributed; 13:33: 15 of 15; live 22:05: 12 of 12 (sequences alone 10 of 17). Inbound L6/L7 toward Pl. Catalunya and L8 toward Pl. Espanya now get live times.
+- 14 table entries (< 1 KB) instead of a per-trip map (~13,000 ids, ~400 KB, outdated with every static release).
+- Relies on an undocumented property; the guard and the coverage log make a change visible. Rebuild the table with every new FGC static GTFS.
+
+### Alternatives considered
+
+- **Exact `trip_id` → `route_id` map from `trips.txt`.** Exact while the static feed matches, but ~400 KB in the bundle and silently useless after a static release with new service ids.
+- **Static timetable start-anchoring** (match the times against `stop_times.txt`). Needs the timetable in the Worker; heavier and still a heuristic.
+- **Per-snapshot calibration** (learn key → line from the trips attributed by stop sequences). No bundled table, but a key seen only on ambiguous trips in a snapshot (late evening) stays unresolved; kept implicitly as the guard.
+- **Lower the gate.** Leaves the main commuting directions without live data.
+
+### Revisit when
+
+- FGC adds `route_id` to the trip updates, or publishes a static GTFS whose `trip_id`s no longer follow the scheme (a log shows `:x<n>`).
 
 ---
 

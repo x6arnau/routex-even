@@ -140,7 +140,7 @@ Docs: <https://developer.tmb.cat/api-docs/v1/imetro>.
 | Response | `{ timestamp, linies: [{ codi_linia, nom_linia, nom_familia, codi_familia, color_linia, estacions: [{ codi_via, id_sentit, codi_estacio, linies_trajectes: [{ codi_linia, nom_linia, color_linia, codi_trajecte, desti_trajecte, propers_trens: [{ codi_servei, temps_arribada }] }] }] }] }` | Verified | same |
 | Semantics | `codi_via` 1 or 2 (track); `id_sentit` 1 = outbound (anada), 2 = return (tornada); `temps_arribada` is epoch ms | Verified | same |
 | Freshness | Prediction based on the last known train position, updated no more often than every 10–15 s | Verified | same |
-| Line coverage | **L1–L5 and L11 return trains; L9N, L9S, L10N, L10S and FM (funicular) are listed but `propers_trens` is empty.** Use the timetable for L9/L10 (scheduled, not live). Probed once (Friday ~17:00); re-check off-peak and at the weekend | Verified (keys, 2026-12-04) | live probe |
+| Line coverage | **L1–L5 and L11 return trains; L9N, L9S, L10N, L10S and FM (funicular) are listed but `propers_trens` is empty.** Use the timetable for L9/L10 (scheduled, not live). Probed Friday ~17:00 and again ~21:05 (slice 4 recordings `tests/fixtures/tmb/imetro/{sants-l5,diagonal-l3-l5,no-l9}.json`: L5 and L3 with 2 trains per direction, 916 L9S/L10S empty); re-check at the weekend | Verified (keys, 2026-12-04) | live probe |
 | Called from | Worker, `GET /realtime/metro/:stationCode`. Polled by the client every 15–20 s only in S6 `approach`, S7 `platform`, S9 `transfer` | Design | — |
 | Cache TTL | 15 s (matches the upstream update interval) | Design | — |
 | Fallback | No prediction for the station/line → return scheduled times from the active itinerary or Transit `horaris` with `realtime: false`; the HUD shows them as scheduled | Design | — |
@@ -211,11 +211,11 @@ Ferrocarrils de la Generalitat de Catalunya. Portal: <https://dadesobertes.fgc.c
 | File URL resolution | `GET https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/<id>/records?limit=1` → `results[0].file.url`. Always resolve; don't hard-code the file id | Verified (probe) | same |
 | Auth | None | Verified | same |
 | CORS (ODS API and file URLs) | `Access-Control-Allow-Origin: *`. We still call it from the Worker (quota, cleaning) | Verified (probe) | same |
-| Quota | `x-ratelimit-limit: 5000` per day, reset 00:00 UTC. Whether it is per IP, and whether file downloads count, is unknown | Verified (limit) / Unverified (scope) | response headers |
+| Quota | `x-ratelimit-limit: 5000` per day, reset 00:00 UTC (`x-ratelimit-reset: 2026-12-05 00:00:00+00:00`). **File downloads count too**: `x-ratelimit-remaining` dropped by one on the records call and again on the file download (Observed 2026-12-04). Whether it is per IP is unknown | Verified (limit, file downloads) / Unverified (per IP) | response headers |
 | Licence | CC BY 4.0 | Verified | `gtfs_zip` dataset metadata |
 | Data freshness | Trip updates are ~1.5–2 min old | Unverified | <https://github.com/Some1sm/Arribo/blob/main/docs/research/catalonia-2026/07-other-modes.md> |
-| Line coverage of GTFS-RT | 67 trip updates; **no `route_id`** and hashed `trip_id`s. `stop_id`s are station code + platform digit (`PC2`, `SR1`, `TB1`, `RE1`, `PE1`, ...) covering both the Barcelona–Vallès (L6, L7, L12, S-lines) and Llobregat–Anoia (L8, S/R) networks. The line must be inferred from the stop sequence against the static GTFS. No PHP prefix in today's second probe | Verified (2026-12-04) | live probe |
-| Stop ids | Look like FGC station codes (`BT1`, `PN2`, …) | Unverified | probe sample |
+| Line coverage of GTFS-RT | 41–67 trip updates per file; **no `route_id`**; the opaque `trip_id`s are the static GTFS ones (63 of 63 found in `trips.txt`). `stop_id`s are station code + platform digit (`PC2`, `SR1`, `TB1`, `RE1`, `PE1`, ...) covering both the Barcelona–Vallès (L6, L7, L12, S-lines) and Llobregat–Anoia (L8, S/R) networks. Every trip lists its remaining stops up to its terminus, with absolute arrival/departure times. The line is inferred from the stop sequence against the static GTFS, narrowed by the trip-id key ([api-contract §6.2](./api-contract.md#62-get-v1realtimefgcstopid-fgc-gtfs-rt), [ADR-010](./decisions.md#adr-010-fgc-line-of-a-gtfs-rt-trip-from-its-static-trip-id-key)) | Verified (2026-12-04, 5 probes) | live probe + `trips.txt` |
+| Stop ids | Same as the static GTFS platform `stop_id`s (2 letters + digit); the parent is the 2-letter prefix | Verified (2026-12-04) | probe + `server/data/stations.json` |
 
 ### PHP-prefix issue (Verified, probe 2026-12-04)
 
@@ -227,6 +227,19 @@ On 2026-12-04 `tripupdates.pb` began with **1,366 bytes of PHP warning HTML** be
 
 Apply the same routine to the alerts feed. Whether the prefix persists is **Open check 5**.
 
+**Follow-up (slice 4, 2026-12-04):** the 13:33 capture (kept as `tests/fixtures/fgc/gtfs-rt/tripupdates-php-prefix.pb`) has 1,366 bytes of HTML **plus a newline**, so the protobuf starts at byte 1,367; the sanitizer finds it there. The files fetched at ~20:50, 21:04, 21:10 and 22:05 the same day were clean. The prefix is intermittent: the sanitizer stays.
+
+**Line inference (slice 4).** Stop-sequence matching with end anchoring attributes every **outbound** L-line trip (L6 to Sarrià, L7 to Av. Tibidabo, L8 to Molí Nou, L12) but not the **inbound** trips on the shared trunks, which match S/R lines too. The trip-id key (first byte of the `trip_id` part after `|`, mapped to lines from the static `trips.txt`, [ADR-010](./decisions.md#adr-010-fgc-line-of-a-gtfs-rt-trip-from-its-static-trip-id-key)) resolves those:
+
+| Snapshot (2026-12-04) | Trips | Sequences alone: attributed / with an L candidate | With the trip-id key | Keys ignored |
+|---|---|---|---|---|
+| 13:33, recorded (`tripupdates-php-prefix.pb`) | 64 | — | 15 / 15 (100 %) | 0 |
+| 21:04, recorded (`tripupdates-clean.pb`) | 63 | 10 / 23 (43 %) | 17 / 17 (100 %) | 0 |
+| 21:10, live | 54 | 7 / 18 (39 %) | not measured (before the key) | — |
+| 22:05, live (`npm run data:fgc-coverage`) | 41 | 10 / 17 (59 %) | 12 / 12 (100 %) | 0 |
+
+With the key, the S1/S2 trips on the Gràcia → Pl. Catalunya trunk are recognised as S-line trips and drop out of the denominator. The plan's "≥ 90 % of L-line trips" gate is met and enforced by `tests/worker/lib/fgc-lines.test.ts`. The id scheme is undocumented (**Observed**): every snapshot logs keys that contradict a stop sequence (`:x<n>`), and such a key is ignored. Rebuild the table (`npm run data:fgc`) with every FGC static release.
+
 ### How Routex uses FGC
 
 | Use | Worker route | Upstream cadence | Route TTL |
@@ -237,7 +250,7 @@ Apply the same routine to the alerts feed. Whether the prefix persists is **Open
 
 The 60 s upstream interval is set in [architecture §9.5](./architecture.md#95-fgc-gtfs-rt-fetch-sanitize-decode): the feed is ~1.5–2 min old anyway, and continuous worst-case use is ~3,456 requests/day (see architecture §9.5), under the 5,000 quota. Phones behind carrier NAT would share an IP quota, which is a further reason to keep FGC behind the Worker.
 
-Mapping to `Arrival`: route short name → `line` (filter to L6/L7/L8/L12), trip headsign from static GTFS → `headsign`, predicted arrival (or departure) time → `at`, `realtime: true`, `source: 'fgc-gtfsrt'`. Uses standard GTFS-RT fields (<https://gtfs.org/documentation/realtime/reference/>, Unverified against this feed).
+Mapping to `Arrival`: line inferred from the stop sequence (filter to L6/L7/L8/L12), headsign = last station of the matched static pattern, predicted arrival (or departure) time → `at`, `realtime: true`, `source: 'fgc-gtfsrt'`. Uses standard GTFS-RT fields (<https://gtfs.org/documentation/realtime/reference/>; checked against this feed 2026-12-04 with the Worker's own reader, `server/lib/gtfs-rt.ts`).
 
 ---
 
@@ -594,7 +607,7 @@ Checks 1–5 were run on 2026-12-04 (~17:00, Friday) with the project's TMB keys
 | 2 | `accessos` / `fisics` / `corresp` | Access name, point, accessibility, lift count, update date; physical elements (lift, stairs); `corresp` lists connecting lines. Planner `stopCode` = `CODI_ESTACIO`; `EXIT_STATION` name = `NOM_ACCES` | Exit matching works by station + name. Static GTFS entrance count not yet checked |
 | 3 | iMetro line coverage | Trains for L1–L5, L11; none for L9N/L9S/L10N/L10S/FM | L9/L10 show scheduled times, marked "not live". Re-check off-peak / weekend |
 | 4 | TMB metro alerts in ATM feed | Present as `TMB_1.<line>.1` routes and `TMB_1.<station>` stops, ES/EN/CA text | v1 shows TMB metro alerts from ATM and FGC alerts from FGC |
-| 5 | FGC GTFS-RT lines, PHP prefix | Covers both FGC networks; no `route_id`; stops `XX<digit>`; prefix absent today | Worker joins trip updates to static GTFS by stop sequence; keep the prefix guard |
+| 5 | FGC GTFS-RT lines, PHP prefix | Covers both FGC networks; no `route_id`; stops `XX<digit>`; prefix seen at 13:33 (1,367 bytes), absent at ~20:50, 21:04, 21:10, 22:05 | Worker joins trip updates to static GTFS by stop sequence + trip-id key (slice 4: 100 % of L-line trips attributed in three snapshots; see the follow-ups above); keep the prefix guard |
 | 6, 7 | Locked phone, heading | Not run (needs a beta build on hardware) | Still open |
 
 From the shared brief. Checks 1–3 need TMB keys (the user registers them; see [Registration](#registration-done-by-the-user)). Load keys from `.dev.vars` into the shell; never paste real keys into docs, issues or commits. Coordinates below are approximate. Save outputs under a scratch folder, not in the repo.

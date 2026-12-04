@@ -22,6 +22,8 @@ export interface UpstreamOptions {
   timeoutMs: number;
   env: Env;
   log?: RequestLog;
+  /** Accept header (default application/json). */
+  accept?: string;
 }
 
 export async function upstreamFetch(url: string, opts: UpstreamOptions): Promise<Response> {
@@ -31,7 +33,7 @@ export async function upstreamFetch(url: string, opts: UpstreamOptions): Promise
   try {
     const res = await fetch(url, {
       method: 'GET',
-      headers: { 'User-Agent': opts.env.UPSTREAM_USER_AGENT || DEFAULT_USER_AGENT, Accept: 'application/json' },
+      headers: { 'User-Agent': opts.env.UPSTREAM_USER_AGENT || DEFAULT_USER_AGENT, Accept: opts.accept ?? 'application/json' },
       signal: controller.signal,
     });
     opts.log?.provider({ provider: opts.provider, status: res.status, ms: Date.now() - started });

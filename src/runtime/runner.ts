@@ -1,16 +1,20 @@
 // Effect runner: executes the engine's effects (navigation-engine §1.3) against the providers
 // and feeds the results back as engine events, stamped with the injected clock. /plan and /walk
 // answers echo the effect's `requestId`, so the engine can drop late answers to old requests. Real-time and
-// alert polls are scheduled on engine ticks (fake time), not on timers of their own.
+// alert polls are scheduled on engine ticks (fake time), not on timers of their own. Which
+// real-time polls run follows the engine state (runtime/pollers.ts); startRealtime /
+// refreshRealtime only make a poll due at once (a new poll is due on creation; one in flight is
+// left alone), stopRealtime re-syncs the set, fetchRealtimeOnce is a single fetch outside it.
 //
 // Providers: the dev fixture client (fixtures=client / scenario=…) or, from slice 3, the Worker
 // client. This module only sees the `Providers` interface (architecture §4).
 import { errorCode, type Providers, type StationRef } from '../data/providers';
-import { DEFAULT_CONFIG } from '../engine/config';
+import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import type { Effect, EngineEvent, JourneyState, RealtimeStation } from '../engine/types';
 import type { Store } from '../store/storage';
 import type { Clock } from './clock';
 import type { LocationModeController } from './location-mode';
+import { RealtimePollers } from './pollers';
 
 export interface RunnerDeps {
   providers: Providers;
@@ -21,14 +25,7 @@ export interface RunnerDeps {
   getState(): JourneyState;
   log(line: string): void;
   warn(line: string): void;
-}
-
-interface Poll {
-  key: string;
-  station: RealtimeStation;
-  everyMs: number;
-  nextAt: number;
-  inFlight: boolean;
+  config?: EngineConfig;
 }
 
 export function toStationRef(station: RealtimeStation): StationRef {
@@ -36,10 +33,21 @@ export function toStationRef(station: RealtimeStation): StationRef {
 }
 
 export class EffectRunner {
-  private readonly polls = new Map<string, Poll>();
   private alerts: { lines: string[]; nextAt: number; inFlight: boolean } | null = null;
+  readonly pollers: RealtimePollers;
+  private readonly cfg: EngineConfig;
 
-  constructor(private readonly deps: RunnerDeps) {}
+  constructor(private readonly deps: RunnerDeps) {
+    this.cfg = deps.config ?? DEFAULT_CONFIG;
+    this.pollers = new RealtimePollers({
+      fetch: (station) => deps.providers.realtime.arrivals(toStationRef(station)),
+      dispatch: (event) => deps.dispatch(event),
+      now: () => deps.clock.now(),
+      warn: deps.warn,
+      log: deps.log,
+      errorCode,
+    });
+  }
 
   run(effects: readonly Effect[]): void {
     for (const effect of effects) {
@@ -50,14 +58,12 @@ export class EffectRunner {
 
   /** Called on every engine tick: fires the polls that are due. */
   onTick(now: number): void {
-    for (const poll of this.polls.values()) {
-      if (!poll.inFlight && now >= poll.nextAt) this.pollRealtime(poll, now);
-    }
+    this.pollers.sync(this.deps.getState(), now, this.cfg);
     if (this.alerts && !this.alerts.inFlight && now >= this.alerts.nextAt) this.pollAlerts(now);
   }
 
   stopAll(): void {
-    this.polls.clear();
+    this.pollers.stopAll();
     this.alerts = null;
   }
 
@@ -96,15 +102,17 @@ export class EffectRunner {
         });
         return;
       }
-      case 'startRealtime': {
-        const poll: Poll = { key: effect.key, station: effect.station, everyMs: effect.everyS * 1000, nextAt: 0, inFlight: false };
-        this.polls.set(effect.key, poll);
-        this.pollRealtime(poll, deps.clock.now());
+      case 'startRealtime':
+      case 'refreshRealtime':
+        this.pollers.sync(deps.getState(), deps.clock.now(), this.cfg);
+        this.pollers.refresh(effect.key);
+        this.pollers.sync(deps.getState(), deps.clock.now(), this.cfg);
         return;
-      }
       case 'stopRealtime':
-        if (effect.key === undefined) this.polls.clear();
-        else this.polls.delete(effect.key);
+        this.pollers.sync(deps.getState(), deps.clock.now(), this.cfg);
+        return;
+      case 'fetchRealtimeOnce':
+        this.pollers.once(effect.key, effect.station);
         return;
       case 'pollAlerts':
         if (effect.lines.length === 0) {
@@ -125,25 +133,6 @@ export class EffectRunner {
         // Map rendering arrives in slice 9.
         return;
     }
-  }
-
-  private pollRealtime(poll: Poll, now: number): void {
-    const { deps } = this;
-    poll.inFlight = true;
-    poll.nextAt = now + poll.everyMs;
-    deps.providers.realtime.arrivals(toStationRef(poll.station)).then(
-      (env) => {
-        poll.inFlight = false;
-        if (this.polls.get(poll.key) !== poll) return; // stopped meanwhile
-        deps.dispatch({ type: 'arrivals', now: deps.clock.now(), key: poll.key, arrivals: env.data, ...(env.stale ? { stale: true } : {}) });
-      },
-      (error) => {
-        poll.inFlight = false;
-        if (this.polls.get(poll.key) !== poll) return;
-        deps.warn(`realtime failed code=${errorCode(error)}`);
-        deps.dispatch({ type: 'arrivalsError', now: deps.clock.now(), key: poll.key });
-      },
-    );
   }
 
   private pollAlerts(now: number): void {

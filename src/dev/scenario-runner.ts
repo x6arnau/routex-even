@@ -11,11 +11,13 @@ import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import { decodeGeom } from '../engine/geo';
 import { initialState, legAt, step } from '../engine/journey';
 import { rideEstimate, rideOffsets } from '../engine/timing';
-import type { Effect, EngineEvent, JourneyState, JourneyStateName, LocationMode } from '../engine/types';
+import type { Effect, EngineEvent, JourneyState, JourneyStateName, LocationMode, RealtimeStation } from '../engine/types';
 import { buildView, initialUi, type HudPage, type HudUi } from '../glasses/view';
 import type { HudScreenView } from '../glasses/types';
 import { MockGps } from '../location/mock-gps';
 import { locationContext } from '../runtime/location-mode';
+import { desiredPolls } from '../runtime/pollers';
+import { toStationRef } from '../runtime/runner';
 import type { FixtureData } from './fixture-client';
 import { DEV_SENTINEL } from './sentinel';
 
@@ -106,7 +108,8 @@ export function replayScenario(data: FixtureData, checkpointId: string, options:
   let state = initialState(now);
   const events: EngineEvent[] = [];
   const queue: EngineEvent[] = [];
-  const polls = new Map<string, { code: string; everyMs: number; nextAt: number }>();
+  const polls = new Map<string, { station: RealtimeStation; everyMs: number; nextAt: number }>();
+  const answer = (key: string, station: RealtimeStation): EngineEvent => ({ type: 'arrivals', now, key, arrivals: data.arrivals(toStationRef(station), now).data });
   const mock = new MockGps({ mode: 'route', origin: scenario.origin.location, seed: options.seed ?? 1, startMs: start, now: () => now });
   let reached = false;
 
@@ -136,12 +139,17 @@ export function replayScenario(data: FixtureData, checkpointId: string, options:
         });
         return;
       case 'startRealtime':
-        polls.set(effect.key, { code: effect.station.code, everyMs: effect.everyS * 1000, nextAt: now + effect.everyS * 1000 });
-        queue.push({ type: 'arrivals', now, key: effect.key, arrivals: data.arrivals(effect.station.code, now).data });
+      case 'refreshRealtime': {
+        // Same rules as runtime/pollers.ts: the poll set follows the state; a start answers now.
+        const plan = desiredPolls(state, now, cfg).find((p) => p.key === effect.key);
+        const station = effect.type === 'startRealtime' ? effect.station : plan?.station;
+        if (!station) return;
+        const everyMs = plan?.everyMs ?? cfg.REALTIME_POLL_S * 1000;
+        polls.set(effect.key, { station, everyMs, nextAt: now + everyMs });
+        queue.push(answer(effect.key, station));
         return;
+      }
       case 'stopRealtime':
-        if (effect.key === undefined) polls.clear();
-        else polls.delete(effect.key);
         return;
       case 'pollAlerts':
         if (effect.lines.length) queue.push({ type: 'alerts', now, alerts: [] });
@@ -183,17 +191,22 @@ export function replayScenario(data: FixtureData, checkpointId: string, options:
   fire({ type: 'tick', now });
   if (!reached) fire({ type: 'destinationSelected', now, place: scenario.destination });
   now += 5_000;
-  if (!reached && state.name === 'READY' && state.options?.[0]) fire({ type: 'routeChosen', now, itineraryId: state.options[0].id });
+  const pick = state.options?.[scenario.option ?? 0] ?? state.options?.[0];
+  if (!reached && state.name === 'READY' && pick) fire({ type: 'routeChosen', now, itineraryId: pick.id });
 
   const maxSeconds = options.maxSeconds ?? 3 * 3600;
   let atEntranceSince: number | null = null;
   for (let i = 0; i < maxSeconds && !reached; i++) {
     now += 1000;
     fire({ type: 'tick', now });
+    const wanted = desiredPolls(state, now, cfg);
+    for (const key of [...polls.keys()]) if (!wanted.some((p) => p.key === key)) polls.delete(key);
+    for (const plan of wanted) if (!polls.has(plan.key)) polls.set(plan.key, { station: plan.station, everyMs: plan.everyMs, nextAt: now });
     for (const [key, poll] of polls) {
       if (reached || now < poll.nextAt) continue;
+      poll.everyMs = wanted.find((p) => p.key === key)?.everyMs ?? poll.everyMs;
       poll.nextAt = now + poll.everyMs;
-      fire({ type: 'arrivals', now, key, arrivals: data.arrivals(poll.code, now).data });
+      fire(answer(key, poll.station));
     }
     if (reached) break;
     mock.pump(now, locationContext(state));

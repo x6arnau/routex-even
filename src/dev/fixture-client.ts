@@ -5,7 +5,9 @@
 //
 // - plan: the scenario's recorded/synthetic plan, re-timed so it departs at the request time
 // - stations: expected/stations/<TMB-ID>.exits.json / .transfers.json
-// - realtime: synth-arrivals.ts from the last plan served
+// - realtime: the recorded answer (expected/realtime/metro-<code>.json, fgc-<stop>.json) while the
+//   clock is within RECORDED_REALTIME_WINDOW_MS of its capture, else synth-arrivals.ts from the
+//   last plan served (L9/L10: `[]`, as the real Worker answers; the engine then uses the schedule)
 // - alerts: none
 // Dev params honoured: latency=<ms>, hold=<route> (never answers), fail=<route>:<CODE>, net=offline.
 import type {
@@ -32,6 +34,8 @@ export interface ScenarioDef {
   destination: Place;
   /** Plan fixture id (expected/plan/<id>.json). */
   plan: string;
+  /** Route option the scenario user picks (index into the plan; default 0). */
+  option?: number;
   stations: string[];
   seed: {
     places: { home?: Place; work?: Place; favourites: Place[] };
@@ -47,6 +51,10 @@ const STATIONS = import.meta.glob<ExitsResponse | TransfersResponse>('../../test
   ExitsResponse | TransfersResponse
 >;
 const TRACES = import.meta.glob<TraceFile>('../../tests/fixtures/traces/*.json', { import: 'default' }) as Loader<TraceFile>;
+const REALTIME = import.meta.glob<ArrivalsResponse>('../../tests/fixtures/expected/realtime/*.json', { import: 'default' }) as Loader<ArrivalsResponse>;
+
+/** A recorded real-time answer is served while the fake clock is this close to its capture. */
+export const RECORDED_REALTIME_WINDOW_MS = 10 * 60_000;
 
 function byName<T>(loaders: Loader<T>, file: string): (() => Promise<T>) | undefined {
   const key = Object.keys(loaders).find((k) => k.endsWith(`/${file}`));
@@ -62,6 +70,8 @@ export interface FixtureSet {
   plan: PlanResponse;
   exits: Record<string, ExitsResponse>;
   transfers: Record<string, TransfersResponse>;
+  /** Recorded real-time answers by file id (`metro-518`, `fgc-GR`). */
+  realtime: Record<string, ArrivalsResponse>;
 }
 
 export async function loadScenario(id: string): Promise<FixtureSet> {
@@ -79,7 +89,14 @@ export async function loadScenario(id: string): Promise<FixtureSet> {
     if (ex) exits[stationId] = (await ex()) as ExitsResponse;
     if (tr) transfers[stationId] = (await tr()) as TransfersResponse;
   }
-  return { scenario, plan, exits, transfers };
+  const realtime: Record<string, ArrivalsResponse> = {};
+  for (const [file, load] of Object.entries(REALTIME)) realtime[file.slice(file.lastIndexOf('/') + 1).replace(/\.json$/, '')] = await load();
+  return { scenario, plan, exits, transfers, realtime };
+}
+
+/** File id of the recorded real-time answer for a station ref. */
+export function realtimeFileId(station: StationRef): string {
+  return station.agency === 'TMB' ? `metro-${station.stationCode}` : `fgc-${station.stopId}`;
 }
 
 export async function loadTrace(id: string): Promise<TraceFile | undefined> {
@@ -137,9 +154,14 @@ export class FixtureData {
     return hit ? { ...hit, fetchedAt: now } : { data: [], source: 'curated', fetchedAt: now };
   }
 
-  arrivals(stationCode: string, now: number): ArrivalsResponse {
-    const data = synthArrivals(this.lastPlan, stationCode, now);
-    return { data, source: data.some((a) => a.realtime) ? 'tmb-imetro' : 'schedule', fetchedAt: now };
+  /** The recorded answer within its window (past trains dropped), else synthetic arrivals. */
+  arrivals(station: StationRef, now: number): ArrivalsResponse {
+    const recorded = this.set.realtime?.[realtimeFileId(station)];
+    if (recorded && Math.abs(now - recorded.fetchedAt) <= RECORDED_REALTIME_WINDOW_MS) {
+      return { ...recorded, data: recorded.data.filter((a) => a.at >= now - 30_000) };
+    }
+    const data = synthArrivals(this.lastPlan, station.agency === 'TMB' ? station.stationCode : station.stopId, now);
+    return { data, source: station.agency === 'FGC' ? 'fgc-gtfsrt' : 'tmb-imetro', fetchedAt: now };
   }
 }
 
@@ -163,13 +185,12 @@ export function createFixtureProviders(data: FixtureData, options: FixtureClient
     if (latency <= 0) return Promise.resolve().then(produce);
     return new Promise<T>((resolve) => setTimeout(() => resolve(produce()), latency));
   };
-  const code = (station: StationRef) => (station.agency === 'TMB' ? station.stationCode : station.stopId);
   return {
     name: `fixtures:${data.scenario.meta.id}`,
     routing: { plan: (req) => answer('plan', () => data.plan(req.time)) },
     // No /walk fixtures yet (the synthetic plan carries steps): slice 3/5 adds recorded routes.
     walk: { walk: () => Promise.reject(new ProviderError('NOT_FOUND', 'no walk fixture')) },
-    realtime: { arrivals: (station) => answer('realtime', () => data.arrivals(code(station), options.now())) },
+    realtime: { arrivals: (station) => answer('realtime', () => data.arrivals(station, options.now())) },
     stations: {
       exits: (id) => answer('stations', () => data.exits(id, options.now())),
       transfers: (id) => answer('stations', () => data.transfers(id, options.now())),

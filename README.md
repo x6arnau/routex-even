@@ -166,7 +166,7 @@ npm run pack           # build:prod + evenhub pack → routex.ehpk (needs .env.p
                        # Worker origin in app.json; refuses the REPLACE_ME placeholder)
 ```
 
-Data scripts (need `.dev.vars` for TMB; output is redacted): `npm run data:tmb` and `npm run data:fgc` rebuild `server/data/stations.json` and `server/data/fgc-patterns.json`; `npm run fixtures:record` re-records the TMB fixtures and goldens under `tests/fixtures/`.
+Data scripts (need `.dev.vars` for TMB; output is redacted): `npm run data:tmb` and `npm run data:fgc` rebuild `server/data/stations.json` and `server/data/fgc-patterns.json`; `npm run fixtures:record` re-records the TMB fixtures and goldens under `tests/fixtures/` (`-- --realtime` records the iMetro and FGC GTFS-RT samples and the plan sets recorded with them); `npm run data:fgc-coverage` is a manual live probe of the FGC line inference (two FGC open-data requests).
 
 ### Worker secrets
 

@@ -2,6 +2,7 @@ import type { Scenario } from '../run-hud';
 import { checkpointScenarios } from './checkpoint';
 import { gallery } from './gallery';
 import { happyPath } from './happy-path';
+import { realtimeScenarios } from './realtime';
 import { recordedScenarios } from './recorded';
 import { rootExit } from './root-exit';
 import { smoke } from './smoke';
@@ -13,4 +14,5 @@ export const scenarios: Record<string, Scenario> = {
   [happyPath.id]: happyPath,
   ...Object.fromEntries(checkpointScenarios.map((s) => [s.id, s])),
   ...Object.fromEntries(recordedScenarios.map((s) => [s.id, s])),
+  ...Object.fromEntries(realtimeScenarios.map((s) => [s.id, s])),
 };

@@ -142,6 +142,8 @@ export const en = {
   'alert.otherRoute': 'Other route available · Menu: Reroute',
   'alert.missed': "You'll miss it · next {hh:mm}",
   'alert.nextChosen': 'Next: {badge} {hh:mm} ({n}min)',
+  'alert.missedNoNext': "You'll miss it · no later train known",
+  'alert.noNextKnown': 'No data on the next train',
   'alert.onTrain': "You're already on the metro",
   'alert.noMoreMetro': 'No more metro on this route',
   'alert.gpsWeak': 'Weak GPS ±{n}m',

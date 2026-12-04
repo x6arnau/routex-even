@@ -1,0 +1,15 @@
+{
+  "data": [
+    {
+      "line": "L6",
+      "headsign": "Sarrià",
+      "platform": "PC3",
+      "at": 1796415060000,
+      "realtime": true,
+      "source": "fgc-gtfsrt"
+    }
+  ],
+  "source": "fgc-gtfsrt",
+  "fetchedAt": 1796414692000,
+  "sourceUpdatedAt": 1796414582000
+}

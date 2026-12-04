@@ -5,7 +5,7 @@
   "view": {
     "now": 1796405718000,
     "remainingM": 153,
-    "remainingS": 165,
+    "remainingS": 110,
     "maneuver": {
       "type": "turn",
       "direction": "right",
@@ -18,7 +18,7 @@
       "type": "arrive",
       "street": "Basílica de la Sagrada Família"
     },
-    "eta": 1796405882978,
+    "eta": 1796405827502,
     "place": "Basílica de la Sagrada Família",
     "card": 0,
     "banner": null,

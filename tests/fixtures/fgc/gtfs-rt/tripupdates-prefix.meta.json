@@ -1,0 +1,11 @@
+{
+  "capturedAt": "2026-12-04T21:04:52+01:00",
+  "provider": "fgc-gtfsrt",
+  "synthetic": true,
+  "note": "tripupdates-clean.pb behind a PHP-warning-like HTML prefix of <n> bytes",
+  "lengths": [
+    0,
+    1366,
+    5000
+  ]
+}

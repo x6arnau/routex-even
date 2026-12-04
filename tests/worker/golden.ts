@@ -2,12 +2,16 @@
 // and the worker tests (toMatchFileSnapshot against the same files). Input: recorded raw
 // upstream JSON looked up by fixture file name; no network, no Date.now().
 import { V1_LINE_NAMES } from '../../shared/lines';
-import type { ExitsResponse, PlanResponse, StationExit, StationId, TransfersResponse } from '../../shared/types';
+import type { ArrivalsResponse, ExitsResponse, PlanResponse, StationExit, StationId, TransfersResponse } from '../../shared/types';
+import { finalizeArrivals } from '../../server/lib/arrivals';
+import { sanitizeFeed } from '../../server/lib/gtfs-rt';
 import { attachExits, rankItineraries, stationsNeedingExits } from '../../server/lib/itineraries';
 import type { StationIndex } from '../../server/lib/station-index';
 import { composeTransfers, type CuratedFile } from '../../server/lib/transfers';
 import { mapTmbPlan, MAX_ITINERARIES, type TmbPlanResponse } from '../../server/providers/tmb-planner';
 import { grupOf, mapCorresp, mapExits, parseTmbDate, type AccessProps, type CorrespProps, type FeatureCollection, type FisicProps } from '../../server/providers/tmb-transit';
+import { buildFgcSnapshot, fgcArrivals } from '../../server/providers/fgc-gtfsrt';
+import { mapImetro, type ImetroResponse } from '../../server/providers/tmb-imetro';
 
 /** Returns a recorded transit fixture by file name (e.g. 'accessos-6660216.json'), or undefined. */
 export type TransitLookup = (file: string) => unknown;
@@ -59,4 +63,29 @@ export function transfersGolden(stationId: StationId, lookup: TransitLookup, cap
   const dates = responses.flatMap((r) => r!.features.map((f) => parseTmbDate(f.properties?.DATA))).filter((d): d is number => d !== undefined);
   const { data, source } = composeTransfers(stationId, station, rows, curated, V1_LINE_NAMES);
   return { data, source, fetchedAt: capturedAt, ...(dates.length ? { sourceUpdatedAt: Math.max(...dates) } : {}) };
+}
+
+/** /realtime/metro/:code answer for a recorded iMetro response, as of `capturedAt`. */
+export function metroGolden(raw: ImetroResponse, code: string, capturedAt: number): ArrivalsResponse {
+  const mapped = mapImetro(raw, code);
+  return {
+    data: finalizeArrivals(mapped.arrivals, capturedAt),
+    source: 'tmb-imetro',
+    fetchedAt: capturedAt,
+    ...(mapped.sourceUpdatedAt !== undefined ? { sourceUpdatedAt: mapped.sourceUpdatedAt } : {}),
+  };
+}
+
+/** /realtime/fgc/:stopId answer for a recorded trip-updates file, as of `capturedAt`. */
+export function fgcGolden(bytes: Uint8Array, stopId: string, capturedAt: number, index: StationIndex): ArrivalsResponse | undefined {
+  const feed = sanitizeFeed(bytes, Math.floor(capturedAt / 1000));
+  if (!feed) return undefined;
+  const value = buildFgcSnapshot(feed.feed, undefined, index);
+  return {
+    data: finalizeArrivals(fgcArrivals(value, stopId, index), capturedAt),
+    source: 'fgc-gtfsrt',
+    fetchedAt: capturedAt,
+    sourceUpdatedAt: (feed.feed.header.timestamp ?? 0) * 1000,
+    ...(feed.old ? { stale: true as const } : {}),
+  };
 }

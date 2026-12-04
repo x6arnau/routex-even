@@ -162,3 +162,22 @@ describe('resolveWorkerConfig', () => {
     expect(resolveWorkerConfig({ DEV: false, MODE: 'production', VITE_WORKER_URL: 'http://127.0.0.1:3001' }).apiBase).toBe('http://127.0.0.1:3001/v1');
   });
 });
+
+describe('worker client: real time (api-contract §6)', () => {
+  it('FGC asks for the whole station; the stale flag comes back untouched', async () => {
+    const body = { data: [{ line: 'L6', headsign: 'Sarrià', at: 2, realtime: true, source: 'fgc-gtfsrt' }], source: 'fgc-gtfsrt', fetchedAt: 1, stale: true };
+    const { providers, fetch } = client(async () => ok(body));
+    const res = await providers.realtime.arrivals({ agency: 'FGC', stopId: 'GR' });
+    expect(fetch.mock.calls[0][0]).toBe('/v1/realtime/fgc/GR');
+    expect(res).toEqual(body);
+  });
+
+  it('404 (unknown station) fails at once; 503 quota is retried once', async () => {
+    const notFound = client(async () => apiError(404, 'NOT_FOUND'));
+    await expect(notFound.providers.realtime.arrivals({ agency: 'TMB', stationCode: '999' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(notFound.fetch).toHaveBeenCalledTimes(1);
+    const quota = client(async () => apiError(503, 'UPSTREAM_QUOTA', { retryAfterS: 3600 }));
+    await expect(quota.providers.realtime.arrivals({ agency: 'FGC', stopId: 'PR' })).rejects.toMatchObject({ code: 'UPSTREAM_QUOTA' });
+    expect(quota.fetch).toHaveBeenCalledTimes(2);
+  });
+});

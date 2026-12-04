@@ -12,7 +12,7 @@ import {
   type LineGeom,
   type SegmentProjection,
 } from './geo';
-import type { AcceptedFix, Fix, GpsStatus, WalkProgress } from './types';
+import type { AcceptedFix, Fix, GpsStatus, PaceState, WalkProgress } from './types';
 
 // ─────────────────────────── §3.1 Fix acceptance ───────────────────────────
 
@@ -72,6 +72,53 @@ export function gpsAfterTick(gps: GpsStatus, now: number, cfg: EngineConfig): Gp
   const lost = now - gps.lastGood.at > cfg.FIX_LOST_S * 1000;
   if (lost && gps.state !== 'lost') return { ...gps, state: 'lost' };
   return gps;
+}
+
+// ─────────────────────────── §3.3 Speed and v_eta ───────────────────────────
+
+/** A sample gap longer than this is not counted as moving time (fix gaps, tunnels). */
+const PACE_MAX_GAP_S = 10;
+
+/**
+ * One good fix of a walking state → the pace (§3.3): sample `v_fix` (fix.speed), else `v_derived`
+ * over ≥ SPEED_DERIVE_MIN_S from the reference fix; `v` = EMA of the samples; moving at
+ * ≥ MOVING_MIN_MPS, stationary after STATIONARY_HOLD_S below STATIONARY_MAX_MPS; `v_user` = EMA
+ * of the samples taken while moving, `movingS` the time spent moving. Raw accepted fixes for now
+ * (the Kalman smoothing of §3.2 is slice 5).
+ */
+export function updatePace(pace: PaceState | undefined, fix: AcceptedFix, cfg: EngineConfig): PaceState {
+  const prev: PaceState = pace ?? { movingS: 0, moving: false };
+  let sample = fix.speed;
+  let ref = prev.ref;
+  if (!ref || fix.at <= ref.at) ref = { lat: fix.lat, lon: fix.lon, at: fix.at };
+  else if ((fix.at - ref.at) / 1000 >= cfg.SPEED_DERIVE_MIN_S) {
+    sample ??= haversineM(ref, fix) / ((fix.at - ref.at) / 1000);
+    ref = { lat: fix.lat, lon: fix.lon, at: fix.at };
+  }
+  if (sample === undefined) return { ...prev, ref };
+  sample = Math.min(cfg.MAX_WALK_SPEED_MPS, Math.max(0, sample));
+  const a = cfg.SPEED_EMA_ALPHA;
+  const v = prev.v === undefined ? sample : a * sample + (1 - a) * prev.v;
+  let moving = prev.moving;
+  let slowSince = v < cfg.STATIONARY_MAX_MPS ? (prev.slowSince ?? fix.at) : undefined;
+  if (v >= cfg.MOVING_MIN_MPS) moving = true;
+  else if (slowSince !== undefined && fix.at - slowSince >= cfg.STATIONARY_HOLD_S * 1000) moving = false;
+  const gapS = prev.lastAt !== undefined ? (fix.at - prev.lastAt) / 1000 : 0;
+  const next: PaceState = { ...prev, v, moving, ref, lastAt: fix.at, movingS: prev.movingS };
+  if (slowSince !== undefined) next.slowSince = slowSince;
+  else delete next.slowSince;
+  if (moving) {
+    next.user = prev.user === undefined ? sample : a * sample + (1 - a) * prev.user;
+    if (prev.moving && gapS > 0 && gapS <= PACE_MAX_GAP_S) next.movingS = prev.movingS + gapS;
+  }
+  return next;
+}
+
+/** `v_eta = clamp(w · v_user + (1 − w) · v_plan, 0.8, 1.8)`, `w = min(1, movingS / 60)` (§3.3). */
+export function etaSpeedMps(pace: PaceState | undefined, planMps: number, cfg: EngineConfig): number {
+  const w = pace?.user === undefined ? 0 : Math.min(1, pace.movingS / cfg.PACE_FULL_WEIGHT_S);
+  const v = w * (pace?.user ?? 0) + (1 - w) * planMps;
+  return Math.min(cfg.WALK_SPEED_MAX_MPS, Math.max(cfg.WALK_SPEED_MIN_MPS, v));
 }
 
 // ─────────────────────────── Leg geometry and maneuvers (§5.1) ───────────────────────────

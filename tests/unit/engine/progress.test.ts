@@ -1,10 +1,11 @@
-// Snapping and progress (testing §2.1): P1–P4, P8, P9, plus fix acceptance (§3.1).
+// Snapping and progress (testing §2.1): P1–P4, P8, P9, plus fix acceptance (§3.1) and the
+// walking pace / v_eta (§3.3).
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG as CFG } from '../../../src/engine/config';
 import { EARTH_RADIUS_M, haversineM, lineGeom, nearestOnLine } from '../../../src/engine/geo';
 import { initialState, step } from '../../../src/engine/journey';
-import { acceptFix, initialProgress, monotonicProgress, snapProgress, snapWindowed, stageFor } from '../../../src/engine/progress';
-import type { JourneyState } from '../../../src/engine/types';
+import { acceptFix, etaSpeedMps, initialProgress, monotonicProgress, snapProgress, snapWindowed, stageFor, updatePace } from '../../../src/engine/progress';
+import type { AcceptedFix, JourneyState, PaceState } from '../../../src/engine/types';
 import { at, drive, fix, itineraryOf, startJourney, T0, walkLeg } from './helpers';
 
 describe('snapping (§4)', () => {
@@ -74,6 +75,60 @@ describe('snapping (§4)', () => {
     expect(monotonicProgress(100, 97, CFG)).toBe(100);
     expect(monotonicProgress(100, 104, CFG)).toBe(104);
     expect(monotonicProgress(100, 60, CFG)).toBe(90);
+  });
+});
+
+describe('walking pace and v_eta (§3.3)', () => {
+  const S = 1000;
+  const good = (t: number, patch: Partial<AcceptedFix> = {}): AcceptedFix => ({ lat: 41.39, lon: 2.16, accuracyM: 8, at: t * S, quality: 'good', ...patch });
+  /** A walker at `v` m/s reporting fix.speed every second for `seconds`. */
+  const walk = (v: number, seconds: number, from: PaceState | undefined = undefined, t0 = 0) => {
+    let p = from;
+    for (let t = 0; t <= seconds; t++) p = updatePace(p, good(t0 + t, { speed: v }), CFG);
+    return p!;
+  };
+
+  it('v_eta is the plan speed until the user has moved, then blends in v_user over 60 s', () => {
+    expect(etaSpeedMps(undefined, 1.2, CFG)).toBeCloseTo(1.2);
+    const p30 = walk(1.0, 30);
+    expect(p30.moving).toBe(true);
+    expect(p30.user).toBeCloseTo(1.0);
+    expect(p30.movingS).toBe(30);
+    expect(etaSpeedMps(p30, 1.4, CFG)).toBeCloseTo(0.5 * 1.0 + 0.5 * 1.4); // w = 0.5
+    const p90 = walk(1.0, 90);
+    expect(etaSpeedMps(p90, 1.4, CFG)).toBeCloseTo(1.0); // w = 1
+  });
+
+  it('clamps v_eta to [0.8, 1.8] m/s: a slow walker counts as 0.8, a runner as 1.8', () => {
+    expect(etaSpeedMps(walk(0.6, 120), 1.3, CFG)).toBeCloseTo(0.8);
+    expect(etaSpeedMps(walk(3, 120), 1.3, CFG)).toBeCloseTo(1.8);
+  });
+
+  it('standing still does not lower v_user (EMA over moving periods only); stationary after 5 s below 0.3 m/s', () => {
+    const moving = walk(1.0, 60);
+    let p = moving;
+    for (let t = 61; t <= 70; t++) p = updatePace(p, good(t, { speed: 0 }), CFG);
+    expect(p.moving).toBe(false);
+    p = updatePace(p, good(71, { speed: 0 }), CFG);
+    const user = p.user!;
+    for (let t = 72; t <= 120; t++) p = updatePace(p, good(t, { speed: 0 }), CFG);
+    expect(p.user).toBe(user);
+    expect(p.movingS).toBeLessThan(70);
+  });
+
+  it('derives the speed over ≥ 5 s when fixes carry none', () => {
+    let p: PaceState | undefined;
+    const dLat = 6 / 111_195; // 6 m north per 5 s → 1.2 m/s
+    for (let k = 0; k <= 12; k++) p = updatePace(p, good(5 * k, { lat: 41.39 + k * dLat }), CFG);
+    expect(p!.v).toBeCloseTo(1.2, 1);
+    expect(p!.user).toBeCloseTo(1.2, 1);
+    expect(p!.movingS).toBe(55);
+  });
+
+  it('a fix gap over 10 s is not counted as moving time', () => {
+    const p = walk(1.0, 10);
+    const after = updatePace(p, good(40, { speed: 1.0 }), CFG);
+    expect(after.movingS).toBe(p.movingS);
   });
 });
 

@@ -89,6 +89,16 @@ export function VARIANTS(): ScreenVariant<TransferView>[] {
       view: { ...BASE, now: madrid(18, 26, 30), status: 'only_just' },
     },
     {
+      name: 'run',
+      title: 'S9 Transfer: run to make it',
+      view: { ...BASE, now: madrid(18, 27, 10), status: 'run' },
+    },
+    {
+      name: 'scheduled',
+      title: 'S9 Transfer: scheduled times (L9S)',
+      view: { ...BASE, toLine: 'L9S', headsign: 'Aeroport T1', updatedAt: undefined, arrivals: BASE.arrivals.map((a) => ({ ...a, realtime: false })) },
+    },
+    {
       name: 'curated',
       title: 'S9 Transfer: curated corridor hint',
       view: {

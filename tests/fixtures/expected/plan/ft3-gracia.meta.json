@@ -1,0 +1,7 @@
+{
+  "capturedAt": "2026-12-04T21:04:51+01:00",
+  "provider": "tmb-planner",
+  "synthetic": false,
+  "raw": "tests/fixtures/tmb/planner/ft3-gracia.json",
+  "generator": "scripts/record-fixtures.ts"
+}

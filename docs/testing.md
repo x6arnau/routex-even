@@ -124,9 +124,9 @@ Underground progress comes from scheduled / iMetro times plus manual confirmatio
 | A7 | App paused (no ticks) across the alert time, then resumed | Alert shown on resume if the alighting stop is not yet passed; otherwise jump to `EXITING` / `TRANSFER` with a "you may have passed your stop" message |
 | A8 | Alert de-duplication | Each alert fires once per leg, including after a cold restore |
 
-### 2.5 "Only just / run" formula (`engine/timing.ts`)
+### 2.5 "Only just / run" formula (`engine/timing.ts`; implemented in slice 4, `tests/unit/engine/realtime.test.ts`)
 
-`slack = T_dep − (now + walkS + STATION_ACCESS_S)`; `only_just` if 0 ≤ slack < 60 s; `run` if slack < 0, the jog-pace slack ≥ 0 and remaining ≤ 600 m; else `missed` → retarget to the next train (decided, HUD S6). Formula and tunables: [navigation engine §14](./navigation-engine.md#14-only-just--run) (`STATION_ACCESS_S` 90 s, `RUN_SPEED_MPS` 2.5 m/s).
+`slack = T_dep − (now + remainingWalkM / v_eta + STATION_ACCESS_S)` (`v_eta` blends the measured pace with the plan speed, [navigation engine §3.3](./navigation-engine.md#33-speed); the table's walk ETAs are already in seconds); `only_just` if 0 ≤ slack < 60 s; `run` if slack < 0, the jog-pace slack ≥ 0 and remaining ≤ 600 m; else `missed` → retarget to the next train (decided, HUD S6). Formula and tunables: [navigation engine §14](./navigation-engine.md#14-only-just--run) (`STATION_ACCESS_S` 90 s, `RUN_SPEED_MPS` 2.5 m/s).
 
 | # | Walk ETA | Departure in | Expected |
 |---|---|---|---|
@@ -135,8 +135,10 @@ Underground progress comes from scheduled / iMetro times plus manual confirmatio
 | T3 | 120 s | 269 s | `only_just` (slack 59) |
 | T4 | 300 s (≈ 390 m) | 240 s | `run` if 390/2.5 + 90 ≤ 240; here 246 > 240 → `missed` → retarget to the next train |
 | T5 | Departure has `realtime: false` | — | Banner still shown but marked as scheduled time |
-| T6 | Next train list empty | — | No "next train" offer; banner text only |
+| T6 | Next train list empty (real-time list with no later train) | — | No "next train" offer; banner text only. Without any real time the headway schedule always offers one (`~`) |
 | T7 | State `TRANSFER` | — | `STATION_ACCESS_S` = 0 in the formula |
+
+Also covered there: the hysteresis (worse after 2 tick evaluations, better after 5 s), the silent retarget on `missed` with `departure_missed`, the "other route" flag, target tracking across polls and its lock in `WAITING`, departure evidence when the locked train leaves the feed, and menu item 3 (#19, #19b, #20). Also: `v_eta` (a measured slow walker gets `run` where the plan speed says `ok`; pace updates only from walking states; `tests/unit/engine/progress.test.ts` checks the EMA, moving time and the clamp), and the headway schedule without real time (a missed scheduled train retargets to the next estimated one with `~` and no "other route", menu 3 offers it, S6/S7/S9 list a single scheduled time; FT5 L9S on the empty iMetro answer). `tests/unit/runtime/pollers.test.ts` checks the poll set per state and the 20 s / 15 s / 60 s cadences with fake timers; `tests/unit/dev/fixture-realtime.test.ts` the fixture client's choice between recorded and synthetic arrivals (L9/L10 always `[]`, as the Worker answers).
 
 ### 2.6 Exit and entrance selection (`engine/journey.ts` + station data)
 
@@ -215,11 +217,11 @@ The Worker adapters turn upstream responses into the normalized types in `shared
 | TMB planner → `Itinerary[]` (implemented) | `tmb/planner/<set>.json` → goldens `expected/plan/<set>.json` via `toMatchFileSnapshot` | ≤ 3 itineraries; `legs[].mode` only `WALK`/`SUBWAY`; `line` like `L3`; `agency` `TMB` (or `FGC` if the planner returns FGC legs – Open check 1); `departure`/`arrival`/`durationS`/`walkDistanceM`/`transfers` consistent with legs; `summary` = line chain only, e.g. `L3 » L5` (HUD adds duration and walk time); `intermediateStops` preserved for alert timing |
 | TMB planner walk `steps` → `Maneuver[]` (implemented, `tests/worker/lib/maneuvers.test.ts`) | recorded planner responses (all carry steps) + synthetic step lists | `relativeDirection` mapped to `direction` (left/right/slight/sharp/straight/uturn); `streetName` → `street`; `distance` → `distanceM`; unknown values → `continue` |
 | TMB planner errors (implemented) | `tmb/planner/nopath.json`, `auth-error.json` (invalid keys → **401**) | no route → `200` with `data: []`; 401/403 → `502 UPSTREAM_ERROR`, logged as `tmb-planner-auth`, never echoing keys |
-| TMB iMetro → `Arrival[]` | `tmb/imetro/*.json` | `temps_arribada` (epoch ms) → `at`; `nom_linia` → `line`; `desti_trajecte` → `headsign`; `codi_via` → `track`; `realtime: true`; `source: 'tmb-imetro'`; sorted by `at`; past arrivals dropped |
-| TMB iMetro missing line (L9/L10) | `tmb/imetro/no-l9.json` | Empty list → client falls back to scheduled times (`realtime: false`) |
+| TMB iMetro → `Arrival[]` (implemented, `tests/worker/providers/tmb-imetro.test.ts`) | `tmb/imetro/{sants-l5,diagonal-l3-l5}.json` → goldens `expected/realtime/metro-<code>.json` | `temps_arribada` (epoch ms) → `at`; `nom_linia` → `line`; `desti_trajecte` → `headsign`; `codi_via` → `track`; `realtime: true`; `source: 'tmb-imetro'`; sorted by `at`; past arrivals dropped; string `codi_*` accepted; ≤ 3 per (line, headsign), ≤ 12 |
+| TMB iMetro missing line (L9/L10) (implemented) | `tmb/imetro/no-l9.json` (Collblanc 916, L9S + L10S listed without trains) | Empty list → client falls back to scheduled times (`realtime: false`) |
 | TMB transit `accessos` / `fisics` → `StationExit[]` (implemented) | `tmb/transit/accessos-<grup>.json`, `fisics-<grup>-<acces>.json` | GeoJSON EPSG:4326 point → `location`; physical access type → `kind`; `NOM_TIPUS_ACCESSIBILITAT` → `accessible`; `DATA` → `sourceUpdatedAt`; `source: 'TMB'` |
 | TMB transit `corresp` → `TransferInfo[]` (implemented) | `tmb/transit/corresp-<linia>-<estacio>.json` + `server/data/transfers.json` | Metro rows on v1 lines kept; curated rows win; golden `expected/stations/TMB-<grup>.transfers.json` |
-| FGC GTFS-RT trip updates → `Arrival[]` | `fgc/gtfs-rt/tripupdates-*.pb` + `fgc/gtfs-static/` subset | Only L6/L7/L8/L12 stops; stop time update → `at`; `realtime: true`; `source: 'fgc-gtfsrt'` |
+| FGC GTFS-RT trip updates → `Arrival[]` (implemented, `tests/worker/providers/fgc-gtfsrt.test.ts`, `tests/worker/lib/fgc-lines.test.ts`) | `fgc/gtfs-rt/tripupdates-clean.pb` + `server/data/fgc-patterns.json` (bundled static patterns; no `fgc/gtfs-static/` subset needed) → goldens `expected/realtime/fgc-<stop>.json` | Only L6/L7/L8/L12; stop-sequence inference (L6 to Sarrià, L7 to Tibidabo, L8 vs S/R on the Llobregat line, trunk-only trips dropped without a key, D6 acceptance at Sarrià); trip-id key (inbound L6/L7/S1 on the trunk, L8 into Pl. Espanya; a contradicting key ignored for the snapshot); **gate: ≥ 90 % of the trips with an L-line candidate attributed** on `tripupdates-clean.pb` and `tripupdates-php-prefix.pb`; stop time update → `at`; headsign from the static station; terminus skipped; `realtime: true`; `source: 'fgc-gtfsrt'` |
 | FGC / ATM GTFS-RT alerts → `ServiceAlert[]` | `fgc/gtfs-rt/alerts-*.pb`, `atm/alerts-*.pb` | `lines` filtered to v1 metro lines; `activeFrom`/`activeTo` from active periods; `header`/`description` translation chosen by app language with fallback |
 | Transitous plan → `Itinerary[]` (fallback) | `transitous/plan-*.json` | Same shape as TMB mapping; walk steps not used for turn-by-turn |
 | Valhalla → `WalkRoute` | `valhalla/route-*.json` | polyline6 geometry; maneuver types → `Maneuver.type`/`direction`; instructions kept in the request language |
@@ -230,14 +232,16 @@ The Worker adapters turn upstream responses into the normalized types in `shared
 
 On 2026-12-04 FGC's `tripupdates.pb` started with 1,366 bytes of PHP warning HTML before the protobuf. The Worker must strip or reject it.
 
+Implemented in slice 4: `tests/worker/lib/gtfs-rt.test.ts` (reader + sanitizer) and `tests/worker/routes/realtime.test.ts` (route behaviour). Fixtures in `tests/fixtures/fgc/gtfs-rt/`.
+
 | # | Fixture | Expected |
 |---|---|---|
-| F1 | `tripupdates-clean.pb` | Decodes; arrivals produced |
-| F2 | `tripupdates-php-prefix.pb` (real capture, 1,366-byte HTML prefix) | Prefix stripped, decodes to the same entities as the clean payload; warning logged without the body |
-| F3 | Synthetic: HTML prefix of other lengths / leading whitespace | Same as F2 |
+| F1 | `tripupdates-clean.pb` (recorded 2026-12-04 21:04, 63 entities, 21.7 KB) | Decodes; arrivals produced |
+| F2 | `tripupdates-php-prefix.pb` (real capture 2026-12-04 13:33: 1,366 bytes of HTML + a newline, protobuf at byte 1,367) | Prefix stripped (`fgc-prefix-bytes:1367` logged, never the body); decodes |
+| F3 | Synthetic `tripupdates-prefix-{0,1366,5000}.pb` (the clean payload behind a PHP-warning-like prefix of that many bytes) and leading whitespace | Same entities as the clean payload |
 | F4 | Body is HTML only (no protobuf) | Upstream error; last good cached response served with `stale: true` if present, else error envelope |
 | F5 | Empty body / truncated protobuf | Same as F4 |
-| F6 | ODS catalogue lookup (`/records?limit=1` → `results[0].file.url`) | URL extracted; lookup cached; missing `file.url` → upstream error |
+| F6 | ODS catalogue lookup (`ods-records.json`: `/records?limit=1` → `results[0].file.url`) | URL extracted; lookup cached with the snapshot; a 404 file re-resolves once; missing `file.url` or a URL off the portal host → upstream error |
 | F7 | 429 / quota exhausted (`x-ratelimit-*` headers) | Serves stale cache; does not retry in a loop |
 
 Decoding validation: after stripping, the decoded `FeedMessage` must have a header with a `gtfs_realtime_version` and a timestamp; otherwise treat it as F4.
@@ -327,6 +331,9 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | Scenario | Steps (`POST /api/input`) | Assert |
 |---|---|---|
 | **Happy path** (`happy-path`, implemented) | `scenario=espanya-sagrada&mockGps=route&speed=12&seedPlaces=demo`: `click` boot → `down` + `click` Recent → `click` the destination → `click` option 1 → mock GPS walks → `click` on S6, S7, S9, S7 → the ride, exit and final walk run by themselves | Screen order S12 → S1 → S2 → S3 → S4 → S6 → S7 → S8 → S9 → S7 → S8 → S10 → S4 → S11 (variants allowed); a lit screenshot of every new screen; no console errors |
+| **Approach tight** (`approach-tight`, slice 4) | `scenario=espanya-sagrada&mockGps=route&speed=6&walkSpeed=0.6&seedPlaces=demo`: start the journey, the slow mock walker reaches S6, then menu → item 3 | S6 shows `Vas justo · tren en Nmin` and `Corre para llegar · tren en Nmin` (P3) as the engine logs `departure=only_just` / `departure=run` (either order); a miss on S6 logs `alert=departure_missed next=hh:mm` (a miss still in WALK logs ` shown=0` and does not count) and shows `Lo pierdes · siguiente hh:mm`; menu item 3 logs `effect=refreshRealtime` and `alert=next_train outcome=retarget` and shows `Siguiente: [L3] hh:mm (Nmin)`. Each wait continues from the entry after the previous match (`waitForLog` returns its index), so nothing logged during a screenshot is skipped |
+| **FGC L6** (`fgc-l6`, slice 4) | `scenario=ft3-gracia&checkpoint=AT_STATION`, then `click` | The runtime poller fetches the recorded GTFS-RT snapshot after the checkpoint (`realtime fetch key=1:GR1:L6 … realtime≥1`, not the replayed `arrivals key=` lines): S6 `[L6] → Sarrià` with live minutes, S7 `Próximo` + `FGC · act. hh:mm` |
+| **L9 scheduled** (`l9-scheduled`, slice 4) | `scenario=ft5&checkpoint=TRANSFER`, then `click` | The fixture client answers `[]` for L9S exactly like the Worker (`realtime fetch key=3:916:L9S n=0 realtime=0` after the checkpoint), so the production schedule path runs: S9 and S7 show the single scheduled `~` time of the itinerary (no `luego` list); S7 detail reads `Horario programado` |
 | **Recorded plans** (`rec-<set>-<state>`, implemented in slice 3) | `scenario=<set>&checkpoint=<STATE>` for the recorded TMB goldens (`espanya-sagrada-rec` READY / WALK / AT_STATION / TRANSFER / EXITING, `ft3` READY, `l8-probe` ON_BOARD); fixture client, no Worker | The engine reaches the state on real planner data and the screen renders lit with real station, exit and line names (ES and EN) |
 | **Gallery** (`gallery`, implemented) | `gallery=1`, `click` per item | Every builder variant plus the engine-produced `<checkpoint>:engine` views (`tests/fixtures/screens/*.json`) render lit |
 | Boot | — | No console errors; something lit; `screen=S1`; first-run copy on S12 if no Home saved |
@@ -461,12 +468,13 @@ tests/fixtures/
   tmb/
     planner/       ft1.json ft3.json ft4.json ft5.json espanya-sagrada-rec.json l8-probe.json l12-probe.json
                    nopath.json auth-error.json   (+ <name>.meta.json each; recorded 2026-12-04, slice 3)
-    imetro/        sants-l5.json  diagonal-l3-l5.json  no-l9.json   (slice 4)
+    imetro/        sants-l5.json  diagonal-l3-l5.json  no-l9.json   (+ .meta.json; recorded 2026-12-04 21:04, slice 4)
     transit/       accessos-<grup>.json  fisics-<grup>-<acces>.json  corresp-<linia>-<estacio>.json
                    index.meta.json   (one sidecar for all transit files: capturedAt, url without keys)
   fgc/
-    gtfs-rt/       tripupdates-clean.pb  tripupdates-php-prefix.pb  alerts-sample.pb  ods-records.json
-    gtfs-static/   (L6/L7/L8/L12 subset: stops.txt routes.txt trips.txt stop_times.txt)
+    gtfs-rt/       tripupdates-clean.pb  tripupdates-php-prefix.pb  tripupdates-prefix-{0,1366,5000}.pb  ods-records.json
+                   (+ .meta.json; slice 4)   alerts-sample.pb (slice 10)
+    gtfs-static/   (not needed: the Worker tests use the bundled server/data/{stations,fgc-patterns}.json built from the static GTFS)
     exits-osm.geojson               (subset of the build-time railway=subway_entrance extract)
   atm/             alerts-sample.pb  tripupdates-sample.pb
   transitous/      plan-catalunya-sarria.json
@@ -478,9 +486,12 @@ tests/fixtures/
     icgc-contextmaps/16/<x>/<y>.pbf     (few tiles around FT routes, for map render tests)
   traces/          ft1-sants-sagrada.json  ft2-espanya-parkguell.json  ft6-catalunya-palau.json  synthetic-detour.json
   journeys/        onboard-l5.json  transfer-diagonal.json  expired-4h.json  corrupt.json   (seeds for restore tests)
-  expected/        normalized golden outputs per adapter: plan/<set>.json, stations/TMB-<grup>.{exits,transfers}.json
+  expected/        normalized golden outputs per adapter: plan/<set>.json, stations/TMB-<grup>.{exits,transfers}.json,
+                   realtime/metro-<code>.json, realtime/fgc-<stop>.json (slice 4; the dev fixture client serves them
+                   while the fake clock is ≤ 10 min from their capture, else synthetic arrivals)
                    (Arrival[], WalkRoute, Place[], ServiceAlert[] in later slices); synthetic ones keep "synthetic": true
   scenarios/       fixture-client scenarios: espanya-sagrada (synthetic, the HUD default) + one per recorded set
+                   (ft3-gracia: FT3's FGC part, planned at the same moment as the GTFS-RT snapshot; `option` = route picked)
 ```
 
 ### 8.2 Rules
@@ -497,5 +508,5 @@ tests/fixtures/
 ## 9. Open items
 
 - Final names of readiness/screen log lines and dev URL parameters (to be fixed in the HUD code).
-- How S-line trains on the FGC trunk are handled in v1 (FT3).
+- ~~How S-line trains on the FGC trunk are handled in v1 (FT3)~~: told apart by the trip-id key and dropped (S-lines are v2), slice 4 ([ADR-010](./decisions.md#adr-010-fgc-line-of-a-gtfs-rt-trip-from-its-static-trip-id-key)).
 - ~~TMB fixtures for `accessos`/`fisics`/`corresp` and planner `steps`~~ recorded on 2026-12-04 (slice 3).

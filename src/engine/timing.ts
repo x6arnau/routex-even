@@ -1,9 +1,12 @@
 // Timing (navigation-engine §4.3, §9.3, §10, §11, §14): walking ETA, departure targeting,
 // boarding, on-board dead reckoning and the "only just / run" status. Pure; `now` is an input.
 import type { Arrival, IntermediateStop, Itinerary, Leg, StopRef } from '../../shared/types';
-import type { EngineConfig } from './config';
+import { DEFAULT_CONFIG, type EngineConfig } from './config';
 import { decodeGeom, haversineM, nearestOnLine } from './geo';
-import type { RideState, TargetDeparture } from './types';
+import { etaSpeedMps } from './progress';
+import type { ArrivalsEntry, DepartureStatus, DepartureTracking, PaceState, RideState, TargetDeparture } from './types';
+
+export type { DepartureStatus } from './types';
 
 // ─────────────────────────── Walking speed and ETA (§3.3, §4.3) ───────────────────────────
 
@@ -14,8 +17,9 @@ export function planSpeedMps(leg: Leg, cfg: EngineConfig): number {
   return Math.min(cfg.WALK_SPEED_MAX_MPS, Math.max(cfg.WALK_SPEED_MIN_MPS, v));
 }
 
-export function walkSeconds(remainingM: number, leg: Leg, cfg: EngineConfig): number {
-  return Math.max(0, remainingM) / planSpeedMps(leg, cfg);
+/** Remaining walk time `remainingM / v_eta` (§4.3); `v_eta` blends the measured pace when known (§3.3). */
+export function walkSeconds(remainingM: number, leg: Leg, cfg: EngineConfig, pace?: PaceState): number {
+  return Math.max(0, remainingM) / etaSpeedMps(pace, planSpeedMps(leg, cfg), cfg);
 }
 
 // ─────────────────────────── Arrivals (§9.3, §10.2) ───────────────────────────
@@ -30,19 +34,64 @@ export function normName(value: string): string {
     .toLowerCase();
 }
 
+/**
+ * Station-name key for headsign matching: `normName` without the `Barcelona - ` prefix FGC puts
+ * on its termini, with `Av.`/`Pl.` spelled out (FGC `Av. Tibidabo` = `Avinguda Tibidabo`).
+ */
+export function stopKey(value: string): string {
+  return normName(value)
+    .replace(/^barcelona /, '')
+    .replace(/^av /, 'avinguda ')
+    .replace(/^pl /, 'placa ');
+}
+
 /** Arrivals of the leg's line and direction (headsign, or any stop after boarding for short-turn trains). */
 export function matchingArrivals(arrivals: readonly Arrival[], leg: Leg): Arrival[] {
   const line = (leg.line ?? '').toUpperCase();
-  const accepted = new Set<string>([normName(leg.headsign ?? ''), normName(leg.to.name)]);
-  for (const s of leg.intermediateStops ?? []) accepted.add(normName(s.name));
+  const accepted = new Set<string>([stopKey(leg.headsign ?? ''), stopKey(leg.to.name)]);
+  for (const s of leg.intermediateStops ?? []) accepted.add(stopKey(s.name));
+  accepted.delete('');
   return arrivals
-    .filter((a) => a.line.toUpperCase() === line && accepted.has(normName(a.headsign)))
+    .filter((a) => a.line.toUpperCase() === line && accepted.has(stopKey(a.headsign)))
     .sort((a, b) => a.at - b.at);
 }
 
 /** The scheduled departure from the itinerary, as an Arrival (no realtime available). */
 export function scheduledArrival(leg: Leg): Arrival {
   return { line: leg.line ?? '', headsign: leg.headsign ?? leg.to.name, at: leg.start, realtime: false, source: 'schedule' };
+}
+
+/**
+ * Assumed headway per line (s) for the headway-based schedule of §14.3, used only when no
+ * real-time train matches. Deliberately on the long side (an estimate that is too early would
+ * mislead; one too late only means the train comes sooner). Assumption, not a timetable:
+ * FGC values are the larger of the weekday and weekend daytime medians in the FGC static GTFS
+ * (2026-12-04: L6 10–11 / 15 min, L7 7–8 / 15, L8 15–16 / 19–29, L12 10 / 10); TMB values are
+ * unverified typical off-peak headways (TMB `horaris`, data-sources, would replace them).
+ */
+export const SCHEDULE_HEADWAY_S: Readonly<Record<string, number>> = {
+  L1: 360, L2: 360, L3: 360, L4: 360, L5: 360,
+  L9N: 600, L9S: 600, L10N: 600, L10S: 600, L11: 600,
+  L6: 900, L7: 900, L8: 1200, L12: 600,
+};
+export const SCHEDULE_HEADWAY_DEFAULT_S = 600;
+
+export function scheduleHeadwayS(line: string | undefined): number {
+  return SCHEDULE_HEADWAY_S[(line ?? '').toUpperCase()] ?? SCHEDULE_HEADWAY_DEFAULT_S;
+}
+
+/**
+ * The schedule of a SUBWAY leg without real time (§9.3, §14.3): the itinerary's departure, then
+ * one estimated train per `scheduleHeadwayS` up to `horizonS` past max(now, leg.start). Every
+ * train is `realtime: false` (`~` on the HUD); only the first is a timetable time.
+ */
+export function scheduledTrains(leg: Leg, now: number, horizonS = DEFAULT_CONFIG.MAX_WAIT_S): Arrival[] {
+  const first = scheduledArrival(leg);
+  const out = [first];
+  const stepMs = scheduleHeadwayS(leg.line) * 1000;
+  const until = Math.max(now, leg.start) + horizonS * 1000;
+  for (let at = leg.start + stepMs; at <= until; at += stepMs) out.push({ ...first, at });
+  return out;
 }
 
 /** Earliest matching arrival that is still reachable (§10.2). */
@@ -72,8 +121,6 @@ export function targetDeparted(target: TargetDeparture, now: number, cfg: Engine
 
 // ─────────────────────────── §14 Only just / run ───────────────────────────
 
-export type DepartureStatus = 'ok' | 'only_just' | 'run' | 'missed';
-
 export interface DepartureInput {
   departureAt: number;
   now: number;
@@ -83,7 +130,7 @@ export interface DepartureInput {
   stationAccessS: number;
 }
 
-/** Instant evaluation (hysteresis is applied by the caller, slice 4). */
+/** Instant evaluation, exact §14.1 formulas (hysteresis: `stepDepartureStatus`). */
 export function departureStatus(input: DepartureInput, cfg: EngineConfig): DepartureStatus {
   const tWalk = input.remainingWalkM / Math.max(0.1, input.walkSpeedMps) + input.stationAccessS;
   const slack = (input.departureAt - input.now) / 1000 - tWalk;
@@ -93,6 +140,85 @@ export function departureStatus(input: DepartureInput, cfg: EngineConfig): Depar
   const slackRun = (input.departureAt - input.now) / 1000 - tRun;
   if (slackRun >= 0 && input.remainingWalkM <= cfg.RUN_MAX_DISTANCE_M) return 'run';
   return 'missed';
+}
+
+
+// ─────────────────────────── §9.3 / §10.2 / §14 departure tracking ───────────────────────────
+
+/** A realtime train is the same train in the next poll when its time moved by at most this. */
+export const TRACK_TOLERANCE_MS = 60_000;
+/** Two arrivals of the same direction closer than this are the same train ("next" skips it). */
+export const SAME_TRAIN_MS = 30_000;
+/** Real-time data older than this is replaced by the schedule (hud-design S6 edge states). */
+export const REALTIME_SCHEDULE_AFTER_MS = 180_000;
+/** Real-time data older than this (or `stale`) is shown dimmed with `~`. */
+export const REALTIME_STALE_AFTER_MS = 45_000;
+
+export interface Candidates {
+  /**
+   * Matching arrivals (sorted), or the schedule: the scheduled departure and the headway-estimated
+   * trains after it (`scheduledTrains`).
+   */
+  list: Arrival[];
+  /** `list` comes from a real-time answer. */
+  realtime: boolean;
+  /** That answer is stale (flag, error, or > 45 s old). */
+  stale: boolean;
+}
+
+/**
+ * The trains of a SUBWAY leg the engine and the HUD work with (§9.3 "no real-time" rule). An
+ * empty answer (iMetro has no L9/L10 predictions; FGC trips it cannot attribute) falls back to
+ * the schedule, so a missed train still has a next one (§14.3). The HUD lists only the first
+ * scheduled train from the target on (view.ts): the estimated ones serve retargeting.
+ */
+export function legCandidates(leg: Leg, entry: ArrivalsEntry | undefined, now: number): Candidates {
+  if (entry && now - entry.fetchedAt <= REALTIME_SCHEDULE_AFTER_MS) {
+    const matched = matchingArrivals(entry.arrivals, leg);
+    if (matched.length) {
+      const stale = entry.stale === true || entry.error === true || now - entry.fetchedAt > REALTIME_STALE_AFTER_MS;
+      return { list: matched, realtime: matched.some((a) => a.realtime), stale };
+    }
+  }
+  return { list: scheduledTrains(leg, now), realtime: false, stale: false };
+}
+
+/** The train in `list` closest to `at` within `tolMs` (re-identifies the tracked train after a poll). */
+export function findTrain(list: readonly Arrival[], at: number, tolMs = TRACK_TOLERANCE_MS): Arrival | undefined {
+  let best: Arrival | undefined;
+  for (const a of list) {
+    const d = Math.abs(a.at - at);
+    if (d <= tolMs && (!best || d < Math.abs(best.at - at))) best = a;
+  }
+  return best;
+}
+
+/** The first train after the one at `at` (a different train: more than SAME_TRAIN_MS later). */
+export function nextTrainAfter(list: readonly Arrival[], at: number, now: number): Arrival | undefined {
+  return list.find((a) => a.at > at + SAME_TRAIN_MS && a.at >= now - 30_000);
+}
+
+const STATUS_RANK: Record<DepartureStatus, number> = { ok: 0, only_just: 1, run: 2, missed: 3 };
+
+/** Evaluations a worse status must hold, and seconds a better one must hold (§14.2). */
+export const HYSTERESIS = { worseEvaluations: 2, betterS: 5 } as const;
+
+/**
+ * One hysteresis step (§14.2): a worse instant status applies after 2 consecutive evaluations
+ * (2 s at one evaluation per tick), a better one after it held for 5 s. The first evaluation of a
+ * departure applies at once.
+ */
+export function stepDepartureStatus(prev: DepartureTracking | undefined, legIndex: number, instant: DepartureStatus, now: number): DepartureTracking {
+  if (!prev || prev.legIndex !== legIndex) return { legIndex, status: instant };
+  if (instant === prev.status) {
+    const { pending: _drop, ...rest } = prev;
+    return rest;
+  }
+  const worse = STATUS_RANK[instant] > STATUS_RANK[prev.status];
+  const pending = prev.pending && prev.pending.status === instant ? { ...prev.pending, count: prev.pending.count + 1 } : { status: instant, since: now, count: 1 };
+  const ready = worse ? pending.count >= HYSTERESIS.worseEvaluations : now - pending.since >= HYSTERESIS.betterS * 1000;
+  if (!ready) return { ...prev, pending };
+  return { legIndex, status: instant, ...(prev.otherRoute ? { otherRoute: true } : {}) };
 }
 
 // ─────────────────────────── §11 On-board dead reckoning ───────────────────────────

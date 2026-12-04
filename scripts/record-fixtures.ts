@@ -5,10 +5,16 @@
 //   goldens:  tests/fixtures/expected/plan/<set>.json (+ .meta.json)
 //             tests/fixtures/expected/stations/TMB-<grup>.{exits,transfers}.json (+ .meta.json)
 //   scenarios tests/fixtures/scenarios/<set>.json (dev fixture client: ?scenario=<set>)
+//   realtime (slice 4, `-- --realtime`): tests/fixtures/tmb/imetro/<set>.json (+ .meta.json),
+//             tests/fixtures/fgc/gtfs-rt/{ods-records.json, tripupdates-clean.pb,
+//             tripupdates-prefix-<n>.pb (synthetic PHP prefixes), tripupdates-php-prefix.pb when the
+//             live file has one} (+ .meta.json), and the `rt` planner sets (recorded at the same
+//             moment, departing now) → goldens tests/fixtures/expected/realtime/{metro-<code>,fgc-<stop>}.json
 // Keys come from .dev.vars; responses are scrubbed (requestParameters/debugOutput dropped, key
 // values redacted) and the script refuses to write anything that still contains a key.
 // Usage: npm run fixtures:record            (record + goldens)
 //        npm run fixtures:record -- --goldens-only   (rebuild goldens from the recorded raw files)
+//        npm run fixtures:record -- --realtime       (iMetro + FGC GTFS-RT + the `rt` planner sets only)
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Place, StationId } from '../shared/types';
@@ -16,7 +22,11 @@ import { curatedFile, stationIndex } from '../server/lib/data';
 import { stationsNeedingExits } from '../server/lib/itineraries';
 import { mapTmbPlan, plannerQuery, TMB_PLANNER_URL, type PlanParams, type TmbPlanResponse } from '../server/providers/tmb-planner';
 import { accessosUrl, correspUrl, fisicsUrl, grupOf, type AccessProps, type FeatureCollection } from '../server/providers/tmb-transit';
-import { exitsGolden, planGolden, serializeGolden, transfersGolden, transitFile } from '../tests/worker/golden';
+import { imetroUrl, type ImetroResponse } from '../server/providers/tmb-imetro';
+import { FGC_TRIP_UPDATES } from '../server/providers/fgc-gtfsrt';
+import { ODS_BASE, safeFileUrl } from '../server/lib/snapshot';
+import { sanitizeFeed, trimFeed } from '../server/lib/gtfs-rt';
+import { exitsGolden, fgcGolden, metroGolden, planGolden, serializeGolden, transfersGolden, transitFile } from '../tests/worker/golden';
 import { readTmbKeys, safeLogger, type TmbKeys } from './lib/dev-vars';
 import { containsSecrets, dropEchoes, stripKeysFromUrl } from './lib/scrub';
 
@@ -26,6 +36,9 @@ const TRANSIT_DIR = path.join(FIX, 'tmb/transit');
 const EXPECTED_PLAN = path.join(FIX, 'expected/plan');
 const EXPECTED_STATIONS = path.join(FIX, 'expected/stations');
 const SCENARIOS = path.join(FIX, 'scenarios');
+const IMETRO_DIR = path.join(FIX, 'tmb/imetro');
+const FGC_RT_DIR = path.join(FIX, 'fgc/gtfs-rt');
+const EXPECTED_REALTIME = path.join(FIX, 'expected/realtime');
 
 interface FixtureSet {
   id: string;
@@ -33,6 +46,10 @@ interface FixtureSet {
   originName: string;
   from: { lat: number; lon: number };
   destination: Omit<Place, 'source' | 'kind'> & { kind?: Place['kind'] };
+  /** Recorded only with `--realtime`, departing now, together with the real-time snapshots. */
+  rt?: boolean;
+  /** The scenario user picks the first itinerary using this line (default: option 1). */
+  pickLine?: string;
 }
 
 /** testing.md §7 field tests + probes. `espanya-sagrada-rec` is the recorded twin of the synthetic happy path. */
@@ -78,6 +95,15 @@ export const SETS: FixtureSet[] = [
     originName: "Plaça d'Espanya",
     from: { lat: 41.375, lon: 2.149 },
     destination: { id: 'icgc:address:41.35750,2.03530', name: 'Molí Nou', label: 'Molí Nou - Ciutat Cooperativa, Sant Boi de Llobregat', location: { lat: 41.3575, lon: 2.0353 }, municipality: 'Sant Boi de Llobregat', kind: 'toponym' },
+  },
+  {
+    id: 'ft3-gracia',
+    label: 'FT3, FGC part: near Gràcia → Sarrià (L6), recorded with the FGC GTFS-RT snapshot',
+    originName: 'Gràcia (north of the FGC station)',
+    from: { lat: 41.4016, lon: 2.154 },
+    destination: { id: 'icgc:address:41.39900,2.12250', name: 'Sarrià', label: 'Sarrià, Barcelona', location: { lat: 41.399, lon: 2.1225 }, municipality: 'Barcelona', kind: 'toponym' },
+    rt: true,
+    pickLine: 'L6',
   },
   {
     id: 'l12-probe',
@@ -174,24 +200,26 @@ async function stationsOf(raw: TmbPlanResponse): Promise<StationId[]> {
   return [...ids].sort() as StationId[];
 }
 
+async function recordPlanSet(set: FixtureSet, time: number): Promise<StationId[]> {
+  const params: PlanParams = { from: set.from, to: set.destination.location, time, arriveBy: false };
+  const url = `${TMB_PLANNER_URL}?${plannerQuery(params)}`;
+  const { status, body } = await getJson(withAuth(url));
+  const raw = slim(dropEchoes(body)) as TmbPlanResponse;
+  writeChecked(path.join(PLANNER_DIR, `${set.id}.json`), JSON.stringify(raw));
+  writeChecked(
+    path.join(PLANNER_DIR, `${set.id}.meta.json`),
+    serializeGolden({ capturedAt: madridIso(Date.now()), requestTime: madridIso(time), url, provider: 'tmb-planner', status, label: set.label, from: set.from, to: set.destination.location }),
+  );
+  const lines = (raw.plan?.itineraries ?? []).map((it) => it.legs.filter((l) => l.mode !== 'WALK').map((l) => `${l.mode}:${l.routeShortName ?? l.route ?? ''}@${l.agencyName ?? ''}`).join('+') || 'walk');
+  log(`${set.id}: HTTP ${status}, ${lines.length} itineraries: ${lines.join(' | ')}`);
+  return stationsOf(raw);
+}
+
 async function record(): Promise<void> {
   if (!keys) throw new Error('Missing TMB_APP_ID / TMB_APP_KEY in .dev.vars');
   const time = Math.ceil((Date.now() + 5 * 60_000) / 60_000) * 60_000;
   const stations = new Set<StationId>();
-  for (const set of SETS) {
-    const params: PlanParams = { from: set.from, to: set.destination.location, time, arriveBy: false };
-    const url = `${TMB_PLANNER_URL}?${plannerQuery(params)}`;
-    const { status, body } = await getJson(withAuth(url));
-    const raw = slim(dropEchoes(body)) as TmbPlanResponse;
-    writeChecked(path.join(PLANNER_DIR, `${set.id}.json`), JSON.stringify(raw));
-    writeChecked(
-      path.join(PLANNER_DIR, `${set.id}.meta.json`),
-      serializeGolden({ capturedAt: madridIso(Date.now()), requestTime: madridIso(time), url, provider: 'tmb-planner', status, label: set.label, from: set.from, to: set.destination.location }),
-    );
-    const lines = (raw.plan?.itineraries ?? []).map((it) => it.legs.filter((l) => l.mode !== 'WALK').map((l) => `${l.mode}:${l.routeShortName ?? l.route ?? ''}@${l.agencyName ?? ''}`).join('+') || 'walk');
-    log(`${set.id}: HTTP ${status}, ${lines.length} itineraries: ${lines.join(' | ')}`);
-    for (const id of await stationsOf(raw)) stations.add(id);
-  }
+  for (const set of SETS.filter((x) => !x.rt)) for (const id of await recordPlanSet(set, time)) stations.add(id);
 
   // No path and 403 (invalid keys: the response can never contain ours).
   {
@@ -209,6 +237,159 @@ async function record(): Promise<void> {
 
   for (const id of stations) await recordStation(id);
   writeChecked(path.join(TRANSIT_DIR, 'index.meta.json'), serializeGolden(transitMeta));
+}
+
+
+// ─────────────────────────── Real time (slice 4) ───────────────────────────
+
+/** iMetro sets: one request each (comma-separated codes, as the Worker never does but iMetro allows). */
+const IMETRO_SETS: Array<{ id: string; label: string; codes: string[] }> = [
+  { id: 'sants-l5', label: 'Sants Estació L5', codes: ['518'] },
+  { id: 'diagonal-l3-l5', label: 'Diagonal L3 + L5', codes: ['328', '521'] },
+  { id: 'no-l9', label: 'Collblanc L9S/L10S (iMetro lists them with no trains)', codes: ['916'] },
+];
+
+/** FGC stations whose answers become goldens (the ft3-gracia boarding station first). */
+const FGC_GOLDEN_STOPS = ['GR', 'PR', 'PC', 'SR', 'PE', 'TB', 'GR1'];
+/** Synthetic PHP-prefix variants (testing §3.2 F3). */
+const PREFIX_LENGTHS = [0, 1366, 5000];
+/** Binary fixtures stay below 100 KB (testing §8.2). */
+const MAX_PB_BYTES = 95_000;
+
+/** A PHP warning prefix like the one seen on 2026-12-04, exactly `n` bytes (ASCII). */
+export function phpPrefix(n: number): Uint8Array {
+  const line = "<br />\n<b>Warning</b>:  Undefined property: stdClass::$trip in <b>/var/www/html/www/feed/TripUpdates.php</b> on line <b>119</b><br />\n";
+  let text = '';
+  while (text.length < n) text += line;
+  return new TextEncoder().encode(text.slice(0, n));
+}
+
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+function writeBinary(file: string, bytes: Uint8Array): void {
+  if (containsSecrets(Buffer.from(bytes).toString('latin1'), keys)) throw new Error(`refusing to write ${path.relative(process.cwd(), file)}: it contains a key`);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, bytes);
+}
+
+const UA = { 'User-Agent': 'Routex/0.1 fixtures (+https://github.com/x6arnau/routex-even)' };
+
+function quotaHeaders(res: Response): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const h of ['x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset']) {
+    const v = res.headers.get(h);
+    if (v !== null) out[h] = v;
+  }
+  return out;
+}
+
+async function recordImetro(): Promise<void> {
+  for (const set of IMETRO_SETS) {
+    const url = imetroUrl(set.codes.join(','));
+    const { status, body } = await getJson(withAuth(url));
+    if (status !== 200) {
+      log(`  imetro ${set.id}: HTTP ${status}`);
+      continue;
+    }
+    writeChecked(path.join(IMETRO_DIR, `${set.id}.json`), JSON.stringify(dropEchoes(body)));
+    writeChecked(
+      path.join(IMETRO_DIR, `${set.id}.meta.json`),
+      serializeGolden({ capturedAt: madridIso(Date.now()), url: stripKeysFromUrl(url), provider: 'tmb-imetro', status, label: set.label, codes: set.codes, synthetic: false }),
+    );
+    const raw = body as ImetroResponse;
+    const counts = (raw.linies ?? []).map((l) => `${l.nom_linia}:${(l.estacions ?? []).reduce((n, e) => n + (e.linies_trajectes ?? []).reduce((m, t) => m + (t.propers_trens?.length ?? 0), 0), 0)}`);
+    log(`imetro ${set.id}: ${counts.join(' ')}`);
+  }
+}
+
+async function recordFgc(): Promise<void> {
+  const recordsUrl = `${ODS_BASE}/${FGC_TRIP_UPDATES}/records?limit=1`;
+  const recRes = await fetch(recordsUrl, { headers: UA });
+  const recText = await recRes.text();
+  const quota = quotaHeaders(recRes);
+  writeChecked(path.join(FGC_RT_DIR, 'ods-records.json'), recText.endsWith('\n') ? recText : `${recText}\n`);
+  writeChecked(path.join(FGC_RT_DIR, 'ods-records.meta.json'), serializeGolden({ capturedAt: madridIso(Date.now()), url: recordsUrl, provider: 'fgc-ods', status: recRes.status, headers: quota, synthetic: false }));
+  const fileUrl = safeFileUrl((JSON.parse(recText) as { results?: Array<{ file?: { url?: string } }> }).results?.[0]?.file?.url);
+  if (!fileUrl) throw new Error('FGC ODS records: no file url');
+  const fileRes = await fetch(fileUrl, { headers: UA });
+  const capturedAt = Date.now();
+  const bytes = new Uint8Array(await fileRes.arrayBuffer());
+  const sanitized = sanitizeFeed(bytes, Math.floor(capturedAt / 1000));
+  if (!sanitized) throw new Error(`FGC trip updates undecodable (HTTP ${fileRes.status}, ${bytes.length} bytes)`);
+  const fileQuota = quotaHeaders(fileRes);
+  if (sanitized.prefixBytes > 0) {
+    writeBinary(path.join(FGC_RT_DIR, 'tripupdates-php-prefix.pb'), bytes);
+    writeChecked(
+      path.join(FGC_RT_DIR, 'tripupdates-php-prefix.meta.json'),
+      serializeGolden({ capturedAt: madridIso(capturedAt), provider: 'fgc-gtfsrt', prefixBytes: sanitized.prefixBytes, bytes: bytes.length, synthetic: false }),
+    );
+  }
+  const clean = trimFeed(bytes.subarray(sanitized.prefixBytes), MAX_PB_BYTES);
+  writeBinary(path.join(FGC_RT_DIR, 'tripupdates-clean.pb'), clean);
+  writeChecked(
+    path.join(FGC_RT_DIR, 'tripupdates-clean.meta.json'),
+    serializeGolden({
+      capturedAt: madridIso(capturedAt),
+      provider: 'fgc-gtfsrt',
+      licence: 'CC BY 4.0 (FGC)',
+      headerTimestamp: sanitized.feed.header.timestamp,
+      entities: sanitized.feed.entities.length,
+      bytes: clean.length,
+      prefixBytesSeen: sanitized.prefixBytes,
+      headers: fileQuota,
+      synthetic: false,
+    }),
+  );
+  for (const n of PREFIX_LENGTHS) {
+    writeBinary(path.join(FGC_RT_DIR, `tripupdates-prefix-${n}.pb`), concatBytes(phpPrefix(n), clean));
+  }
+  writeChecked(
+    path.join(FGC_RT_DIR, 'tripupdates-prefix.meta.json'),
+    serializeGolden({ capturedAt: madridIso(capturedAt), provider: 'fgc-gtfsrt', synthetic: true, note: 'tripupdates-clean.pb behind a PHP-warning-like HTML prefix of <n> bytes', lengths: PREFIX_LENGTHS }),
+  );
+  log(`fgc: ${bytes.length} bytes, prefix ${sanitized.prefixBytes}, ${sanitized.feed.entities.length} entities, header age ${Math.round(capturedAt / 1000 - (sanitized.feed.header.timestamp ?? 0))} s, quota ${JSON.stringify(fileQuota)}`);
+}
+
+/** `--realtime`: the rt planner sets (departing now) right before the snapshots, so they agree. */
+async function recordRealtime(): Promise<void> {
+  if (!keys) throw new Error('Missing TMB_APP_ID / TMB_APP_KEY in .dev.vars');
+  const time = Math.ceil(Date.now() / 60_000) * 60_000;
+  const stations = new Set<StationId>();
+  for (const set of SETS.filter((x) => x.rt)) for (const id of await recordPlanSet(set, time)) stations.add(id);
+  await recordFgc();
+  await recordImetro();
+  for (const id of stations) if (!transitMeta[transitFile.accessos(grupOf(id))]) await recordStation(id);
+  writeChecked(path.join(TRANSIT_DIR, 'index.meta.json'), serializeGolden(transitMeta));
+}
+
+function realtimeGoldens(): void {
+  for (const set of IMETRO_SETS) {
+    const file = path.join(IMETRO_DIR, `${set.id}.json`);
+    if (!existsSync(file)) continue;
+    const meta = JSON.parse(readFileSync(path.join(IMETRO_DIR, `${set.id}.meta.json`), 'utf8')) as { capturedAt: string };
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as ImetroResponse;
+    for (const code of set.codes) {
+      const golden = metroGolden(raw, code, Date.parse(meta.capturedAt));
+      writeChecked(path.join(EXPECTED_REALTIME, `metro-${code}.json`), serializeGolden(golden));
+      log(`metro-${code}: ${golden.data.length} arrivals (${[...new Set(golden.data.map((a) => a.line))].join(' ') || 'none'})`);
+    }
+  }
+  const clean = path.join(FGC_RT_DIR, 'tripupdates-clean.pb');
+  if (existsSync(clean)) {
+    const meta = JSON.parse(readFileSync(path.join(FGC_RT_DIR, 'tripupdates-clean.meta.json'), 'utf8')) as { capturedAt: string };
+    const bytes = new Uint8Array(readFileSync(clean));
+    for (const stop of FGC_GOLDEN_STOPS) {
+      const golden = fgcGolden(bytes, stop, Date.parse(meta.capturedAt), stationIndex);
+      if (!golden) continue;
+      writeChecked(path.join(EXPECTED_REALTIME, `fgc-${stop}.json`), serializeGolden(golden));
+      log(`fgc-${stop}: ${golden.data.map((a) => `${a.line}>${a.headsign}`).join(', ') || 'none'}`);
+    }
+  }
 }
 
 function readJsonIfExists(file: string): unknown {
@@ -249,12 +430,14 @@ async function goldens(): Promise<void> {
     }
 
     // Dev fixture-client scenario (?scenario=<set>): starts at the recorded request time.
+    const option = set.pickLine ? Math.max(0, golden.data.findIndex((it) => it.legs.some((l) => l.line === set.pickLine))) : 0;
     const scenario = {
       meta: { id: set.id, synthetic: false, source: `TMB Planner, recorded ${meta.capturedAt}` },
       start: meta.requestTime,
       origin: { name: set.originName, location: set.from },
       destination: { ...set.destination, kind: set.destination.kind ?? 'poi', source: set.destination.id.startsWith('photon:') ? 'photon' : 'icgc' },
       plan: set.id,
+      ...(option ? { option } : {}),
       stations: [...stationIds].sort(),
       seed: { places: { favourites: [] }, recents: [{ ...set.destination, kind: set.destination.kind ?? 'poi', source: set.destination.id.startsWith('photon:') ? 'photon' : 'icgc' }] },
     };
@@ -264,9 +447,13 @@ async function goldens(): Promise<void> {
   }
 }
 
+const realtimeOnly = process.argv.includes('--realtime');
+
 async function main(): Promise<void> {
-  if (!goldensOnly) await record();
+  if (realtimeOnly) await recordRealtime();
+  else if (!goldensOnly) await record();
   await goldens();
+  realtimeGoldens();
   const count = readdirSync(TRANSIT_DIR).length;
   log(`done (${count} transit files)`);
 }
