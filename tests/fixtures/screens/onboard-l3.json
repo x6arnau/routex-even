@@ -1,0 +1,30 @@
+{
+  "id": "onboard-l3",
+  "title": "S8 On board L3 (engine)",
+  "state": "ON_BOARD",
+  "view": {
+    "now": 1796404690000,
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "banner": null,
+    "card": 0,
+    "screen": "onBoard",
+    "line": "L3",
+    "nextStop": "Drassanes",
+    "stopsRemaining": 5,
+    "alightStop": "Diagonal",
+    "alightAt": 1796405160000,
+    "progress": {
+      "stops": 8,
+      "position": 2
+    },
+    "remainingStops": [
+      "Drassanes",
+      "Liceu",
+      "Catalunya",
+      "Passeig de Gràcia",
+      "Diagonal"
+    ],
+    "thenChange": "L5"
+  }
+}

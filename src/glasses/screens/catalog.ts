@@ -41,7 +41,40 @@ export interface GalleryItem {
   flags?: RenderFlags;
 }
 
+interface EngineSnapshot {
+  id: string;
+  title: string;
+  view: HudScreenView;
+}
+
+/** Views produced by the real engine (tests/unit/gallery/build-gallery.test.ts), in walkthrough order. */
+const ENGINE_SNAPSHOTS = import.meta.glob<EngineSnapshot>('../../../tests/fixtures/screens/*.json', { eager: true, import: 'default' });
+const ENGINE_ORDER = [
+  'route-options', 'walk-start', 'walk-prepare', 'approach', 'approach-entrance', 'platform-l3', 'onboard-l3',
+  'onboard-getoff', 'transfer', 'platform-l5', 'onboard-l5', 'exit', 'walk-final', 'arrived',
+];
+
+export function engineGalleryItems(): GalleryItem[] {
+  const codes = new Map(SCREENS.map((m) => [m.id, m.code]));
+  const rank = (id: string) => (ENGINE_ORDER.includes(id) ? ENGINE_ORDER.indexOf(id) : ENGINE_ORDER.length);
+  return Object.values(ENGINE_SNAPSHOTS)
+    .slice()
+    .sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id))
+    .map((snap) => ({
+      screen: snap.view.screen,
+      code: codes.get(snap.view.screen) ?? '',
+      variant: `${snap.id}:engine`,
+      title: snap.title,
+      view: snap.view,
+    }));
+}
+
+/** Builder VARIANTS first (S1 … S12), then the engine-produced views (`<id>:engine`). */
 export function galleryItems(): GalleryItem[] {
+  return [...builderItems(), ...engineGalleryItems()];
+}
+
+function builderItems(): GalleryItem[] {
   return SCREENS.flatMap((module) =>
     BY_SCREEN[module.id]().map((v) => ({
       screen: module.id,

@@ -1,0 +1,116 @@
+// Engine tunables: every default from navigation-engine §19 in one object, so tests and the
+// replay harness can override them (`{ ...DEFAULT_CONFIG, APPROACH_M: 200 }`).
+// Units are in the names: _S seconds, _M metres, _MPS metres per second, _DEG degrees.
+
+export const DEFAULT_CONFIG = {
+  // §3.1 Fix acceptance
+  FIX_MAX_AGE_S: 10,
+  FIX_MAX_ACCURACY_M: 50,
+  FIX_DEGRADED_ACCURACY_M: 100,
+  FIX_DEFAULT_ACCURACY_M: 20,
+  FIX_LOST_S: 15,
+  LOCATION_UNDERGROUND_INTERVAL_S: 5,
+  MAX_WALK_SPEED_MPS: 8,
+  JUMP_CONFIRM_FIXES: 3,
+  // §3.1 / hud-design S12 gpsWait: planning origin. A fix older than PLAN_FIX_MAX_AGE_S is not
+  // used to plan (the shell asks for a one-shot fix and shows gpsWait); a cached fix up to
+  // PLAN_FIX_CACHED_MAX_S old is used only when the user accepts it on gpsWait after
+  // GPS_WAIT_USE_LAST_S.
+  PLAN_FIX_MAX_AGE_S: 60,
+  PLAN_FIX_CACHED_MAX_S: 300,
+  GPS_WAIT_USE_LAST_S: 30,
+  // §3.3 Speed
+  WALK_SPEED_DEFAULT_MPS: 1.3,
+  WALK_SPEED_MIN_MPS: 0.8,
+  WALK_SPEED_MAX_MPS: 1.8,
+  // §4.2 Snapping
+  SNAP_LOOKAHEAD_M: 100,
+  SNAP_BACKTRACK_PENALTY: 0.5,
+  SNAP_BACKTRACK_TOLERANCE_M: 10,
+  // §5 Maneuvers
+  ANNOUNCE_FAR_M: 200,
+  ANNOUNCE_NEAR_M: 50,
+  ANNOUNCE_NOW_M: 15,
+  ANNOUNCE_NOW_S: 5,
+  MANEUVER_PASSED_M: 10,
+  MANEUVER_SNAP_MAX_M: 30,
+  MERGE_SHORT_M: 15,
+  NOISE_BEARING_DEG: 30,
+  DERIVE_SIMPLIFY_M: 5,
+  // §6 Heading
+  HEADING_GPS_MIN_SPEED_MPS: 1.0,
+  HEADING_GPS_EXIT_SPEED_MPS: 0.7,
+  HEADING_SWITCH_S: 3,
+  // §7 Minimap
+  MINIMAP_MOVE_PX: 4,
+  MINIMAP_HEADING_DEG: 6,
+  MINIMAP_MIN_INTERVAL_S: 3,
+  // §8 Off-route and reroute
+  OFFROUTE_MIN_M: 25,
+  OFFROUTE_HOLD_S: 4,
+  OFFROUTE_RETURN_FACTOR: 0.7,
+  OFFROUTE_SUPPRESS_START_M: 20,
+  OFFROUTE_SUPPRESS_END_M: 30,
+  REROUTE_MIN_INTERVAL_S: 15,
+  REROUTE_MANUAL_MIN_S: 5,
+  REROUTE_TIMEOUT_S: 8,
+  REPLAN_MIN_INTERVAL_S: 60,
+  REPLAN_MAX_PER_JOURNEY: 5,
+  REPLAN_WALK_GROWTH_S: 300,
+  REPLAN_DELAY_S: 600,
+  MAX_WAIT_S: 1200,
+  // §9 Station approach
+  APPROACH_M: 300,
+  APPROACH_EXIT_M: 400,
+  ENTRANCE_MATCH_M: 60,
+  ENTRANCE_REROUTE_M: 30,
+  REALTIME_POLL_S: 20,
+  REALTIME_POLL_FAST_S: 15,
+  REALTIME_FAST_WITHIN_S: 180,
+  // §10 Waiting and boarding
+  UNDERGROUND_RADIUS_M: 60,
+  UNDERGROUND_LOST_S: 15,
+  STATION_ACCESS_S: 90,
+  BOARD_GRACE_S: 30,
+  UNDO_BOARD_S: 120,
+  // §11 On board
+  DWELL_S: 20,
+  ONBOARD_POLL_S: 60,
+  ONBOARD_MAX_CORRECTION_S: 120,
+  ONBOARD_STOP_SNAP_M: 150,
+  ALIGHT_GRACE_S: 30,
+  GET_READY_STOPS: 2,
+  // §12 Transfers
+  TRANSFER_INDOOR_MAX_M: 250,
+  TRANSFER_MIN_S: 60,
+  TRANSFER_TIME_FACTOR: 1.2,
+  // §13 Exit
+  EXIT_LOOKAHEAD_M: 80,
+  EXIT_TIE_M: 20,
+  EXIT_LIFT_EXTRA_M: 100,
+  EXIT_RADIUS_M: 80,
+  EXIT_FIX_ACCURACY_M: 30,
+  EXIT_TIMEOUT_S: 180,
+  // §14 Only just / run
+  ONLY_JUST_BUFFER_S: 60,
+  RUN_SPEED_MPS: 2.5,
+  RUN_MAX_DISTANCE_M: 600,
+  // §15 Arrival
+  ARRIVAL_RADIUS_M: 20,
+  ARRIVAL_ACCURACY_CAP_M: 40,
+  ARRIVAL_END_SLACK_M: 10,
+  ARRIVAL_CONFIRM_FIXES: 2,
+  ARRIVED_GPS_OFF_S: 30,
+  ARRIVED_IDLE_S: 300,
+  // §16 Alerts
+  ALERTS_POLL_S: 60,
+  // §17 / §18 Lifecycle
+  SUSPEND_GAP_S: 10,
+  RESUME_MAX_AGE_H: 4,
+  RESUME_GRACE_S: 3600,
+  RESTORE_WAIT_S: 10,
+  /** Options kept from a /plan answer (READY). */
+  MAX_OPTIONS: 3,
+};
+
+export type EngineConfig = typeof DEFAULT_CONFIG;

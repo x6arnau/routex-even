@@ -70,7 +70,7 @@ Scope reminders:
 | Layer | Folder | Runs | Depends on | Responsibility |
 |---|---|---|---|---|
 | Phone UI | `src/main.tsx`, `src/App.tsx`, `src/phone/` | WebView, React mounted | `store/`, `data/`, `i18n/` | Destination search, saved places, route preview, settings, licences. Optional during a journey |
-| Glasses HUD | `src/glasses-main.ts`, `src/glasses/` | WebView, no React | SDK, `engine/`, `map/`, `store/`, `i18n/` | Bootstraps the bridge, runs the journey loop, turns state into containers, handles input |
+| Glasses HUD | `src/glasses-main.ts`, `src/glasses/`, `src/runtime/` | WebView, no React | SDK, `engine/`, `map/`, `store/`, `location/`, `i18n/` | `glasses-main.ts` bootstraps the bridge; `runtime/` runs the journey loop (ticker, effect runner, render loop); `glasses/` turns state into containers and maps input |
 | Navigation engine | `src/engine/` | Anywhere (pure TS) | `shared/types.ts` only | Journey state machine, progress, off-route, heading choice, alerts, timing. **No SDK, DOM, `fetch` or storage imports**, so it is unit-testable under Node |
 | Map renderer | `src/map/` | WebView | `data/` (tile URLs), IndexedDB | Fetch and cache vector tiles, draw minimap/overview on an OffscreenCanvas, convert to greyscale PNG bytes |
 | Data providers | `src/data/` | WebView | `shared/types.ts`, `fetch` | Typed provider interfaces, Worker client, direct ICGC geocoder client |
@@ -96,7 +96,7 @@ The phone UI never talks to the SDK directly. It dispatches commands to the stor
 
 ### 2.2 Glasses HUD (plain TypeScript)
 
-- `glasses-main.ts` waits for the bridge, wires input and lifecycle events, owns the **runtime loop** (executes engine effects: fetches, timers, location arm/disarm, persistence) and schedules renders.
+- `glasses-main.ts` only bootstraps: waits for the bridge, builds the clock, location source, providers, storage and `HudSession`, and starts `runtime/app.ts`. The **runtime loop** lives in `src/runtime/`: `app.ts` (engine + HUD UI state, input → engine events, alerts → banners), `ticker.ts` (one engine `tick` per clock second), `runner.ts` (executes engine effects: fetches, polls, location arm/disarm, persistence), `location-mode.ts` and `render-loop.ts` (coalesced renders).
 - `glasses/view.ts` builds the HUD view state from the journey state plus HUD-local UI state (list cursor, overview open, banners).
 - `glasses/screens/*.ts` contain one pure `render(view) → HudRenderState` per screen ID.
 - `glasses/session.ts` (`HudSession`) is the only module that calls display APIs.
@@ -104,7 +104,7 @@ The phone UI never talks to the SDK directly. It dispatches commands to the stor
 ### 2.3 Engine (pure TS)
 
 - Signature: `step(state, event) → { state, effects, view, alerts }`; every event carries `now` ([navigation engine §1.1](./navigation-engine.md#11-what-the-engine-is)). The engine never reads `Date.now()`, so tests and mock GPS can drive a fake clock.
-- Effects: `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` ([engine §1.3](./navigation-engine.md#13-outputs)). They are plain data; the runtime in `glasses-main.ts` executes them.
+- Effects: `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` ([engine §1.3](./navigation-engine.md#13-outputs)). They are plain data; `src/runtime/runner.ts` executes them and feeds results back as engine events stamped with the injected clock (`src/runtime/clock.ts`; dev: `src/dev/fake-clock.ts`).
 
 ### 2.4 Map renderer
 
@@ -122,7 +122,7 @@ These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is 
 
 ---
 
-## 3. Source layout (canonical, planned)
+## 3. Source layout (canonical; slices 0–2 implemented, the rest planned)
 
 File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
 
@@ -145,7 +145,14 @@ apps/routex/
 │   │   ├── route-preview.tsx     itinerary cards (≤3), alerts, "Start" → journey store
 │   │   ├── settings.tsx          language, compass opt-in, minimap, keep-awake, dev mock-GPS panel (dev builds only)
 │   │   └── licences.tsx          data and map attributions
-│   ├── glasses-main.ts           bridge wait, event wiring, runtime loop (effect runner), timers, lifecycle
+│   ├── glasses-main.ts           bootstrap only: bridge wait, dependencies (clock, location, providers, store, session), DEV-gated dev harness
+│   ├── runtime/
+│   │   ├── app.ts                RoutexApp: engine state + HUD UI state, input → engine events, alerts → banners, render requests
+│   │   ├── clock.ts              Clock interface; production = Date.now (allowlisted), monotonic real time for throttles
+│   │   ├── ticker.ts             setInterval(250 ms) → one engine tick per clock second (catch-up ≤ 600), suspension gap
+│   │   ├── runner.ts             effect runner: providers → engine events; realtime/alerts polls on engine ticks; persist
+│   │   ├── location-mode.ts      engine location mode (off/oneShot/high/medium) → LocationSource; mock context from state
+│   │   └── render-loop.ts        coalescing single-flight renders: screen change now, text ≤ 1/s
 │   ├── glasses/
 │   │   ├── types.ts              ScreenId, per-screen view models (HudScreenView), HudRenderState, layout/menu descriptors
 │   │   ├── utils.ts              pretext measuring, UTF-8 byte limits, alignRow/alignThree/centerLine, wrap, street abbreviations
@@ -172,14 +179,16 @@ apps/routex/
 │   │       ├── exit.ts           S10 exit station
 │   │       ├── arrived.ts        S11 arrived
 │   │       └── system.ts         S12 system states and banners
-│   ├── engine/
-│   │   ├── journey.ts            journey state machine (reducer + effects), leg controllers per mode
+│   ├── engine/                   pure TS (a unit test greps it for Date/fetch/storage/DOM/SDK)
+│   │   ├── types.ts              JourneyState, EngineEvent, Effect, EngineAlert, Fix
+│   │   ├── geo.ts                local projection, haversine, bearings, polyline6 geometry, segment projection
+│   │   ├── journey.ts            journey state machine (reducer + effects), state → screen, entrance/exit selection
 │   │   ├── progress.ts           snap fix to leg geometry, distance along/remaining, current maneuver, stop progress
 │   │   ├── offroute.ts           off-route detection with accuracy-aware threshold and time hysteresis
 │   │   ├── heading.ts            heading source priority (GPS course → phone compass → north-up), smoothing
 │   │   ├── alerts.ts             maneuver, get-off/transfer and service alerts; dedupe; priorities
 │   │   ├── timing.ts             departure targeting, "only just / run", on-board dead-reckoning, ETAs
-│   │   └── config.ts             tunables (navigation engine §19) (proposed)
+│   │   └── config.ts             tunables (navigation engine §19)
 │   ├── map/
 │   │   ├── tiles.ts              tile math, fetch MVT (ICGC z≤16 → OpenFreeMap z≤14 fallback), IndexedDB LRU
 │   │   ├── render.ts             decode MVT (@mapbox/vector-tile + pbf) and draw on OffscreenCanvas
@@ -188,7 +197,7 @@ apps/routex/
 │   │   ├── minimap.ts            288×144 heading-up frame, redraw thresholds
 │   │   └── overview.ts           576×248 north-up frame split into 4 tiles of 288×124, changed-tile detection
 │   ├── data/
-│   │   ├── providers.ts          provider interfaces (section 4)
+│   │   ├── providers.ts          provider interfaces (section 4), Providers bag, ProviderError, unavailable placeholder
 │   │   ├── worker-client.ts      Worker HTTP client: base URL, envelope parsing, timeouts, abort, retry
 │   │   └── geocode-icgc.ts       ICGC autocompletar / invers, direct from the WebView
 │   ├── store/
@@ -197,9 +206,18 @@ apps/routex/
 │   │   ├── places.ts             saved places and recents
 │   │   └── settings.ts           user settings
 │   ├── location/
-│   │   ├── location.ts           SDK getAppLocation / startAppLocationUpdates wrapper (LocationSource)
-│   │   └── mock-gps.ts           dev replay: URL params lat/lng/now/speed/mockGps (§11.1), synthetic walk along a route
-│   ├── dev/                      dev-only (DEV_SENTINEL; reached via `if (import.meta.env.DEV) await import(...)`): params, smoke, gallery, placeholder-map
+│   │   ├── types.ts              LocationSource {start, stop, once, onFix, pump?}, LocationContext
+│   │   ├── location.ts           SDK getAppLocation / startAppLocationUpdates wrapper: try/catch + own timeout per call
+│   │   └── mock-gps.ts           dev only (DEV_SENTINEL): static / trace / route modes, pull-based from the ticker (§11.1)
+│   ├── dev/                      dev-only (DEV_SENTINEL; reached via `if (import.meta.env.DEV) await import(...)`)
+│   │   ├── harness.ts            reads the dev params, returns the runtime overrides (clock, mock GPS, fixture providers, checkpoint)
+│   │   ├── params.ts, smoke.ts, gallery.ts, placeholder-map.ts
+│   │   ├── fake-clock.ts         start (now / scenario) + speed; 0 freezes; never patches Date or timers
+│   │   ├── prng.ts               stateless seeded noise (mock GPS, synthetic data)
+│   │   ├── seed.ts               seedPlaces=demo
+│   │   ├── fixture-client.ts     providers from tests/fixtures/** (lazy import.meta.glob, no fetch); latency/hold/fail/net=offline
+│   │   ├── synth-arrivals.ts     synthetic arrivals: boarding train at leg.start, then every 4 min; L9/L10 scheduled
+│   │   └── scenario-runner.ts    replays a scenario through the real engine to a checkpoint (in-app `checkpoint=`, gallery snapshots)
 │   └── i18n/
 │       ├── en.ts                 English strings (key source)
 │       ├── es.ts                 Spanish strings (typed Record<MessageKey, string>)
@@ -255,7 +273,7 @@ The same interfaces have two kinds of implementation:
 The Worker can also chain several implementations behind one interface (for example TMB planner → Transitous fallback).
 
 ```ts
-// src/data/providers.ts (planned)
+// src/data/providers.ts
 import type {
   ApiEnvelope, LatLon, Place, Itinerary, WalkRoute, Arrival,
   StationExit, TransferInfo, ServiceAlert,
@@ -270,7 +288,7 @@ export interface RequestOptions {
 export interface PlanRequest {
   from: LatLon;
   to: LatLon;
-  time: Date;             // sent as ISO 8601; the Worker converts to Europe/Madrid for TMB
+  time: number;           // epoch ms from the injected clock; sent as ISO 8601, the Worker converts to Europe/Madrid
   arriveBy: boolean;      // false in v1 UI; kept for later
 }
 export interface RoutingProvider {
@@ -903,26 +921,32 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified), so a 60 s snapsh
 
 ## 11. Dev tooling
 
-### 11.1 Mock GPS and clock (`location/mock-gps.ts`)
+### 11.1 Mock GPS, clock and fixtures (`location/mock-gps.ts`, `src/dev/`)
 
-This is the Simple Transit idea, active only when `import.meta.env.DEV` is true; it is stripped from production builds.
+Active only when `import.meta.env.DEV` is true: `glasses-main.ts` reaches `src/dev/harness.ts` through `if (import.meta.env.DEV) await import(...)`, and `scripts/check-bundle.ts` fails the build if the dev sentinel reaches `dist/`.
 
 | URL param | Effect |
 |---|---|
-| `lat`, `lng`, `acc` | Fixed position and accuracy (`getAppLocation` and the stream both return it) |
-| `now` | Fake clock start (ISO, Europe/Madrid), fed to the engine as `now` |
-| `speed` | Playback multiplier for the fake clock and replay (e.g. `speed=4`; 1 = real time) |
-| `mockGps` *(proposed)* | `route` = synthesize a walk along the active walk leg at 1.4 m/s with ±5 m noise and accuracy 8–15 m; a trace id = replay `tests/fixtures/traces/<id>.json` |
-| `fixtures` *(proposed)* | `1` = the Worker answers from recorded fixtures |
-| `gpsGap` *(proposed)* | Drop fixes between two trace seconds (e.g. `120-180`, tunnel / GPS loss) |
-| `heading` *(proposed)* | `off` = strip `heading` from fixes (north-up fallback) |
-| `offroute` *(proposed)* | Inject a deviation after N metres, to exercise reroute |
+| `lat`, `lng`, `acc` | Fixed position and accuracy (`mockGps=static`, implied by `lat`+`lng`) |
+| `now` | Fake clock start (ISO). Without it: the scenario start (`scenario=<id>`), else the real time |
+| `speed` | Fake-clock multiplier (`speed=12`; 1 = real time; 0 freezes) |
+| `mockGps` | `route` = walk the **active** walk leg at 1.4 m/s with seeded ±5 m noise, accuracy 8–15 m, speed and heading; silent while underground (`WAITING`/`ON_BOARD`/`TRANSFER`, and ~40 fake s into `EXITING`), then resumes at the exit. `static` = `lat`/`lng`. Any other value = replay `tests/fixtures/traces/<id>.json` |
+| `seed` | Noise seed (default 1) |
+| `gpsGap` | Drop fixes between two seconds after the clock start (e.g. `120-180`) |
+| `heading` | `off` = strip `heading` from fixes (north-up fallback) |
+| `offroute` | 40 m perpendicular excursion after N metres of the walk |
+| `scenario` | Load `tests/fixtures/scenarios/<id>.json` (start time, origin, destination, seeds) and turn on `fixtures=client` |
+| `fixtures` | `client` = the **client** answers from `tests/fixtures/expected/**` (`src/dev/fixture-client.ts`, lazy `import.meta.glob`, no fetch). The Worker has no fixture mode and there is no `X-Routex-Fixture` header |
+| `latency`, `hold`, `fail`, `net` | Fixture client: delay every answer (ms); never answer one route (`hold=plan`); fail one route (`fail=plan:UPSTREAM_ERROR`); `net=offline` fails everything with `OFFLINE` |
+| `seedPlaces` | `demo` = Home, Work and the scenario destination in recents (`src/dev/seed.ts`) |
+| `checkpoint` | Replay the scenario through the real engine to a named checkpoint or state (`src/dev/scenario-runner.ts`), freeze the clock and render; logs `checkpoint reached=<id>` |
 
 The same set is listed in [testing §4.1](./testing.md#41-mock-gps-replay-dev-only). (Simple Transit's `ff` is called `speed` here.)
 
-- Example: `evenhub-simulator "http://localhost:5173/?lat=41.3870&lng=2.1700&now=2026-12-04T08:15&speed=4&mockGps=route" --automation-port 9898`.
-- `scripts/qr.mjs` builds a bare `http://<lan-ip>:5173` URL, so for QR sideload the same settings come from the **dev panel in Settings** (persisted under `routex.settings`, dev builds only).
-- Both `location.ts` and `mock-gps.ts` implement one `LocationSource` interface (`start`, `stop`, `once`, `onFix`). The engine cannot tell them apart.
+- Determinism: the mock GPS is **pull-based**. The ticker (`src/runtime/ticker.ts`) emits one engine tick per fake second on the second boundary and pumps the mock at that instant, so a run replays identically whatever the timer jitter or `speed`. Date and timers are never patched (the SDK wraps timers).
+- Example: `evenhub-simulator "http://localhost:5173/?scenario=espanya-sagrada&mockGps=route&speed=12&seedPlaces=demo" --automation-port 9898`.
+- `scripts/qr.mjs` builds a bare `http://<lan-ip>:5173` URL, so for QR sideload the same settings will come from the **dev panel in Settings** (slice 8, persisted under `routex.settings`, dev builds only).
+- Both `location.ts` and `mock-gps.ts` implement one `LocationSource` interface (`start`, `stop`, `once`, `onFix`, plus `pump` for pull-based sources). The engine cannot tell them apart.
 
 ### 11.2 Simulator automation
 

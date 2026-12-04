@@ -1,0 +1,27 @@
+{
+  "id": "onboard-getoff",
+  "title": "S8 Get off next: Diagonal (engine)",
+  "state": "ON_BOARD",
+  "view": {
+    "now": 1796405085000,
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "banner": null,
+    "card": 0,
+    "screen": "onBoard",
+    "line": "L3",
+    "nextStop": "Diagonal",
+    "stopsRemaining": 1,
+    "alightStop": "Diagonal",
+    "alightAt": 1796405160000,
+    "progress": {
+      "stops": 8,
+      "position": 6
+    },
+    "remainingStops": [
+      "Diagonal"
+    ],
+    "thenChange": "L5",
+    "getOff": "next"
+  }
+}

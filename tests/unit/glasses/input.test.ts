@@ -32,6 +32,12 @@ describe('InputMapper', () => {
     expect(input.map(list(OsEventTypeList.CLICK_EVENT, 0))).toEqual({ type: 'click', listIndex: 0 });
   });
 
+  it('reads a list click without currentSelectItemIndex as index 0 (omitted protobuf default)', () => {
+    const { input } = mapper();
+    const event = { listEvent: { containerID: 10, containerName: 'list' } } as unknown as EvenHubEvent;
+    expect(input.map(event)).toEqual({ type: 'click', listIndex: 0 });
+  });
+
   it('maps double click, long press pair, foreground and exit events', () => {
     const { input } = mapper();
     expect(input.map(text(OsEventTypeList.DOUBLE_CLICK_EVENT))).toEqual({ type: 'doubleClick' });

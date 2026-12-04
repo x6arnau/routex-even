@@ -1,0 +1,875 @@
+{
+  "data": [
+    {
+      "id": "it_f76083b0ce6c",
+      "departure": 1796403900000,
+      "arrival": 1796405832000,
+      "durationS": 1932,
+      "walkDistanceM": 855,
+      "transfers": 1,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.3778,
+              "lon": 2.1458
+            }
+          },
+          "to": {
+            "name": "Espanya",
+            "location": {
+              "lat": 41.375,
+              "lon": 2.149
+            },
+            "stationId": "TMB:ESPANYA",
+            "realtimeId": "322"
+          },
+          "start": 1796403900000,
+          "end": 1796404312000,
+          "distanceM": 536,
+          "geometry": "o_o|mAo_~aC~{BwnC_XgpAvcAwQ",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 294,
+              "street": "Carrer de Tarragona",
+              "location": {
+                "lat": 41.3778,
+                "lon": 2.1458
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 117,
+              "street": "Plaça d'Espanya",
+              "location": {
+                "lat": 41.3758,
+                "lon": 2.1481
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 125,
+              "street": "Gran Via de les Corts Catalanes",
+              "location": {
+                "lat": 41.3762,
+                "lon": 2.1494
+              },
+              "geometryIndex": 2
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 0,
+              "street": "Pl. d'Espanya",
+              "location": {
+                "lat": 41.3751,
+                "lon": 2.1497
+              },
+              "geometryIndex": 3
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Espanya",
+            "location": {
+              "lat": 41.375,
+              "lon": 2.149
+            },
+            "stationId": "TMB:ESPANYA",
+            "realtimeId": "322"
+          },
+          "to": {
+            "name": "Diagonal",
+            "location": {
+              "lat": 41.3963,
+              "lon": 2.1601
+            },
+            "stationId": "TMB:DIAGONAL",
+            "realtimeId": "328"
+          },
+          "start": 1796404500000,
+          "end": 1796405160000,
+          "distanceM": 4815,
+          "geometry": "opi|mAogdbCvQojQg^wiRw|AomM_yFnhCg|JnsEgqHv}Ho~GfqH",
+          "line": "L3",
+          "headsign": "Trinitat Nova",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Poble Sec",
+              "location": {
+                "lat": 41.3747,
+                "lon": 2.1584
+              },
+              "stationId": "TMB:POBLE_SEC",
+              "at": 1796404595000
+            },
+            {
+              "name": "Paral·lel",
+              "location": {
+                "lat": 41.3752,
+                "lon": 2.1683
+              },
+              "stationId": "TMB:PARALLEL",
+              "at": 1796404690000
+            },
+            {
+              "name": "Drassanes",
+              "location": {
+                "lat": 41.3767,
+                "lon": 2.1757
+              },
+              "stationId": "TMB:DRASSANES",
+              "at": 1796404780000
+            },
+            {
+              "name": "Liceu",
+              "location": {
+                "lat": 41.3807,
+                "lon": 2.1735
+              },
+              "stationId": "TMB:LICEU",
+              "at": 1796404870000
+            },
+            {
+              "name": "Catalunya",
+              "location": {
+                "lat": 41.3868,
+                "lon": 2.1701
+              },
+              "stationId": "TMB:CATALUNYA",
+              "at": 1796404970000
+            },
+            {
+              "name": "Passeig de Gràcia",
+              "location": {
+                "lat": 41.3917,
+                "lon": 2.165
+              },
+              "stationId": "TMB:PASSEIG_DE_GRACIA",
+              "at": 1796405065000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Diagonal",
+            "location": {
+              "lat": 41.3963,
+              "lon": 2.1601
+            },
+            "stationId": "TMB:DIAGONAL",
+            "realtimeId": "328"
+          },
+          "to": {
+            "name": "Diagonal",
+            "location": {
+              "lat": 41.3958,
+              "lon": 2.1614
+            },
+            "stationId": "TMB:DIAGONAL",
+            "realtimeId": "526"
+          },
+          "start": 1796405160000,
+          "end": 1796405314000,
+          "distanceM": 122,
+          "geometry": "wcs}mAg}ybCnKod@vQwj@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 55,
+              "instruction": "TRANSFER_STATION · Diagonal L3 → L5",
+              "location": {
+                "lat": 41.3963,
+                "lon": 2.1601
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "stairs",
+              "distanceM": 67,
+              "instruction": "Stairs down to L5",
+              "location": {
+                "lat": 41.3961,
+                "lon": 2.1607
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "instruction": "Platform L5 → Vall d'Hebron",
+              "location": {
+                "lat": 41.3958,
+                "lon": 2.1614
+              },
+              "geometryIndex": 2
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Diagonal",
+            "location": {
+              "lat": 41.3958,
+              "lon": 2.1614
+            },
+            "stationId": "TMB:DIAGONAL",
+            "realtimeId": "526"
+          },
+          "to": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.4048,
+              "lon": 2.1756
+            },
+            "stationId": "TMB:SAGRADA_FAMILIA",
+            "realtimeId": "530"
+          },
+          "start": 1796405400000,
+          "end": 1796405620000,
+          "distanceM": 1551,
+          "geometry": "odr}mAon|bCgfFwhKgjIwlN",
+          "line": "L5",
+          "headsign": "Vall d'Hebron",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Verdaguer",
+              "location": {
+                "lat": 41.3995,
+                "lon": 2.1677
+              },
+              "stationId": "TMB:VERDAGUER",
+              "at": 1796405510000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.4041,
+              "lon": 2.1762
+            },
+            "stationId": "TMB:SAGRADA_FAMILIA",
+            "realtimeId": "530"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.4036,
+              "lon": 2.1744
+            }
+          },
+          "start": 1796405620000,
+          "end": 1796405832000,
+          "distanceM": 197,
+          "geometry": "gkb~mAokycC~p@n}@wQ~p@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 122,
+              "street": "Carrer de la Marina",
+              "location": {
+                "lat": 41.4041,
+                "lon": 2.1762
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 75,
+              "street": "Carrer de Provença",
+              "location": {
+                "lat": 41.4033,
+                "lon": 2.1752
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.4036,
+                "lon": 2.1744
+              },
+              "geometryIndex": 2
+            }
+          ]
+        }
+      ],
+      "summary": "L3 » L5",
+      "planner": "tmb-planner"
+    },
+    {
+      "id": "it_68fe034734d8",
+      "departure": 1796403900000,
+      "arrival": 1796405899000,
+      "durationS": 1999,
+      "walkDistanceM": 700,
+      "transfers": 1,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.3778,
+              "lon": 2.1458
+            }
+          },
+          "to": {
+            "name": "Espanya",
+            "location": {
+              "lat": 41.375,
+              "lon": 2.149
+            },
+            "stationId": "TMB:ESPANYA",
+            "realtimeId": "322"
+          },
+          "start": 1796403900000,
+          "end": 1796404312000,
+          "distanceM": 536,
+          "geometry": "o_o|mAo_~aC~{BwnC_XgpAvcAwQ",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 294,
+              "street": "Carrer de Tarragona",
+              "location": {
+                "lat": 41.3778,
+                "lon": 2.1458
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 117,
+              "street": "Plaça d'Espanya",
+              "location": {
+                "lat": 41.3758,
+                "lon": 2.1481
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 125,
+              "street": "Gran Via de les Corts Catalanes",
+              "location": {
+                "lat": 41.3762,
+                "lon": 2.1494
+              },
+              "geometryIndex": 2
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 0,
+              "street": "Pl. d'Espanya",
+              "location": {
+                "lat": 41.3751,
+                "lon": 2.1497
+              },
+              "geometryIndex": 3
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Espanya",
+            "location": {
+              "lat": 41.375,
+              "lon": 2.149
+            },
+            "stationId": "TMB:ESPANYA",
+            "realtimeId": "322"
+          },
+          "to": {
+            "name": "Passeig de Gràcia",
+            "location": {
+              "lat": 41.3917,
+              "lon": 2.165
+            },
+            "stationId": "TMB:PASSEIG_DE_GRACIA",
+            "realtimeId": "327"
+          },
+          "start": 1796404500000,
+          "end": 1796405065000,
+          "distanceM": 4160,
+          "geometry": "opi|mAogdbCvQojQg^wiRw|AomM_yFnhCg|JnsEgqHv}H",
+          "line": "L3",
+          "headsign": "Trinitat Nova",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Poble Sec",
+              "location": {
+                "lat": 41.3747,
+                "lon": 2.1584
+              },
+              "stationId": "TMB:POBLE_SEC",
+              "at": 1796404595000
+            },
+            {
+              "name": "Paral·lel",
+              "location": {
+                "lat": 41.3752,
+                "lon": 2.1683
+              },
+              "stationId": "TMB:PARALLEL",
+              "at": 1796404690000
+            },
+            {
+              "name": "Drassanes",
+              "location": {
+                "lat": 41.3767,
+                "lon": 2.1757
+              },
+              "stationId": "TMB:DRASSANES",
+              "at": 1796404780000
+            },
+            {
+              "name": "Liceu",
+              "location": {
+                "lat": 41.3807,
+                "lon": 2.1735
+              },
+              "stationId": "TMB:LICEU",
+              "at": 1796404870000
+            },
+            {
+              "name": "Catalunya",
+              "location": {
+                "lat": 41.3868,
+                "lon": 2.1701
+              },
+              "stationId": "TMB:CATALUNYA",
+              "at": 1796404970000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Passeig de Gràcia",
+            "location": {
+              "lat": 41.3917,
+              "lon": 2.165
+            },
+            "stationId": "TMB:PASSEIG_DE_GRACIA",
+            "realtimeId": "327"
+          },
+          "to": {
+            "name": "Passeig de Gràcia",
+            "location": {
+              "lat": 41.3921,
+              "lon": 2.1655
+            },
+            "stationId": "TMB:PASSEIG_DE_GRACIA",
+            "realtimeId": "217"
+          },
+          "start": 1796405065000,
+          "end": 1796405262000,
+          "distanceM": 61,
+          "geometry": "gdj}mAooccC_Xg^",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 61,
+              "instruction": "TRANSFER_STATION · Passeig de Gràcia L3 → L2",
+              "location": {
+                "lat": 41.3917,
+                "lon": 2.165
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.3921,
+                "lon": 2.1655
+              },
+              "geometryIndex": 1
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Passeig de Gràcia",
+            "location": {
+              "lat": 41.3921,
+              "lon": 2.1655
+            },
+            "stationId": "TMB:PASSEIG_DE_GRACIA",
+            "realtimeId": "217"
+          },
+          "to": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.4048,
+              "lon": 2.1756
+            },
+            "stationId": "TMB:SAGRADA_FAMILIA",
+            "realtimeId": "221"
+          },
+          "start": 1796405460000,
+          "end": 1796405760000,
+          "distanceM": 2206,
+          "geometry": "g}j}mAwndcCwgD_pR_kHwkG_dIneG",
+          "line": "L2",
+          "headsign": "Badalona Pompeu Fabra",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Tetuan",
+              "location": {
+                "lat": 41.3948,
+                "lon": 2.1755
+              },
+              "stationId": "TMB:TETUAN",
+              "at": 1796405560000
+            },
+            {
+              "name": "Monumental",
+              "location": {
+                "lat": 41.3996,
+                "lon": 2.1798
+              },
+              "stationId": "TMB:MONUMENTAL",
+              "at": 1796405660000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.4048,
+              "lon": 2.1756
+            },
+            "stationId": "TMB:SAGRADA_FAMILIA",
+            "realtimeId": "221"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.4036,
+              "lon": 2.1744
+            }
+          },
+          "start": 1796405760000,
+          "end": 1796405899000,
+          "distanceM": 103,
+          "geometry": "wwb~mA_mwcCvj@~p@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 103,
+              "street": "Carrer de Sardenya",
+              "location": {
+                "lat": 41.4043,
+                "lon": 2.1752
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.4036,
+                "lon": 2.1744
+              },
+              "geometryIndex": 1
+            }
+          ]
+        }
+      ],
+      "summary": "L3 » L2",
+      "planner": "tmb-planner"
+    },
+    {
+      "id": "it_8dfa1f18e75d",
+      "departure": 1796403900000,
+      "arrival": 1796405939000,
+      "durationS": 2039,
+      "walkDistanceM": 453,
+      "transfers": 1,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.3778,
+              "lon": 2.1458
+            }
+          },
+          "to": {
+            "name": "Espanya",
+            "location": {
+              "lat": 41.3756,
+              "lon": 2.1478
+            },
+            "stationId": "TMB:ESPANYA",
+            "realtimeId": "126"
+          },
+          "start": 1796403900000,
+          "end": 1796404128000,
+          "distanceM": 297,
+          "geometry": "o_o|mAo_~aCfpAo}@fw@o}@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 167,
+              "street": "Carrer de Tarragona",
+              "location": {
+                "lat": 41.3778,
+                "lon": 2.1458
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 130,
+              "street": "Carrer de la Creu Coberta",
+              "location": {
+                "lat": 41.3765,
+                "lon": 2.1468
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 0,
+              "street": "Creu Coberta",
+              "location": {
+                "lat": 41.3756,
+                "lon": 2.1478
+              },
+              "geometryIndex": 2
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Espanya",
+            "location": {
+              "lat": 41.3756,
+              "lon": 2.1478
+            },
+            "stationId": "TMB:ESPANYA",
+            "realtimeId": "126"
+          },
+          "to": {
+            "name": "Universitat",
+            "location": {
+              "lat": 41.3857,
+              "lon": 2.1636
+            },
+            "stationId": "TMB:UNIVERSITAT",
+            "realtimeId": "129"
+          },
+          "start": 1796404440000,
+          "end": 1796404720000,
+          "distanceM": 1744,
+          "geometry": "_vj|mAo|abCozDguKolFowHgmEwkG",
+          "line": "L1",
+          "headsign": "Fondo",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Rocafort",
+              "location": {
+                "lat": 41.3786,
+                "lon": 2.1543
+              },
+              "stationId": "TMB:ROCAFORT",
+              "at": 1796404540000
+            },
+            {
+              "name": "Urgell",
+              "location": {
+                "lat": 41.3824,
+                "lon": 2.1593
+              },
+              "stationId": "TMB:URGELL",
+              "at": 1796404630000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Universitat",
+            "location": {
+              "lat": 41.3857,
+              "lon": 2.1636
+            },
+            "stationId": "TMB:UNIVERSITAT",
+            "realtimeId": "129"
+          },
+          "to": {
+            "name": "Universitat",
+            "location": {
+              "lat": 41.386,
+              "lon": 2.1641
+            },
+            "stationId": "TMB:UNIVERSITAT",
+            "realtimeId": "215"
+          },
+          "start": 1796404720000,
+          "end": 1796404941000,
+          "distanceM": 53,
+          "geometry": "gm~|mA_x`cCwQg^",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 53,
+              "instruction": "TRANSFER_STATION · Universitat L1 → L2",
+              "location": {
+                "lat": 41.3857,
+                "lon": 2.1636
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.386,
+                "lon": 2.1641
+              },
+              "geometryIndex": 1
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Universitat",
+            "location": {
+              "lat": 41.386,
+              "lon": 2.1641
+            },
+            "stationId": "TMB:UNIVERSITAT",
+            "realtimeId": "215"
+          },
+          "to": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.4048,
+              "lon": 2.1756
+            },
+            "stationId": "TMB:SAGRADA_FAMILIA",
+            "realtimeId": "221"
+          },
+          "start": 1796405340000,
+          "end": 1796405800000,
+          "distanceM": 2894,
+          "geometry": "_`_}mAgwacCg|JovAwgD_pR_kHwkG_dIneG",
+          "line": "L2",
+          "headsign": "Badalona Pompeu Fabra",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Passeig de Gràcia",
+              "location": {
+                "lat": 41.3921,
+                "lon": 2.1655
+              },
+              "stationId": "TMB:PASSEIG_DE_GRACIA",
+              "at": 1796405470000
+            },
+            {
+              "name": "Tetuan",
+              "location": {
+                "lat": 41.3948,
+                "lon": 2.1755
+              },
+              "stationId": "TMB:TETUAN",
+              "at": 1796405580000
+            },
+            {
+              "name": "Monumental",
+              "location": {
+                "lat": 41.3996,
+                "lon": 2.1798
+              },
+              "stationId": "TMB:MONUMENTAL",
+              "at": 1796405690000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.4048,
+              "lon": 2.1756
+            },
+            "stationId": "TMB:SAGRADA_FAMILIA",
+            "realtimeId": "221"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.4036,
+              "lon": 2.1744
+            }
+          },
+          "start": 1796405800000,
+          "end": 1796405939000,
+          "distanceM": 103,
+          "geometry": "wwb~mA_mwcCvj@~p@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 103,
+              "street": "Carrer de Sardenya",
+              "location": {
+                "lat": 41.4043,
+                "lon": 2.1752
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.4036,
+                "lon": 2.1744
+              },
+              "geometryIndex": 1
+            }
+          ]
+        }
+      ],
+      "summary": "L1 » L2",
+      "planner": "tmb-planner"
+    }
+  ],
+  "source": "tmb-planner",
+  "fetchedAt": 1796403900000
+}

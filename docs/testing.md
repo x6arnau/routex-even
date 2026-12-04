@@ -52,7 +52,9 @@ tests/
 
 ## 2. Unit tests – navigation engine (Vitest)
 
-All engine modules are pure TypeScript with an injected clock (`now()`) and injected location stream, so tests use `vi.useFakeTimers()` and synthetic fixes. Geometry helpers are tested with real Barcelona coordinates so metre-level maths is checked at 41.4° N.
+All engine modules are pure TypeScript: every event carries `now`, so engine tests pass times explicitly and feed synthetic fixes (no fake timers). Fake timers or an injected clock are only for runtime tests (`tests/unit/runtime/ticker.test.ts` drives the ticker with `FakeClock` and a manual `wake()`). Geometry helpers are tested with real Barcelona coordinates so metre-level maths is checked at 41.4° N.
+
+Implemented so far (slice 2): `tests/unit/engine/progress.test.ts` (P1–P4, P8, P9, fix acceptance), `timing.test.ts` (dead reckoning with and without stop times, A1–A3, A5, T1–T4, T7), `journey.test.ts` (J1–J3, key effects, replay determinism = engine scenario 25), `journey-guards.test.ts` (J11–J15: stale data never drives the state machine), `tests/unit/runtime/app.test.ts` (runtime wiring, menu tap guard, gpsWait planning origin), `purity.test.ts` (no `Date.now`/`new Date`/`fetch`/storage/DOM/SDK in `src/engine/**`), `tests/unit/dev/mock-gps.test.ts`, `tests/unit/runtime/ticker.test.ts`, `tests/unit/store/places.test.ts` and `tests/unit/gallery/build-gallery.test.ts` (engine-replayed view snapshots in `tests/fixtures/screens/`; regenerate with `npx vitest run tests/unit/gallery -u`).
 
 Default tunables (from the brief; tests import them from the same config object so a tuning change updates the tests):
 
@@ -161,6 +163,11 @@ Underground progress comes from scheduled / iMetro times plus manual confirmatio
 | J8 | Cold restore while `ON_BOARD` but the scheduled arrival has passed | Moves to `EXITING` (or `TRANSFER`) and asks for confirmation |
 | J9 | `FOREGROUND_EXIT` / `FOREGROUND_ENTER` from opening the contextual menu | No state change, no teardown |
 | J10 | End route (menu itemID 5) | Journey cleared from storage; S1 shown |
+| J11 | `EXITING` → `WALK` (click, fix or `EXIT_TIMEOUT_S`) with the last fix from before going underground | Walk progress starts at the exit (`s = 0`); fixes at the exit stay in `WALK` (no false `ARRIVED`) |
+| J12 | `WAITING` entered after the scheduled departure with no realtime (late, or poll failed underground) | No target (never a past time); no assumed boarding on ticks; the next `arrivals` with a reachable train sets the target; click still boards |
+| J13 | Leaving `ARRIVED` by click / `back` within `ARRIVED_GPS_OFF_S`, or after `ARRIVED_IDLE_S` | `IDLE` with `setLocationMode(off)` |
+| J14 | Late `/plan` answer for a cancelled destination; `/walk` answer for an old request | `ignored` (request id mismatch); a matching `/walk` resets that leg's maneuver stages |
+| J15 | `destinationSelected` with a fix older than `PLAN_FIX_MAX_AGE_S` | `ignored` unless `useCached` and the fix is ≤ `PLAN_FIX_CACHED_MAX_S` old |
 
 ### 2.8 Other engine and view checks
 
@@ -271,31 +278,38 @@ Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/s
 
 ### 4.1 Mock GPS replay (dev only)
 
-`src/location/mock-gps.ts` replaces the SDK location stream when URL parameters are present. It is only bundled when `import.meta.env.DEV` is true; a build check asserts the production bundle contains no `mockGps` string. Proposed parameters:
+`src/location/mock-gps.ts` replaces the SDK location stream when `mockGps` (or `lat`+`lng`) is set; the fake clock, the fixture client and the scenario replay live in `src/dev/`. All of it is reached only through `if (import.meta.env.DEV) await import(...)`, and `scripts/check-bundle.ts` fails the build if the dev sentinel reaches `dist/`. Parameters (implemented in `src/dev/params.ts`):
 
 | Param | Example | Meaning |
 |---|---|---|
-| `mockGps` | `sants-sagrada` | Replay `tests/fixtures/traces/<id>.json` (served by Vite in dev); `route` = synthesize a walk along the active walk leg at 1.4 m/s with ±5 m noise |
-| `speed` | `4` | Playback multiplier (1 = real time) |
+| `scenario` | `espanya-sagrada` | Load `tests/fixtures/scenarios/<id>.json` (start time, origin, destination, seeds); implies `fixtures=client` |
+| `mockGps` | `route` | `route` = walk the active walk leg at 1.4 m/s with seeded ±5 m noise (silent underground); `static`; any other value = replay `tests/fixtures/traces/<id>.json` |
+| `speed` | `12` | Fake-clock multiplier (1 = real time, 0 = frozen) |
 | `lat`, `lng`, `acc` | `41.3791,2.1402,8` | Static fix instead of a trace |
-| `now` | `2026-12-04T08:30:00+01:00` | Fake clock start (so recorded planner/iMetro fixtures stay "in the future") |
-| `fixtures` | `1` | Worker client asks the Worker to answer from recorded fixtures (`X-Routex-Fixture` header or a dev-only Worker var) |
-| `gpsGap` | `120-180` | Drop fixes between those trace seconds (tunnel / GPS loss) |
+| `now` | `2026-12-04T08:30:00+01:00` | Fake clock start (default: the scenario start) |
+| `fixtures` | `client` | The **client** answers from `tests/fixtures/expected/**` (`src/dev/fixture-client.ts`); the Worker is not involved and has no fixture mode (no `X-Routex-Fixture` header) |
+| `latency`, `hold`, `fail`, `net` | `fail=plan:UPSTREAM_ERROR` | Fixture client: delay, never answer a route, fail a route, `net=offline` |
+| `seedPlaces` | `demo` | Seed Home, Work and the scenario destination (recents) |
+| `checkpoint` | `onboard-getoff`, `ON_BOARD` | Replay the scenario through the real engine to that point, freeze the clock, render; logs `checkpoint reached=<id>` |
+| `seed` | `7` | Mock GPS noise seed |
+| `gpsGap` | `120-180` | Drop fixes between those seconds after the clock start (tunnel / GPS loss) |
 | `heading` | `off` | Strip `heading` from fixes to test the north-up fallback |
-| `offroute` | `150` | Inject a deviation after N metres, to exercise reroute |
+| `offroute` | `150` | 40 m perpendicular excursion after N metres, to exercise reroute (slice 5) |
 
-The same set is listed in [architecture §11.1](./architecture.md#111-mock-gps-and-clock-locationmock-gpsts).
+The same set is listed in [architecture §11.1](./architecture.md#111-mock-gps-clock-and-fixtures-locationmock-gpsts-srcdev).
 
-The same parameters work in QR sideload (the dev server serves the traces), which is how routes are rehearsed on hardware at a desk.
+The same parameters will work in QR sideload once the Settings dev panel mirrors them (slice 8).
 
 ### 4.2 Running
 
 ```bash
-# Terminal 1 – app + Worker (Worker in fixture mode)
-npm run dev
+# One command: starts Vite if needed, launches the simulator per scenario and language,
+# drives it through the automation API and saves screenshots to tests/hud/out/<id>/<lang>/
+npm run test:hud -- --scenario happy-path --lang es,en
 
-# Terminal 2 – simulator with automation, replaying a trace 4× faster
-evenhub-simulator "http://localhost:5173/?mockGps=sants-sagrada&speed=4&now=2026-12-04T08:30:00%2B01:00&fixtures=1" --automation-port 9898
+# By hand – app (fixtures come from the client, no Worker needed in slice 2)
+npm run dev
+evenhub-simulator "http://localhost:5173/?scenario=espanya-sagrada&mockGps=route&speed=12&seedPlaces=demo" --automation-port 9898
 
 # Probe
 curl http://127.0.0.1:9898/api/ping
@@ -304,7 +318,7 @@ curl "http://127.0.0.1:9898/api/console?since_id=0"
 curl -X POST http://127.0.0.1:9898/api/input -H "Content-Type: application/json" -d '{"action":"click"}'
 ```
 
-`tests/hud/run-hud.mjs` automates this: start processes → wait for the app's readiness log line (`[routex] ready`, proposed) via `GET /api/console` (input is dropped before the first capture container exists) → run scenarios → kill the simulator (there is no shutdown endpoint).
+`tests/hud/run-hud.ts` automates this: start processes → wait for `[routex] ready` via `GET /api/console` (input is dropped before the first capture container exists) → run the scenario → kill the simulator (there is no shutdown endpoint). Scenarios key off `[routex] screen=<id>[:variant] gen=<n>`, `frame-complete`, `state=<NAME>` and `checkpoint reached=<id>`.
 
 ### 4.3 Scenarios
 
@@ -312,6 +326,8 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 
 | Scenario | Steps (`POST /api/input`) | Assert |
 |---|---|---|
+| **Happy path** (`happy-path`, implemented) | `scenario=espanya-sagrada&mockGps=route&speed=12&seedPlaces=demo`: `click` boot → `down` + `click` Recent → `click` the destination → `click` option 1 → mock GPS walks → `click` on S6, S7, S9, S7 → the ride, exit and final walk run by themselves | Screen order S12 → S1 → S2 → S3 → S4 → S6 → S7 → S8 → S9 → S7 → S8 → S10 → S4 → S11 (variants allowed); a lit screenshot of every new screen; no console errors |
+| **Gallery** (`gallery`, implemented) | `gallery=1`, `click` per item | Every builder variant plus the engine-produced `<checkpoint>:engine` views (`tests/fixtures/screens/*.json`) render lit |
 | Boot | — | No console errors; something lit; `screen=S1`; first-run copy on S12 if no Home saved |
 | Root exit | `double_click` on S1 | `shutDownPageContainer(1)` called (console) |
 | Destinations | `click` "Saved places" → `down`×2 → `click` | S2 → S3 with ≤ 3 options |

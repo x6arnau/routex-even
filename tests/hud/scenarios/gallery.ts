@@ -39,7 +39,7 @@ export const gallery: Scenario = {
       const id = match[2];
       const title = match[3];
       await sleep(SETTLE_MS);
-      const name = id.replace(':', '-');
+      const name = id.replace(/:/g, '-');
       const raw = await ctx.shot(name);
       const lit = litPixels(raw);
       if (lit === 0) throw new Error(`gallery item ${i} (${id}) rendered nothing`);

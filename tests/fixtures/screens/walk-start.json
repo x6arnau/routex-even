@@ -1,0 +1,48 @@
+{
+  "id": "walk-start",
+  "title": "S4 Walk to Espanya (engine)",
+  "state": "WALK",
+  "view": {
+    "now": 1796403925000,
+    "remainingM": 502,
+    "remainingS": 386,
+    "maneuver": {
+      "type": "turn",
+      "direction": "left",
+      "distanceM": 260,
+      "street": "Plaça d'Espanya",
+      "stage": "far"
+    },
+    "currentStreet": "Carrer de Tarragona",
+    "thenManeuver": {
+      "type": "turn",
+      "direction": "right",
+      "street": "Gran Via de les Corts Catalanes"
+    },
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "card": 0,
+    "banner": null,
+    "headingSource": "gps",
+    "gps": {
+      "state": "ok",
+      "accuracyM": 9
+    },
+    "destination": {
+      "relativeDeg": -100,
+      "absoluteDeg": 39,
+      "distanceM": 3737
+    },
+    "minimap": {
+      "status": "ready",
+      "png": null
+    },
+    "screen": "walk",
+    "nextTrain": {
+      "line": "L3",
+      "station": "Espanya",
+      "at": 1796404500000,
+      "realtime": false
+    }
+  }
+}

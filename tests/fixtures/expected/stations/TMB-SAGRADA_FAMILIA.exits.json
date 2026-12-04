@@ -1,0 +1,40 @@
+{
+  "data": [
+    {
+      "id": "TMB:SAGRADA_FAMILIA:1",
+      "stationId": "TMB:SAGRADA_FAMILIA",
+      "name": "Provença",
+      "location": {
+        "lat": 41.4041,
+        "lon": 2.1762
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:SAGRADA_FAMILIA:2",
+      "stationId": "TMB:SAGRADA_FAMILIA",
+      "name": "Marina",
+      "location": {
+        "lat": 41.405,
+        "lon": 2.1765
+      },
+      "kind": "escalator",
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:SAGRADA_FAMILIA:3",
+      "stationId": "TMB:SAGRADA_FAMILIA",
+      "name": "Sardenya",
+      "location": {
+        "lat": 41.4044,
+        "lon": 2.1733
+      },
+      "kind": "stairs",
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796403900000
+}

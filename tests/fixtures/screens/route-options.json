@@ -1,0 +1,45 @@
+{
+  "id": "route-options",
+  "title": "S3 Route options (engine)",
+  "state": "READY",
+  "view": {
+    "screen": "routeOptions",
+    "now": 1796403905000,
+    "variant": "options",
+    "place": "Basílica de la Sagrada Família",
+    "options": [
+      {
+        "durationS": 1932,
+        "lines": [
+          "L3",
+          "L5"
+        ],
+        "walkS": 778,
+        "walkM": 855,
+        "arrival": 1796405832000
+      },
+      {
+        "durationS": 1999,
+        "lines": [
+          "L3",
+          "L2"
+        ],
+        "walkS": 748,
+        "walkM": 700,
+        "arrival": 1796405899000
+      },
+      {
+        "durationS": 2039,
+        "lines": [
+          "L1",
+          "L2"
+        ],
+        "walkS": 588,
+        "walkM": 453,
+        "arrival": 1796405939000
+      }
+    ],
+    "source": "TMB",
+    "updatedAt": 1796403900000
+  }
+}

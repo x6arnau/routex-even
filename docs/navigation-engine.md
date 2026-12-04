@@ -1,6 +1,6 @@
 # Routex – Navigation engine
 
-**Status:** Draft v0.1 — 2026-12-04. Design only; no engine code exists yet.
+**Status:** Draft v0.2 — 2026-12-04. Slice 2 implements the skeleton: `src/engine/{config,types,geo,progress,timing,alerts,journey}.ts` with transitions #1–6, 12–13, 15, 17–18, 21–25, 27 and 32 (the rest are rejected as `ignored` until their slice lands).
 
 The navigation engine turns a chosen `Itinerary` plus a live stream of location fixes, real-time arrivals, service alerts and clock ticks into a **journey state**, a **HUD view model** and **alerts**. Everything the glasses show during a journey comes from here.
 
@@ -14,7 +14,7 @@ Related docs: [architecture](./architecture.md) · [data sources](./data-sources
 
 - **Pure TypeScript**, no React, no SDK imports, no `fetch`, no `Date.now()`, no `localStorage`. It runs identically in the WebView, in unit tests and in a replay harness.
 - A **reducer with effects**: `step(state, event) → { state, effects, view, alerts }`. The clock is an input (`event.now`), never read inside.
-- Lives in `src/engine/` (planned):
+- Lives in `src/engine/` (`offroute.ts` and `heading.ts` arrive in slice 5):
 
 | File | Responsibility |
 |---|---|
@@ -46,7 +46,7 @@ Related docs: [architecture](./architecture.md) · [data sources](./data-sources
 | `JourneyState` | `store/journey-store.ts` (persistence), phone UI | Serializable; see [§18](#18-persistence-and-resume) |
 | `HudViewModel` | `glasses/view.ts` + `glasses/screens/*.ts` | Locale-neutral: message keys + params; `i18n/es.ts` / `en.ts` resolve the strings. The view diffs it and sends only changed containers |
 | `EngineAlert[]` | `glasses/screens/*` banner slot | Visual only (no speaker on G2, no push notifications) |
-| `Effect[]` | Engine shell in `glasses/session.ts` | `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` |
+| `Effect[]` | Effect runner `src/runtime/runner.ts` (results come back as engine events stamped with the injected clock; location modes via `src/runtime/location-mode.ts`) | `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` |
 
 ### 1.4 What the engine does not do
 
@@ -55,7 +55,7 @@ Related docs: [architecture](./architecture.md) · [data sources](./data-sources
 - No step-free routing, best-carriage advice, crowding or fares (not in v1).
 - **Not an emergency-routing tool.** Copy and behaviour must never suggest otherwise (Even Hub review rule).
 
-### 1.5 Engine-internal types (planned, not API)
+### 1.5 Engine-internal types (not API; implemented in `src/engine/types.ts`)
 
 These live in `engine/` (or `glasses/types.ts` for the view model). They are internal and are **not** fields of the Worker API.
 
@@ -74,10 +74,10 @@ type EngineEvent =
   | { type: 'tick'; now: number }
   | { type: 'fix'; now: number; fix: AppLocation }
   | { type: 'compass'; now: number; headingDeg: number; accuracyDeg?: number }
-  | { type: 'destinationSelected'; now: number; place: Place }
-  | { type: 'planResult'; now: number; itineraries: Itinerary[] } | { type: 'planError'; now: number; code: string }
+  | { type: 'destinationSelected'; now: number; place: Place; useCached?: boolean } // useCached: gpsWait "use last position"
+  | { type: 'planResult'; now: number; requestId: number; itineraries: Itinerary[] } | { type: 'planError'; now: number; requestId: number; code: string }
   | { type: 'routeChosen'; now: number; itineraryId: string }
-  | { type: 'walkResult'; now: number; legIndex: number; route: WalkRoute } | { type: 'walkError'; now: number; code: string }
+  | { type: 'walkResult'; now: number; requestId: number; legIndex: number; route: WalkRoute } | { type: 'walkError'; now: number; requestId: number; code: string }
   | { type: 'stationData'; now: number; stationId: string; exits?: StationExit[]; transfers?: TransferInfo[] }
   | { type: 'arrivals'; now: number; key: string; arrivals: Arrival[]; stale?: boolean } | { type: 'arrivalsError'; now: number; key: string }
   | { type: 'alerts'; now: number; alerts: ServiceAlert[] }
@@ -90,6 +90,18 @@ type EngineEvent =
 ```
 
 `AppLocation`, `Place`, `Itinerary`, `Leg`, `Maneuver`, `WalkRoute`, `StationExit`, `Arrival`, `TransferInfo`, `ServiceAlert` are the canonical types from `shared/types.ts` (see [architecture](./architecture.md)).
+
+Implementation notes (slice 2):
+
+- The engine never imports the SDK: a fix is the engine's own `Fix` type, structurally identical to `AppLocation`. `step()` returns `{ state, effects, alerts, ignored? }`; the HUD view model is built outside the reducer by `buildView(state, ctx)` in `src/glasses/view.ts`, and `screenForState()` in `journey.ts` holds the state → screen table of §2.1.
+- An event that is not valid in the current state returns `ignored` with the **same** state object and no effects (testing J3).
+- Leg index: in `WALK` / `AT_STATION` / `EXITING`, `legIndex` is the walk leg (in `EXITING`, the street walk about to start); in `WAITING` / `ON_BOARD` / `TRANSFER` it is the `SUBWAY` leg waited for or ridden (in `TRANSFER`, the next one).
+- On-board stops (§11): `reached` = largest *i* with `est_i ≤ now`, `left` = largest *i* with `est_i + DWELL_S ≤ now`. *Stops remaining* = `n − reached` (stops still to arrive at, alighting stop included, so `7 paradas` right after boarding at Espanya); the get-off alert fires when `left ≥ n − 1` (or at boarding for `n = 1`).
+- `routeChosen` prefetches station data for every station of the chosen itinerary (boarding, transfers, alighting), so exits and transfer hints are known before going underground.
+- **Request ids.** `fetchPlan` and `fetchWalk` effects carry a `requestId` from a counter in `JourneyState` (`reqSeq`, kept across journeys); the runner echoes it in `planResult` / `planError` / `walkResult` / `walkError`. The engine accepts a plan answer only for the pending `planReq` and a walk answer only for the pending request of that leg (`walkReq[legIndex]`); anything else (a plan cancelled with double-tap, a /walk of an earlier itinerary) is `ignored`. A replaced walk leg also drops that leg's announced maneuver stages (#9).
+- **Planning origin (#1).** `destinationSelected` plans from the last good (else last) fix only if it is at most `PLAN_FIX_MAX_AGE_S` old; with `useCached` (the user accepted it on gpsWait) up to `PLAN_FIX_CACHED_MAX_S`. Otherwise the event is `ignored`, and the runtime asks for a one-shot fix and shows gpsWait if it does not answer within 1 s ([HUD S12](./hud-design.md)). `planOrigin()` in `journey.ts` is shared by both sides.
+- **Walk progress seed.** Entering `WALK` (#4, #25 by click, fix or `EXIT_TIMEOUT_S`) seeds `s` from the last fix only when it is at most `FIX_MAX_AGE_S` old and within `max(OFFROUTE_MIN_M, accuracy)` of the leg; otherwise `s = 0` (the leg start, i.e. the exit). A fix from before going underground would otherwise project anywhere on the final leg and, with monotonic progress, cause a false `ARRIVED`.
+- **Location off when leaving `ARRIVED` (#32)** by click, `back` or `ARRIVED_IDLE_S`: `setLocationMode(off)` is emitted if the stream is still on (left within `ARRIVED_GPS_OFF_S`).
 
 ---
 
@@ -165,7 +177,7 @@ stateDiagram-v2
 
 | # | State | Event | Guard | Next state | Side effects |
 |---|---|---|---|---|---|
-| 1 | `IDLE` | `destinationSelected` | — | `PLANNING` | `fetchPlan(from = last good fix, to = place, time = now)`; add place to recents (shell) |
+| 1 | `IDLE` | `destinationSelected` | fix ≤ `PLAN_FIX_MAX_AGE_S` old (or ≤ `PLAN_FIX_CACHED_MAX_S` with `useCached`) | `PLANNING` | `fetchPlan(requestId, from = last good fix, to = place, time = now)`; add place to recents (shell) |
 | 2 | `PLANNING` | `planResult` | ≥ 1 itinerary | `READY` | Keep first 3; `pollAlerts(lines of all options)` once |
 | 3 | `PLANNING` | `planResult` / `planError` | 0 itineraries or error | `IDLE` | Alert `plan_failed` (S12 error) |
 | 4 | `READY` | `routeChosen` | first leg `WALK`, distance to boarding entrance > `APPROACH_M` | `WALK` | `setLocationMode(high)`; `fetchWalk` for leg 0 if it has no usable `steps`; `fetchStationData(board station)`; `persist`; start alerts poll |
@@ -198,7 +210,7 @@ stateDiagram-v2
 | 29 | (start) | `restore` | `savedAt` ≤ `RESUME_MAX_AGE_H` and journey not finished | `PAUSED` | S12 "Resuming route" |
 | 30 | `PAUSED` | first fresh `fix`, or `RESTORE_WAIT_S` elapsed | — | reconciled state ([§18.3](#183-reconciliation-on-resume)) | `persist`; restart cadences for that state |
 | 31 | `PAUSED` | `restore` | stale (last arrival + `RESUME_GRACE_S` < now) | `IDLE` | `persist(cleared)`; S1 with "Route ended" note |
-| 32 | `ARRIVED` | `confirm` / `back` / `ARRIVED_IDLE_S` | — | `IDLE` | — |
+| 32 | `ARRIVED` | `confirm` / `back` / `ARRIVED_IDLE_S` | — | `IDLE` | `setLocationMode(off)` if still on |
 | 33 | Any | `alerts` | matching alert not seen yet ([§16](#16-service-alert-matching)) | (unchanged) | Alert `service_alert` |
 
 Menu items 1 (Overview) and 4 (Alerts) are HUD-local view toggles and never reach the engine.
@@ -469,7 +481,7 @@ Any of:
 
 ### 10.2 Target departure
 
-`targetDeparture` = the earliest matching arrival with `at ≥ now − 30 s` that the user can still reach (in `WAITING`, reachable = `at ≥ now`). It is re-evaluated on each `arrivals` event; once locked it only moves if that train disappears from the feed before its time (then the next one) or on menu "Next train".
+`targetDeparture` = the earliest matching arrival with `at ≥ now − 30 s` that the user can still reach (in `WAITING`, reachable = `at ≥ now`). Without a matching realtime arrival the scheduled `leg.start` is used, but only if it is itself reachable: entering `WAITING` after the planned departure with no realtime data (late, or the poll failed underground) leaves **no target**, so boarding is never assumed (#18) from a train that left before the user got there. The next `arrivals` answer with a reachable train sets the target; until then the user boards by click (#17). It is re-evaluated on each `arrivals` event; once locked it only moves if that train disappears from the feed before its time (then the next one) or on menu "Next train".
 
 ### 10.3 `WAITING → ON_BOARD`
 
@@ -684,7 +696,7 @@ The same reconciliation runs on `resumeGap` (iOS/Android suspension without a ki
 
 ## 19. Tunables
 
-All defaults live in one `engine/config.ts` object (planned) so tests and the replay harness can override them.
+All defaults live in one `engine/config.ts` object (`DEFAULT_CONFIG`) so tests and the replay harness can override them.
 
 | Name | Default | Unit | Used in | Source / rationale |
 |---|---|---|---|---|
@@ -696,6 +708,9 @@ All defaults live in one `engine/config.ts` object (planned) so tests and the re
 | `LOCATION_UNDERGROUND_INTERVAL_S` | 5 | s | §2.1 | Medium-accuracy stream in `WAITING`/`ON_BOARD`/`TRANSFER`, only to detect surfacing (battery) |
 | `MAX_WALK_SPEED_MPS` | 8 | m/s | §3.1 | Jump rejection |
 | `JUMP_CONFIRM_FIXES` | 3 | fixes | §3.1 | Accept a real jump |
+| `PLAN_FIX_MAX_AGE_S` | 60 | s | §1.5, #1 | Oldest fix a /plan starts from without asking (assumption: a minute of walking is < 100 m) |
+| `PLAN_FIX_CACHED_MAX_S` | 300 | s | §1.5, #1 | Cached fix the user may accept on gpsWait ([HUD S12](./hud-design.md) "≤ 5 min") |
+| `GPS_WAIT_USE_LAST_S` | 30 | s | HUD S12 | gpsWait offers "use last position" after this long |
 | `WALK_SPEED_DEFAULT_MPS` | 1.3 | m/s | §3.3 | Typical walking pace |
 | `SNAP_LOOKAHEAD_M` | 100 | m | §4.2 | Search window |
 | `SNAP_BACKTRACK_PENALTY` | 0.5 | m/m | §4.2 | Prefer forward progress |

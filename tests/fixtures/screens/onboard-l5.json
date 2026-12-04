@@ -1,0 +1,31 @@
+{
+  "id": "onboard-l5",
+  "title": "S8 On board L5 (engine)",
+  "state": "ON_BOARD",
+  "view": {
+    "now": 1796405400000,
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "banner": null,
+    "card": 0,
+    "screen": "onBoard",
+    "line": "L5",
+    "nextStop": "Verdaguer",
+    "stopsRemaining": 2,
+    "alightStop": "Sagrada Família",
+    "alightAt": 1796405620000,
+    "progress": {
+      "stops": 3,
+      "position": 0
+    },
+    "remainingStops": [
+      "Verdaguer",
+      "Sagrada Família"
+    ],
+    "exit": {
+      "name": "Provença",
+      "kind": "elevator",
+      "accessible": true
+    }
+  }
+}

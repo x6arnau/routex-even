@@ -506,7 +506,7 @@ Heading-source priority, evaluated on every location update:
 | RealMapCN | 2×2 tiles, changed-only sends, 4 px / 6° redraw thresholds, ~3 s walking map cadence, reroute after ~4 s off-route and ≥ 15 s between reroutes, text fallback | <https://github.com/jiangmuran/amap-hud-g2> |
 | Waypoint (London) | 3 alternatives, 8 saved places, 4 h journey recovery, rail boarding needs confirmation | <https://github.com/hridaya423/waypoint-g2> |
 | SubwayQuickExit (Seoul) | Live arrivals every 20 s, Worker hides keys | <https://github.com/KimUJeon/SubwayQuickExit> |
-| Simple Transit | Timetable dead-reckoning; dev URL params lat/lng/now/ff (Routex names `ff` `speed`, [architecture §11.1](./architecture.md#111-mock-gps-and-clock-locationmock-gpsts)) | <https://github.com/dragonautilus/simple-transit> |
+| Simple Transit | Timetable dead-reckoning; dev URL params lat/lng/now/ff (Routex names `ff` `speed`, [architecture §11.1](./architecture.md#111-mock-gps-clock-and-fixtures-locationmock-gpsts-srcdev)) | <https://github.com/dragonautilus/simple-transit> |
 | even-g2-notes | Image/text timing measurements (SDK 0.0.13) | <https://github.com/nickustinov/even-g2-notes> |
 
 The awesome-even-realities-g2 index lists about 50 navigation/transit apps and none for Catalunya/TMB/FGC (**Unverified**: count as reported on 2026-12-04, re-check before quoting; <https://github.com/pangoleen/awesome-even-realities-g2>).

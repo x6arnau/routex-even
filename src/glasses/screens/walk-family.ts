@@ -2,7 +2,7 @@
 // between them is text upgrades only. Text-only mode (S4t) swaps the arrow image for a glyph at
 // the start of `instr` and adds `foot` with the destination bearing (hud-design §13).
 import type { ManeuverType, TurnDirection } from '../../../shared/types';
-import { t, type Lang, type MessageKey } from '../../i18n';
+import { msg, resolve, t, type Lang, type MessageKey, type Msg } from '../../i18n';
 import { formatCardinal, formatDistance, formatDuration, relativeArrow } from '../../i18n/format';
 import { ARROW_GLYPH, arrowKindFor, arrowKindForBearing, arrowKindForStage, type ArrowKind } from '../../map/arrows';
 import { LAYOUT_WALK, LAYOUT_WALK_NO_MINIMAP, LAYOUT_WALK_TEXT } from '../layouts';
@@ -22,25 +22,30 @@ const MANEUVER_KEY: Record<TurnDirection, MessageKey> = {
   uturn: 'man.uturn',
 };
 
-/** Full instruction (banner card 2, `near` stage): generated from type + direction + street. */
-export function instructionText(lang: Lang, m: { type: ManeuverType; direction?: TurnDirection; street?: string }, place = ''): string {
+/** The full instruction as a message (banners keep Msg, screens resolve it). */
+export function maneuverMsg(m: { type: ManeuverType; direction?: TurnDirection; street?: string }, place = ''): Msg {
   const street = m.street ? abbreviateStreet(m.street) : '';
   switch (m.type) {
     case 'depart':
-      return t(lang, 'man.depart', { street });
+      return msg('man.depart', { street });
     case 'stairs':
-      return t(lang, 'man.stairs');
+      return msg('man.stairs');
     case 'elevator':
-      return t(lang, 'man.elevator');
+      return msg('man.elevator');
     case 'enter_station':
-      return t(lang, 'man.enterStation', { entrance: street });
+      return msg('man.enterStation', { entrance: street });
     case 'exit_station':
-      return t(lang, 'man.exitStation', { exit: street });
+      return msg('man.exitStation', { exit: street });
     case 'arrive':
-      return t(lang, 'man.arrive', { place: m.street ?? place });
+      return msg('man.arrive', { place: m.street ?? place });
     default:
-      return t(lang, MANEUVER_KEY[m.direction ?? 'straight'], { street });
+      return msg(MANEUVER_KEY[m.direction ?? 'straight'], { street });
   }
+}
+
+/** Full instruction (banner card 2, `near` stage): generated from type + direction + street. */
+export function instructionText(lang: Lang, m: { type: ManeuverType; direction?: TurnDirection; street?: string }, place = ''): string {
+  return resolve(lang, maneuverMsg(m, place));
 }
 
 /** `Luego → C/ d'Aragó`. */

@@ -1,0 +1,6 @@
+{
+  "capturedAt": "2026-12-04T18:05:00+01:00",
+  "provider": "tmb-planner",
+  "synthetic": true,
+  "generator": "scripts/make-synthetic-journey.ts"
+}

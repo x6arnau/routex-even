@@ -1,0 +1,38 @@
+{
+  "id": "transfer",
+  "title": "S9 Transfer at Diagonal (engine)",
+  "state": "TRANSFER",
+  "view": {
+    "now": 1796405190000,
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "banner": null,
+    "card": 0,
+    "screen": "transfer",
+    "fromLine": "L3",
+    "toLine": "L5",
+    "headsign": "Vall d'Hebron",
+    "arrivals": [
+      {
+        "at": 1796405400000,
+        "realtime": true
+      },
+      {
+        "at": 1796405640000,
+        "realtime": true
+      },
+      {
+        "at": 1796405880000,
+        "realtime": true
+      }
+    ],
+    "hint": {
+      "es": "Sigue L5 · baja escaleras",
+      "en": "Follow L5 · stairs down"
+    },
+    "walkMin": 3,
+    "source": "curated",
+    "updatedAt": 1796405190000,
+    "status": "only_just"
+  }
+}

@@ -5,7 +5,12 @@
   "version": "0.1.0",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
-  "permissions": [],
+  "permissions": [
+    {
+      "name": "location",
+      "desc": "Uses your position to plan routes, give walking turn-by-turn directions and show nearby metro arrivals."
+    }
+  ],
   "supported_languages": [
     "es",
     "en"

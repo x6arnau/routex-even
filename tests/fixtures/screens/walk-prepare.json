@@ -1,0 +1,48 @@
+{
+  "id": "walk-prepare",
+  "title": "S4 Walk: turn ahead (engine)",
+  "state": "WALK",
+  "view": {
+    "now": 1796403974000,
+    "remainingM": 442,
+    "remainingS": 339,
+    "maneuver": {
+      "type": "turn",
+      "direction": "left",
+      "distanceM": 199,
+      "street": "Plaça d'Espanya",
+      "stage": "prepare"
+    },
+    "currentStreet": "Carrer de Tarragona",
+    "thenManeuver": {
+      "type": "turn",
+      "direction": "right",
+      "street": "Gran Via de les Corts Catalanes"
+    },
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "card": 0,
+    "banner": null,
+    "headingSource": "gps",
+    "gps": {
+      "state": "ok",
+      "accuracyM": 12
+    },
+    "destination": {
+      "relativeDeg": -101,
+      "absoluteDeg": 38,
+      "distanceM": 3748
+    },
+    "minimap": {
+      "status": "ready",
+      "png": null
+    },
+    "screen": "walk",
+    "nextTrain": {
+      "line": "L3",
+      "station": "Espanya",
+      "at": 1796404500000,
+      "realtime": false
+    }
+  }
+}
