@@ -1,0 +1,23 @@
+{
+  "data": [
+    {
+      "line": "L6",
+      "headsign": "Sarrià",
+      "platform": "GR1",
+      "at": 1796414853000,
+      "realtime": true,
+      "source": "fgc-gtfsrt"
+    },
+    {
+      "line": "L6",
+      "headsign": "Sarrià",
+      "platform": "GR1",
+      "at": 1796415345000,
+      "realtime": true,
+      "source": "fgc-gtfsrt"
+    }
+  ],
+  "source": "fgc-gtfsrt",
+  "fetchedAt": 1796414692000,
+  "sourceUpdatedAt": 1796414582000
+}

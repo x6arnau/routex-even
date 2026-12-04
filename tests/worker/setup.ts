@@ -5,6 +5,7 @@
 import { beforeEach } from 'vitest';
 import { resetMemoryCache } from '../../server/lib/cache';
 import { resetRateLimits } from '../../server/lib/rate-limit';
+import { resetSnapshotState } from '../../server/lib/snapshot';
 
 const store = new Map<string, Response>();
 
@@ -32,4 +33,5 @@ beforeEach(() => {
   store.clear();
   resetMemoryCache();
   resetRateLimits();
+  resetSnapshotState();
 });

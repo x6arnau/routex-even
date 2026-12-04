@@ -6,12 +6,14 @@ import { HttpError, notFound } from './lib/errors';
 import { requestContext } from './lib/middleware';
 import { registerHealth } from './routes/health';
 import { registerPlan } from './routes/plan';
+import { registerRealtime } from './routes/realtime';
 import { registerStations } from './routes/stations';
 import type { AppEnv } from './types';
 
 const v1 = new Hono<AppEnv>();
 registerHealth(v1);
 registerPlan(v1);
+registerRealtime(v1);
 registerStations(v1);
 
 const app = new Hono<AppEnv>();

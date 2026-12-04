@@ -1,0 +1,39 @@
+{
+  "data": [
+    {
+      "line": "L5",
+      "headsign": "Vall d'Hebron",
+      "track": "1",
+      "at": 1796414694000,
+      "realtime": true,
+      "source": "tmb-imetro"
+    },
+    {
+      "line": "L5",
+      "headsign": "Cornellà Centre",
+      "track": "2",
+      "at": 1796414710000,
+      "realtime": true,
+      "source": "tmb-imetro"
+    },
+    {
+      "line": "L5",
+      "headsign": "Vall d'Hebron",
+      "track": "1",
+      "at": 1796414879000,
+      "realtime": true,
+      "source": "tmb-imetro"
+    },
+    {
+      "line": "L5",
+      "headsign": "Cornellà Centre",
+      "track": "2",
+      "at": 1796414916000,
+      "realtime": true,
+      "source": "tmb-imetro"
+    }
+  ],
+  "source": "tmb-imetro",
+  "fetchedAt": 1796414692000,
+  "sourceUpdatedAt": 1796414692560
+}

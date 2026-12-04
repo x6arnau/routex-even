@@ -1,0 +1,15 @@
+{
+  "capturedAt": "2026-12-04T21:04:52+01:00",
+  "provider": "fgc-gtfsrt",
+  "licence": "CC BY 4.0 (FGC)",
+  "headerTimestamp": 1796414582,
+  "entities": 63,
+  "bytes": 21754,
+  "prefixBytesSeen": 0,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4956",
+    "x-ratelimit-reset": "2026-12-05 00:00:00+00:00"
+  },
+  "synthetic": false
+}

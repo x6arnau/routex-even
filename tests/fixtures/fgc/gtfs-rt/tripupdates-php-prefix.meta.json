@@ -1,0 +1,10 @@
+{
+  "capturedAt": "2026-12-04T13:33:30+01:00",
+  "provider": "fgc-gtfsrt",
+  "licence": "CC BY 4.0 (FGC)",
+  "headerTimestamp": 1796387582,
+  "prefixBytes": 1367,
+  "bytes": 25167,
+  "note": "Real capture from the 2026-12-04 open-check probe: 1,366 bytes of PHP warning HTML plus a newline before the protobuf (the protobuf starts at byte 1,367)",
+  "synthetic": false
+}

@@ -1,0 +1,12 @@
+{
+  "capturedAt": "2026-12-04T21:04:51+01:00",
+  "url": "https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/trip-updates-gtfs_realtime/records?limit=1",
+  "provider": "fgc-ods",
+  "status": 200,
+  "headers": {
+    "x-ratelimit-limit": "5000",
+    "x-ratelimit-remaining": "4957",
+    "x-ratelimit-reset": "2026-12-05 00:00:00+00:00"
+  },
+  "synthetic": false
+}

@@ -1,0 +1,47 @@
+{
+  "data": [
+    {
+      "line": "L7",
+      "headsign": "Av. Tibidabo",
+      "platform": "PR1",
+      "at": 1796414700000,
+      "realtime": true,
+      "source": "fgc-gtfsrt"
+    },
+    {
+      "line": "L6",
+      "headsign": "Sarrià",
+      "platform": "PR1",
+      "at": 1796414718000,
+      "realtime": true,
+      "source": "fgc-gtfsrt"
+    },
+    {
+      "line": "L6",
+      "headsign": "Barcelona - Plaça Catalunya",
+      "platform": "PR2",
+      "at": 1796415043000,
+      "realtime": true,
+      "source": "fgc-gtfsrt"
+    },
+    {
+      "line": "L7",
+      "headsign": "Barcelona - Plaça Catalunya",
+      "platform": "PR2",
+      "at": 1796415045000,
+      "realtime": true,
+      "source": "fgc-gtfsrt"
+    },
+    {
+      "line": "L6",
+      "headsign": "Sarrià",
+      "platform": "PR1",
+      "at": 1796415210000,
+      "realtime": true,
+      "source": "fgc-gtfsrt"
+    }
+  ],
+  "source": "fgc-gtfsrt",
+  "fetchedAt": 1796414692000,
+  "sourceUpdatedAt": 1796414582000
+}

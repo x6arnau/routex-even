@@ -1,0 +1,11 @@
+{
+  "capturedAt": "2026-12-04T21:04:52+01:00",
+  "url": "https://api.tmb.cat/v1/itransit/metro/estacions?estacions=518",
+  "provider": "tmb-imetro",
+  "status": 200,
+  "label": "Sants Estació L5",
+  "codes": [
+    "518"
+  ],
+  "synthetic": false
+}
