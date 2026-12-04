@@ -1,0 +1,51 @@
+{
+  "meta": {
+    "id": "l8-probe",
+    "synthetic": false,
+    "source": "TMB Planner, recorded 2026-12-04T19:56:03+01:00"
+  },
+  "start": "2026-12-04T20:02:00+01:00",
+  "origin": {
+    "name": "Plaça d'Espanya",
+    "location": {
+      "lat": 41.375,
+      "lon": 2.149
+    }
+  },
+  "destination": {
+    "id": "icgc:address:41.35750,2.03530",
+    "name": "Molí Nou",
+    "label": "Molí Nou - Ciutat Cooperativa, Sant Boi de Llobregat",
+    "location": {
+      "lat": 41.3575,
+      "lon": 2.0353
+    },
+    "municipality": "Sant Boi de Llobregat",
+    "kind": "toponym",
+    "source": "icgc"
+  },
+  "plan": "l8-probe",
+  "stations": [
+    "FGC:ML",
+    "FGC:PE"
+  ],
+  "seed": {
+    "places": {
+      "favourites": []
+    },
+    "recents": [
+      {
+        "id": "icgc:address:41.35750,2.03530",
+        "name": "Molí Nou",
+        "label": "Molí Nou - Ciutat Cooperativa, Sant Boi de Llobregat",
+        "location": {
+          "lat": 41.3575,
+          "lon": 2.0353
+        },
+        "municipality": "Sant Boi de Llobregat",
+        "kind": "toponym",
+        "source": "icgc"
+      }
+    ]
+  }
+}

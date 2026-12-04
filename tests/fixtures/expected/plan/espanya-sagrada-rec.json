@@ -1,0 +1,566 @@
+{
+  "data": [
+    {
+      "id": "it_b9f75a233eb8",
+      "departure": 1796411053000,
+      "arrival": 1796412275000,
+      "durationS": 1222,
+      "walkDistanceM": 565,
+      "transfers": 1,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.3778,
+              "lon": 2.1458
+            }
+          },
+          "to": {
+            "name": "Tarragona",
+            "location": {
+              "lat": 41.378493,
+              "lon": 2.145336
+            },
+            "realtimeId": "320",
+            "stationId": "TMB:6660320"
+          },
+          "start": 1796411053000,
+          "end": 1796411234000,
+          "distanceM": 135,
+          "geometry": "{~n|mA{~}aCoAbB_DzE{@z@Sf@kCrDSf@oAcBSSSS?S{@?{@cBg@{@g@{@oAcB{@cBSSnAcBS{@S?_Nn_@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 84,
+              "street": "Carrer de Tarragona",
+              "location": {
+                "lat": 41.3777997,
+                "lon": 2.1457997
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 51,
+              "street": "Aragó",
+              "location": {
+                "lat": 41.378255,
+                "lon": 2.145858
+              },
+              "geometryIndex": 20
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Tarragona",
+            "location": {
+              "lat": 41.378493,
+              "lon": 2.145336
+            },
+            "realtimeId": "320",
+            "stationId": "TMB:6660320"
+          },
+          "to": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.381598,
+              "lon": 2.140992
+            },
+            "realtimeId": "319",
+            "stationId": "TMB:6660319"
+          },
+          "start": 1796411249000,
+          "end": 1796411325000,
+          "distanceM": 502,
+          "geometry": "sjp|mAcb}aC_aCzjDkCrD_DjHcBrDkHfTwBfE_DbGsDbGoZ~a@",
+          "line": "L3",
+          "headsign": "Zona Universitària",
+          "agency": "TMB",
+          "intermediateStops": [],
+          "entrance": {
+            "id": "TMB:6660320:32004",
+            "stationId": "TMB:6660320",
+            "name": "Aragó",
+            "location": {
+              "lat": 41.378245,
+              "lon": 2.146084
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.381598,
+              "lon": 2.140992
+            },
+            "realtimeId": "319",
+            "stationId": "TMB:6660319"
+          },
+          "to": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "start": 1796411340000,
+          "end": 1796411385000,
+          "distanceM": 189,
+          "geometry": "klv|mA{rtaCneBnd@",
+          "steps": [
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 189,
+              "instruction": "L3 - L5",
+              "location": {
+                "lat": 41.381598,
+                "lon": 2.140992
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.379955,
+                "lon": 2.140398
+              },
+              "geometryIndex": 1
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "to": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "start": 1796411576000,
+          "end": 1796412053000,
+          "distanceM": 3879,
+          "geometry": "{es|mAkmsaCgc@kdAsDkHcBsDoAcBsD{EgEgEg@g@oFsDwG_D_DcBgh@cQsDoAwGsDoA{@wBoAgEgE_DkCoAwBk{BsdD??gaAcwAcLoPsg@gr@sD{EoFkHs|BwgD??_dDkzEg|@{pAos@seAkR_XgaAovA??_q@_`AcLoP_N{ToFsIwL{O_IoK_IoKoZgc@kHcL_IgOkH{OwGcQcGcQ{EwQgEkRkC_N{@{E_XgdBwBcLcBoFkC_IoAkCwBgEcB_D_Xo_@??_pHcwK",
+          "line": "L5",
+          "headsign": "Vall d'Hebron",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Entença",
+              "location": {
+                "lat": 41.384467,
+                "lon": 2.145619
+              },
+              "realtimeId": "519",
+              "stationId": "TMB:6660519",
+              "at": 1796411651000
+            },
+            {
+              "name": "Hospital Clínic",
+              "location": {
+                "lat": 41.388608,
+                "lon": 2.151081
+              },
+              "realtimeId": "520",
+              "stationId": "TMB:6660520",
+              "at": 1796411742000
+            },
+            {
+              "name": "Diagonal",
+              "location": {
+                "lat": 41.394435,
+                "lon": 2.15883
+              },
+              "realtimeId": "521",
+              "stationId": "TMB:6660328",
+              "at": 1796411841000
+            },
+            {
+              "name": "Verdaguer",
+              "location": {
+                "lat": 41.398952,
+                "lon": 2.167089
+              },
+              "realtimeId": "522",
+              "stationId": "TMB:6660427",
+              "at": 1796411955000
+            }
+          ],
+          "exit": {
+            "id": "TMB:6660216:21601",
+            "stationId": "TMB:6660216",
+            "name": "Mallorca - Marina",
+            "location": {
+              "lat": 41.403871,
+              "lon": 2.175745
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.4036,
+              "lon": 2.1744
+            }
+          },
+          "start": 1796412068000,
+          "end": 1796412275000,
+          "distanceM": 241,
+          "geometry": "kza~mAsitcCkHc|AfEsXR?bBjCsDr]?Rg@z@bBfEnAbBz@nF",
+          "steps": [
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 125,
+              "instruction": "L5 - L2",
+              "location": {
+                "lat": 41.403835,
+                "lon": 2.173618
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "exit_station",
+              "distanceM": 36,
+              "street": "Mallorca - Marina",
+              "location": {
+                "lat": 41.403985,
+                "lon": 2.175106
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "elevator",
+              "distanceM": 8,
+              "location": {
+                "lat": 41.4038796,
+                "lon": 2.1755158
+              },
+              "geometryIndex": 2
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 42,
+              "street": "Carrer de la Marina",
+              "location": {
+                "lat": 41.4038298,
+                "lon": 2.1754445
+              },
+              "geometryIndex": 4
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 30,
+              "location": {
+                "lat": 41.4039186,
+                "lon": 2.174951
+              },
+              "geometryIndex": 5
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.4036,
+                "lon": 2.1744
+              },
+              "geometryIndex": 10
+            }
+          ]
+        }
+      ],
+      "summary": "L3 » L5",
+      "planner": "tmb-planner"
+    },
+    {
+      "id": "it_a3a8384d33d3",
+      "departure": 1796411010000,
+      "arrival": 1796412439000,
+      "durationS": 1429,
+      "walkDistanceM": 1024,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.3778,
+              "lon": 2.1458
+            }
+          },
+          "to": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "start": 1796411010000,
+          "end": 1796411725000,
+          "distanceM": 783,
+          "geometry": "{~n|mA{~}aCoAbB_DzE{@z@Sf@kCrDSf@o_@bj@{@bBwB~C{@z@g@z@{@nA_DfEka@zm@{@z@z@nA_DzE{@nAoAnA{Tj\\oAvB{EvG{@bBcBbBoAvB{@z@oAnAcBjC_IrI_D~CoAvBSRwBjCkCrDg@nA{@nAcBjC{@z@nAvBwBz@?????Swo@fm@neBnd@",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 361,
+              "street": "Carrer de Tarragona",
+              "location": {
+                "lat": 41.3777997,
+                "lon": 2.1457997
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 126,
+              "street": "Plaça dels Països Catalans",
+              "location": {
+                "lat": 41.3800387,
+                "lon": 2.1427267
+              },
+              "geometryIndex": 23
+            },
+            {
+              "type": "enter_station",
+              "distanceM": 296,
+              "street": "Pl. Països Catalans / Numància / Ambulatori",
+              "location": {
+                "lat": 41.380815,
+                "lon": 2.14173
+              },
+              "geometryIndex": 43,
+              "instruction": "L3 - L5"
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "to": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "start": 1796411740000,
+          "end": 1796412217000,
+          "distanceM": 3879,
+          "geometry": "{es|mAkmsaCgc@kdAsDkHcBsDoAcBsD{EgEgEg@g@oFsDwG_D_DcBgh@cQsDoAwGsDoA{@wBoAgEgE_DkCoAwBk{BsdD??gaAcwAcLoPsg@gr@sD{EoFkHs|BwgD??_dDkzEg|@{pAos@seAkR_XgaAovA??_q@_`AcLoP_N{ToFsIwL{O_IoK_IoKoZgc@kHcL_IgOkH{OwGcQcGcQ{EwQgEkRkC_N{@{E_XgdBwBcLcBoFkC_IoAkCwBgEcB_D_Xo_@??_pHcwK",
+          "line": "L5",
+          "headsign": "Vall d'Hebron",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Entença",
+              "location": {
+                "lat": 41.384467,
+                "lon": 2.145619
+              },
+              "realtimeId": "519",
+              "stationId": "TMB:6660519",
+              "at": 1796411815000
+            },
+            {
+              "name": "Hospital Clínic",
+              "location": {
+                "lat": 41.388608,
+                "lon": 2.151081
+              },
+              "realtimeId": "520",
+              "stationId": "TMB:6660520",
+              "at": 1796411906000
+            },
+            {
+              "name": "Diagonal",
+              "location": {
+                "lat": 41.394435,
+                "lon": 2.15883
+              },
+              "realtimeId": "521",
+              "stationId": "TMB:6660328",
+              "at": 1796412005000
+            },
+            {
+              "name": "Verdaguer",
+              "location": {
+                "lat": 41.398952,
+                "lon": 2.167089
+              },
+              "realtimeId": "522",
+              "stationId": "TMB:6660427",
+              "at": 1796412119000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660319:31901",
+            "stationId": "TMB:6660319",
+            "name": "Pl. Països Catalans / Numància / Ambulatori",
+            "location": {
+              "lat": 41.380946,
+              "lon": 2.141664
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          },
+          "exit": {
+            "id": "TMB:6660216:21601",
+            "stationId": "TMB:6660216",
+            "name": "Mallorca - Marina",
+            "location": {
+              "lat": 41.403871,
+              "lon": 2.175745
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.4036,
+              "lon": 2.1744
+            }
+          },
+          "start": 1796412232000,
+          "end": 1796412439000,
+          "distanceM": 241,
+          "geometry": "kza~mAsitcCkHc|AfEsXR?bBjCsDr]?Rg@z@bBfEnAbBz@nF",
+          "steps": [
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 125,
+              "instruction": "L5 - L2",
+              "location": {
+                "lat": 41.403835,
+                "lon": 2.173618
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "exit_station",
+              "distanceM": 36,
+              "street": "Mallorca - Marina",
+              "location": {
+                "lat": 41.403985,
+                "lon": 2.175106
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "elevator",
+              "distanceM": 8,
+              "location": {
+                "lat": 41.4038796,
+                "lon": 2.1755158
+              },
+              "geometryIndex": 2
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 42,
+              "street": "Carrer de la Marina",
+              "location": {
+                "lat": 41.4038298,
+                "lon": 2.1754445
+              },
+              "geometryIndex": 4
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 30,
+              "location": {
+                "lat": 41.4039186,
+                "lon": 2.174951
+              },
+              "geometryIndex": 5
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.4036,
+                "lon": 2.1744
+              },
+              "geometryIndex": 10
+            }
+          ]
+        }
+      ],
+      "summary": "L5",
+      "planner": "tmb-planner"
+    }
+  ],
+  "source": "tmb-planner",
+  "fetchedAt": 1796410562000
+}

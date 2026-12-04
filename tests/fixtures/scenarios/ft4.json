@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "id": "ft4",
+    "synthetic": false,
+    "source": "TMB Planner, recorded 2026-12-04T19:56:01+01:00"
+  },
+  "start": "2026-12-04T20:02:00+01:00",
+  "origin": {
+    "name": "Liceu",
+    "location": {
+      "lat": 41.3814,
+      "lon": 2.1731
+    }
+  },
+  "destination": {
+    "id": "icgc:address:41.41050,2.13680",
+    "name": "Av. Tibidabo",
+    "label": "Avinguda del Tibidabo, Barcelona",
+    "location": {
+      "lat": 41.4105,
+      "lon": 2.1368
+    },
+    "municipality": "Barcelona",
+    "kind": "address",
+    "source": "icgc"
+  },
+  "plan": "ft4",
+  "stations": [
+    "FGC:GR",
+    "FGC:TB",
+    "TMB:6660325",
+    "TMB:6660329",
+    "TMB:6660331"
+  ],
+  "seed": {
+    "places": {
+      "favourites": []
+    },
+    "recents": [
+      {
+        "id": "icgc:address:41.41050,2.13680",
+        "name": "Av. Tibidabo",
+        "label": "Avinguda del Tibidabo, Barcelona",
+        "location": {
+          "lat": 41.4105,
+          "lon": 2.1368
+        },
+        "municipality": "Barcelona",
+        "kind": "address",
+        "source": "icgc"
+      }
+    ]
+  }
+}

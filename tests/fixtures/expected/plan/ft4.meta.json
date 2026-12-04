@@ -1,0 +1,7 @@
+{
+  "capturedAt": "2026-12-04T19:56:01+01:00",
+  "provider": "tmb-planner",
+  "synthetic": false,
+  "raw": "tests/fixtures/tmb/planner/ft4.json",
+  "generator": "scripts/record-fixtures.ts"
+}

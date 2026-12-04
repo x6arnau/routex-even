@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-12-04T19:56:02+01:00",
+  "requestTime": "2026-12-04T20:02:00+01:00",
+  "url": "https://api.tmb.cat/v1/planner/plan?fromPlace=41.379050,2.139600&toPlace=41.288500,2.071600&date=12-04-2026&time=08%3A02pm&arriveBy=false&mode=SUBWAY,WALK&maxWalkDistance=1500&showIntermediateStops=true",
+  "provider": "tmb-planner",
+  "status": 200,
+  "label": "FT5 Sants Estació → Aeroport T1 (L5 → L9S)",
+  "from": {
+    "lat": 41.37905,
+    "lon": 2.1396
+  },
+  "to": {
+    "lat": 41.2885,
+    "lon": 2.0716
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660216:21601",
+      "stationId": "TMB:6660216",
+      "name": "Mallorca - Marina",
+      "location": {
+        "lat": 41.403871,
+        "lon": 2.175745
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660216:52312",
+      "stationId": "TMB:6660216",
+      "name": "Plaça de la Sagrada Família",
+      "location": {
+        "lat": 41.403429,
+        "lon": 2.173408
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660216:52301",
+      "stationId": "TMB:6660216",
+      "name": "Provença / Avinguda Gaudí",
+      "location": {
+        "lat": 41.404497,
+        "lon": 2.174222
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660216:52311",
+      "stationId": "TMB:6660216",
+      "name": "Sardenya",
+      "location": {
+        "lat": 41.40369,
+        "lon": 2.173068
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}

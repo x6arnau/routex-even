@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-12-04T19:56:02+01:00",
+  "requestTime": "2026-12-04T20:02:00+01:00",
+  "url": "https://api.tmb.cat/v1/planner/plan?fromPlace=41.377800,2.145800&toPlace=41.403600,2.174400&date=12-04-2026&time=08%3A02pm&arriveBy=false&mode=SUBWAY,WALK&maxWalkDistance=1500&showIntermediateStops=true",
+  "provider": "tmb-planner",
+  "status": 200,
+  "label": "Hotel Plaça d'Espanya → Sagrada Família (recorded)",
+  "from": {
+    "lat": 41.3778,
+    "lon": 2.1458
+  },
+  "to": {
+    "lat": 41.4036,
+    "lon": 2.1744
+  }
+}

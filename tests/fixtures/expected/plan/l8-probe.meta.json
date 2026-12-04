@@ -1,0 +1,7 @@
+{
+  "capturedAt": "2026-12-04T19:56:03+01:00",
+  "provider": "tmb-planner",
+  "synthetic": false,
+  "raw": "tests/fixtures/tmb/planner/l8-probe.json",
+  "generator": "scripts/record-fixtures.ts"
+}

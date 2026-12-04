@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-12-04T19:56:01+01:00",
+  "requestTime": "2026-12-04T20:02:00+01:00",
+  "url": "https://api.tmb.cat/v1/planner/plan?fromPlace=41.381400,2.173100&toPlace=41.410500,2.136800&date=12-04-2026&time=08%3A02pm&arriveBy=false&mode=SUBWAY,WALK&maxWalkDistance=1500&showIntermediateStops=true",
+  "provider": "tmb-planner",
+  "status": 200,
+  "label": "FT4 Liceu → Av. Tibidabo (L3 + FGC L7)",
+  "from": {
+    "lat": 41.3814,
+    "lon": 2.1731
+  },
+  "to": {
+    "lat": 41.4105,
+    "lon": 2.1368
+  }
+}

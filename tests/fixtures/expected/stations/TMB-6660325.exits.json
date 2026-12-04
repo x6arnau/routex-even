@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660325:32501",
+      "stationId": "TMB:6660325",
+      "name": "La Rambla / Mercat de la Boqueria",
+      "location": {
+        "lat": 41.38202,
+        "lon": 2.172469
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660325:32511",
+      "stationId": "TMB:6660325",
+      "name": "La Rambla / Mercat de la Boqueria",
+      "location": {
+        "lat": 41.382015,
+        "lon": 2.172621
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660325:32521",
+      "stationId": "TMB:6660325",
+      "name": "La Rambla / Teatre Liceu",
+      "location": {
+        "lat": 41.380925,
+        "lon": 2.173559
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660325:32531",
+      "stationId": "TMB:6660325",
+      "name": "La Rambla / Teatre Liceu",
+      "location": {
+        "lat": 41.380865,
+        "lon": 2.173445
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}

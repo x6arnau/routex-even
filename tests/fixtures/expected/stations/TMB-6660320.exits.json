@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660320:32004",
+      "stationId": "TMB:6660320",
+      "name": "Aragó",
+      "location": {
+        "lat": 41.378245,
+        "lon": 2.146084
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660320:32001",
+      "stationId": "TMB:6660320",
+      "name": "Elisi",
+      "location": {
+        "lat": 41.378615,
+        "lon": 2.144759
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660320:32003",
+      "stationId": "TMB:6660320",
+      "name": "Tarragona",
+      "location": {
+        "lat": 41.377859,
+        "lon": 2.145762
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:6660320:32002",
+      "stationId": "TMB:6660320",
+      "name": "València",
+      "location": {
+        "lat": 41.378898,
+        "lon": 2.145125
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410562000,
+  "sourceUpdatedAt": 1796256000000
+}

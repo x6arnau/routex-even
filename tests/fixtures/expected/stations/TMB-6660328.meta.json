@@ -1,0 +1,6 @@
+{
+  "capturedAt": "2026-12-04T19:56:03+01:00",
+  "provider": "tmb-transit",
+  "synthetic": false,
+  "generator": "scripts/record-fixtures.ts"
+}

@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "id": "TMB:6660329:32901",
+      "stationId": "TMB:6660329",
+      "name": "Gran de Gràcia / Astúries",
+      "location": {
+        "lat": 41.402585,
+        "lon": 2.152678
+      },
+      "kind": "mixed",
+      "accessible": true,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796410561000,
+  "sourceUpdatedAt": 1796256000000
+}
