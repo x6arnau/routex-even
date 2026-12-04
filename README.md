@@ -4,7 +4,7 @@
 
 Routex is a navigation app for the [Even Realities G2](https://www.evenrealities.com/) smart glasses. It plans a walking + metro journey across Barcelona's metro network, then guides you through it on the glasses HUD: turn-by-turn on foot, which entrance to take, when the next train leaves, how many stops are left, where to change and which exit to use. You don't need to take out your phone.
 
-> **Status: design phase (Draft v0.1, 2026-12-04).** No feature code exists yet. This README describes the planned v1. The design docs live in [`docs/`](docs/README.md).
+> **Status: in implementation (v1, 2026-12-04).** The HUD, the navigation engine and the Worker (planner + stations) run in the simulator with mocked GPS; see [Project status](#project-status). The design docs live in [`docs/`](docs/README.md).
 
 ## What it does
 
@@ -69,25 +69,20 @@ Extras (also in v1):
 | --- | --- |
 | **Glasses HUD** | Raw `@evenrealities/even_hub_sdk` 0.0.16 (TypeScript). Direct container rendering, no framework. Text measured with `@evenrealities/pretext` |
 | **Phone UI** | React 19 + Vite + Tailwind CSS + [`even-toolkit`](https://github.com/fabioglimb/even-toolkit): search, saved places, route preview, settings, licences |
-| **Navigation engine** | Plain-TS journey state machine (`IDLE → … → WALK → AT_STATION → WAITING → ON_BOARD → … → ARRIVED`), route snapping, off-route detection, heading, alerts and timing (planned, `src/engine/`) |
+| **Navigation engine** | Plain-TS journey state machine (`IDLE → … → WALK → AT_STATION → WAITING → ON_BOARD → … → ARRIVED`), route snapping, off-route detection, heading, alerts and timing (`src/engine/`) |
 | **Map rendering** | [ICGC ContextMaps](https://www.icgc.cat/en/Tools-and-viewers/Viewers/ContextMaps) vector tiles (OpenFreeMap fallback), decoded with `@mapbox/vector-tile` + `pbf`, drawn on an OffscreenCanvas and quantized to 4-bit greyscale for 288×144 image containers (planned, `src/map/`) |
-| **Backend proxy** | [Hono](https://hono.dev/) on Cloudflare Workers. It holds the TMB keys, caches responses and normalizes every provider into one API (planned, `server/`) |
+| **Backend proxy** | [Hono](https://hono.dev/) on Cloudflare Workers. It holds the TMB keys, caches responses and normalizes every provider into one API (`server/`; `/v1/health`, `/v1/plan`, `/v1/stations/:id/exits` and `/transfers` so far) |
 | **Data sources** | TMB API (Planner, iMetro, Transit), FGC open data (GTFS + GTFS-RT), ATM T-mobilitat alerts, Transitous (fallback planner), Valhalla / OSRM (walking), ICGC geocoder, Photon (POIs) |
 | **Build tool** | Vite 8 + TypeScript 5.7 |
 | **Packaging** | `@evenrealities/evenhub-cli` → `routex.ehpk` for Even Hub distribution (`--sdk-ver 0.0.16`) |
 
 ## Project status
 
-Routex is in the **design phase**. The repo holds the `npm run create-app` scaffold and the design documentation. Start at **[docs/README.md](docs/README.md)**. Architecture decisions are recorded in [docs/decisions.md](docs/decisions.md).
+Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), and the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3). Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
 
-Open checks before implementation (most need TMB API keys or hardware):
+Open checks 1–5 were answered on 2026-12-04 with the TMB keys ([results](docs/data-sources.md#results-2026-12-04)): the planner returns FGC L6/L7/L8/L12 legs with `mode=SUBWAY,WALK` and full OTP walking `steps`; `accessos`/`fisics` match planner stops; iMetro has no L9/L10 trains; TMB metro alerts are in the ATM feed; FGC GTFS-RT covers both networks. Still open (hardware, beta build):
 
-1. Does the TMB `planner/plan` return FGC legs, and do its walking legs contain OTP `steps` (`relativeDirection`, `streetName`)?
-2. What do the TMB station `accessos` / `fisics` endpoints contain, and can they be matched to planner station ids?
-3. Which lines does iMetro cover? Does it cover L9 and L10?
-4. Are TMB metro alerts in the ATM GTFS-RT alerts feed?
-5. Which FGC lines appear in the FGC GTFS-RT feed, and does its PHP-warning prefix persist?
-6. Does SDK location keep updating with the phone locked (beta build)?
+6. Does SDK location keep updating with the phone locked?
 7. Is `AppLocation.heading` present while walking, and does the phone-compass permission prompt appear inside the Even app?
 
 ## Structure
@@ -95,7 +90,9 @@ Open checks before implementation (most need TMB API keys or hardware):
 ```
 routex/
 ├── index.html              # Vite entry
-├── app.json                # Even Hub manifest (permissions: [] until features land)
+├── app.json                # Even Hub manifest (location + network permissions)
+├── LICENSE                 # MIT
+├── NOTICE                  # Data sources and their licences
 ├── package.json
 ├── vite.config.ts
 ├── tsconfig.json
@@ -103,7 +100,7 @@ routex/
 ├── README.md
 ├── docs/                   # Design docs: start at docs/README.md
 ├── public/
-│   └── icon.png            # planned: 24×24 1-bit icon, required before publishing
+│   └── icon.png            # 24×24 1-bit icon (scripts/make-icon.ts)
 ├── src/
 │   ├── main.tsx            # React entry; side-effect-imports glasses-main
 │   ├── App.tsx             # Phone UI (even-toolkit/web)
@@ -114,21 +111,27 @@ routex/
 │   │   ├── utils.ts        # Text alignment helpers
 │   │   ├── view.ts         # Layout descriptor + render state builder
 │   │   ├── session.ts      # Bridge wrapper (create / rebuild / upgrade)
-│   │   ├── screens/        # planned: one module per screen (S1 home … S12 system)
-│   │   ├── menu.ts         # planned: contextual menu items
-│   │   └── input.ts        # planned: gesture normalization
+│   │   ├── screens/        # One module per screen (S1 home … S12 system)
+│   │   ├── menu.ts         # Contextual menu items
+│   │   └── input.ts        # Gesture normalization
 │   ├── phone/              # planned: Search, Places, RoutePreview, Settings, Licences
-│   ├── engine/             # planned: journey state machine, progress, off-route, heading, alerts, timing
+│   ├── engine/             # Journey state machine, progress, alerts, timing (off-route, heading planned)
 │   ├── map/                # planned: tile fetch + cache, render, 4-bit quantize, minimap, overview
-│   ├── data/               # planned: provider interfaces, Worker client, ICGC geocoder
-│   ├── store/              # planned: localStorage keys, journey store, places, settings
-│   ├── location/           # planned: SDK location wrapper, mock-GPS replay for dev
-│   └── i18n/               # planned: es.ts, en.ts
-├── shared/                 # planned: normalized types shared by client and Worker
-├── server/                 # planned: Cloudflare Worker (Hono): routes, providers, cache, CORS
-├── wrangler.toml           # planned
-├── .dev.vars.example       # planned
-└── .env.example            # planned
+│   ├── data/               # Provider interfaces, Worker client (ICGC geocoder planned)
+│   ├── store/              # localStorage wrapper, places (journey store, settings planned)
+│   ├── location/           # SDK location wrapper, mock GPS for dev
+│   ├── i18n/               # es.ts, en.ts, formatting
+│   ├── runtime/            # App loop, effect runner, clock, ticker
+│   ├── dev/                # Dev-only harness (fixtures, fake clock, gallery); never in prod builds
+│   └── config.ts           # Worker URL (VITE_WORKER_URL / dev proxy)
+├── shared/                 # Wire types, polyline6, line names, maneuvers (client + Worker)
+├── server/                 # Cloudflare Worker (Hono): routes/, providers/, lib/, data/
+├── scripts/                # check-bundle, check-app-json, record-fixtures, data/ (station index)
+├── tests/                  # unit/, worker/, hud/ (simulator), fixtures/
+├── wrangler.toml           # Worker config (secrets in .dev.vars / wrangler secret)
+├── .dev.vars.example
+├── .env.example
+└── .env.prod.example
 ```
 
 ## Getting Started
@@ -137,37 +140,44 @@ routex/
 # 1. Install dependencies
 npm install
 
-# 2. Start the Vite dev server (0.0.0.0:5173)
+# 2. Worker secrets (once): copy .dev.vars.example to .dev.vars and fill in your TMB keys
+#    (see "Worker secrets" below). .dev.vars is gitignored; never print or commit it.
+
+# 3. Start everything: QR code + Vite (0.0.0.0:5173) + local Worker (wrangler dev, :3001)
 npm run dev
+#    or separately: npm run dev:web / npm run server / npm run qr
+#    In dev the app calls same-origin /v1/..., which Vite proxies to the Worker.
 
-# 3. (Optional) With `npm run dev` running, open the Even Hub Simulator
-#    in another terminal. The simulator has no GPS: a mock-GPS replay is planned.
+# 4. (Optional) Open the Even Hub Simulator on the running dev server
 npm run emulator
+#    Offline demo without the Worker or keys: add ?scenario=espanya-sagrada&mockGps=route
+#    (fixture client, fake clock, mock GPS). Recorded real plans: ?scenario=ft1 (ft3, ft4,
+#    ft5, espanya-sagrada-rec, l8-probe, l12-probe).
 
-# 4. Print a QR code and scan it with the Even App to load Routex on your glasses
-npm run qr
+# 5. Tests
+npm run typecheck      # client + Worker
+npm test               # unit (engine, HUD, client)
+npm run test:worker    # Worker adapters, routes, cache (recorded fixtures, no network)
+npm run test:hud -- --scenario happy-path --lang es,en   # simulator scenarios
 
-# 5. Production build (tsc + vite build)
-npm run build
-
-# 6. Package for distribution
-npm run pack       # outputs routex.ehpk
-
-# Planned, once the Worker exists (server/ + wrangler.toml):
-# npm run server   # wrangler dev --port 3001 --ip 0.0.0.0
-# npm run dev      # becomes: QR + Vite + Worker together (concurrently)
+# 6. Builds
+npm run build          # dev-mode check build + bundle check
+npm run pack           # build:prod + evenhub pack → routex.ehpk (needs .env.prod and a real
+                       # Worker origin in app.json; refuses the REPLACE_ME placeholder)
 ```
 
-### Worker secrets (planned)
+Data scripts (need `.dev.vars` for TMB; output is redacted): `npm run data:tmb` and `npm run data:fgc` rebuild `server/data/stations.json` and `server/data/fgc-patterns.json`; `npm run fixtures:record` re-records the TMB fixtures and goldens under `tests/fixtures/`.
 
-Routex calls the TMB API only through its own Worker, so the keys never ship in the app.
+### Worker secrets
+
+Routex calls the TMB API only through its own Worker (`server/`, Hono on Cloudflare Workers), so the keys never ship in the app.
 
 1. Register at [developer.tmb.cat](https://developer.tmb.cat), create an application, and copy its `app_id` and `app_key`.
-2. Copy `.dev.vars.example` to `.dev.vars` and fill in `TMB_APP_ID` and `TMB_APP_KEY`. The local Worker (`wrangler dev`) reads them from there. Add `.dev.vars` to `.gitignore` when the Worker lands.
-3. In production, set them with `wrangler secret put TMB_APP_ID` and `wrangler secret put TMB_APP_KEY`.
-4. Copy `.env.example` to `.env` and set `VITE_WORKER_URL` to the deployed Worker. In dev, Vite proxies the API paths to `127.0.0.1:3001`.
+2. Copy `.dev.vars.example` to `.dev.vars` and fill in `TMB_APP_ID` and `TMB_APP_KEY`. The local Worker (`npm run server`, `wrangler dev`) reads them from there.
+3. Production: `npx wrangler secret put TMB_APP_ID` and `npx wrangler secret put TMB_APP_KEY`, then `npm run deploy:worker`. Serve the Worker from a **custom domain** (recommended), because the Workers Cache API does nothing on `*.workers.dev`. If you keep the `*.workers.dev` URL, run `npx wrangler kv namespace create ROUTEX_CACHE` and uncomment the `ROUTEX_CACHE` binding in `wrangler.toml` with that id before deploying ([architecture §9.3](docs/architecture.md#93-caching)).
+4. Copy `.env.prod.example` to `.env.prod` and set `VITE_WORKER_URL` to the deployed Worker origin; put the same origin in the `network` whitelist of `app.json` (replacing `REPLACE_ME`). `npm run check:app-json` warns about a `*.workers.dev` origin without the KV binding. `npm run dev` ignores `VITE_WORKER_URL` and uses the Vite proxy.
 
-**Never put TMB keys (or any other secret) in the app bundle or in `.env`.** Anyone can extract an `.ehpk`.
+**Never put TMB keys (or any other secret) in the app bundle or in `.env`.** Anyone can extract an `.ehpk`. `scripts/check-bundle.ts` fails the build if `app_key=` or the secret names reach `dist/`.
 
 ## Data sources & attribution
 

@@ -14,7 +14,7 @@ How Routex is tested, from fast unit tests on the navigation engine up to walkin
 |---|---|---|---|---|
 | 1. Unit – engine | `src/engine/*`, `src/store/*`, `src/map/quantize.ts`, `src/i18n/*`, page-budget checks of `src/glasses/screens/*` | Vitest (node env, fake timers) | Laptop / CI | Every change; `npm test` |
 | 2. Worker | `server/providers/*` adapters, `server/routes/*`, `server/lib/cache.ts`, `lib/cors.ts` | Vitest + recorded fixtures (optionally `@cloudflare/vitest-pool-workers` for the real `caches.default`) | Laptop / CI | Every change; `npm run test:worker` |
-| 3. HUD – simulator | Whole app in `evenhub-simulator` with the automation API, mock GPS replay and fixture-backed Worker | Node script driving `http://127.0.0.1:9898` | Laptop (CI later) | Before every PR that touches `src/glasses/*`; `npm run test:hud` |
+| 3. HUD – simulator | Whole app in `evenhub-simulator` with the automation API, mock GPS replay and the dev fixture client (no Worker needed) | Node script driving `http://127.0.0.1:9898` | Laptop (CI later) | Before every PR that touches `src/glasses/*`; `npm run test:hud` |
 | 4. Hardware – QR sideload | Real glasses, real input timing, image transfer | `npm run dev` + `npm run qr` | Desk / short walks on the same Wi-Fi | UI changes, image pipeline changes |
 | 5. Hardware – private / beta build | Packaged `.ehpk`, locked phone, Android cold start, real GPS outdoors | `npm run pack` → `evenhub create/upload` → `evenhub promote … --to beta` | Barcelona field tests | Before every submission |
 
@@ -36,7 +36,7 @@ tests/
     routes/        plan.test.ts walk.test.ts realtime.test.ts stations.test.ts alerts.test.ts geocode.test.ts
     lib/           cache.test.ts cors.test.ts
   hud/
-    run-hud.mjs    boots dev server + Worker (fixture mode) + simulator, runs scenarios
+    run-hud.ts     boots the Vite dev server + simulator, runs scenarios (fixtures come from the client)
     scenarios/     home.mjs route-options.mjs walk.mjs metro-trip.mjs transfer.mjs cold-restore.mjs
   fixtures/        (see §8)
 ```
@@ -44,9 +44,9 @@ tests/
 | Script (planned) | Command |
 |---|---|
 | `test` | `vitest run tests/unit` |
-| `test:worker` | `vitest run tests/worker` |
+| `test:worker` | `vitest run --project worker` (implemented: `tests/worker/{lib,providers,routes}`, `setup.ts` mocks `caches.default` and resets the per-isolate memory tier; KV is a fake `ROUTEX_CACHE` in the cache/route tests) |
 | `test:hud` | `node tests/hud/run-hud.mjs` |
-| `fixtures:record` | `node scripts/record-fixtures.mjs` (needs `.dev.vars` with TMB keys; see §8.2) |
+| `fixtures:record` | `tsx scripts/record-fixtures.ts` (needs `.dev.vars` with TMB keys; see §8.2) |
 
 ---
 
@@ -212,13 +212,13 @@ The Worker adapters turn upstream responses into the normalized types in `shared
 
 | Adapter | Fixture input | Assertions |
 |---|---|---|
-| TMB planner → `Itinerary[]` | `tmb/planner/*.json` | ≤ 3 itineraries; `legs[].mode` only `WALK`/`SUBWAY`; `line` like `L3`; `agency` `TMB` (or `FGC` if the planner returns FGC legs – Open check 1); `departure`/`arrival`/`durationS`/`walkDistanceM`/`transfers` consistent with legs; `summary` = line chain only, e.g. `L3 » L5` (HUD adds duration and walk time); `intermediateStops` preserved for alert timing |
-| TMB planner walk `steps` → `Maneuver[]` | `tmb/planner/*-with-steps.json` (if Open check 1 confirms steps) | `relativeDirection` mapped to `direction` (left/right/slight/sharp/straight/uturn); `streetName` → `street`; `distance` → `distanceM`; unknown values → `continue` |
-| TMB planner errors | `tmb/planner/nopath.json`, `403.json` | `error.noPath` → empty `data` with a typed error code; 403 → upstream auth error (never echoes keys) |
+| TMB planner → `Itinerary[]` (implemented) | `tmb/planner/<set>.json` → goldens `expected/plan/<set>.json` via `toMatchFileSnapshot` | ≤ 3 itineraries; `legs[].mode` only `WALK`/`SUBWAY`; `line` like `L3`; `agency` `TMB` (or `FGC` if the planner returns FGC legs – Open check 1); `departure`/`arrival`/`durationS`/`walkDistanceM`/`transfers` consistent with legs; `summary` = line chain only, e.g. `L3 » L5` (HUD adds duration and walk time); `intermediateStops` preserved for alert timing |
+| TMB planner walk `steps` → `Maneuver[]` (implemented, `tests/worker/lib/maneuvers.test.ts`) | recorded planner responses (all carry steps) + synthetic step lists | `relativeDirection` mapped to `direction` (left/right/slight/sharp/straight/uturn); `streetName` → `street`; `distance` → `distanceM`; unknown values → `continue` |
+| TMB planner errors (implemented) | `tmb/planner/nopath.json`, `auth-error.json` (invalid keys → **401**) | no route → `200` with `data: []`; 401/403 → `502 UPSTREAM_ERROR`, logged as `tmb-planner-auth`, never echoing keys |
 | TMB iMetro → `Arrival[]` | `tmb/imetro/*.json` | `temps_arribada` (epoch ms) → `at`; `nom_linia` → `line`; `desti_trajecte` → `headsign`; `codi_via` → `track`; `realtime: true`; `source: 'tmb-imetro'`; sorted by `at`; past arrivals dropped |
 | TMB iMetro missing line (L9/L10) | `tmb/imetro/no-l9.json` | Empty list → client falls back to scheduled times (`realtime: false`) |
-| TMB transit `accessos` / `fisics` → `StationExit[]` | `tmb/transit/accessos-*.geojson`, `fisics-*.geojson` | GeoJSON EPSG:4326 point → `location`; physical access type → `kind`; `source: 'TMB'` (exact field names are Open check 2 – fixtures recorded once keys exist) |
-| TMB transit `corresp` → `TransferInfo[]` | `tmb/transit/corresp-*.geojson` | Lines and target station preserved |
+| TMB transit `accessos` / `fisics` → `StationExit[]` (implemented) | `tmb/transit/accessos-<grup>.json`, `fisics-<grup>-<acces>.json` | GeoJSON EPSG:4326 point → `location`; physical access type → `kind`; `NOM_TIPUS_ACCESSIBILITAT` → `accessible`; `DATA` → `sourceUpdatedAt`; `source: 'TMB'` |
+| TMB transit `corresp` → `TransferInfo[]` (implemented) | `tmb/transit/corresp-<linia>-<estacio>.json` + `server/data/transfers.json` | Metro rows on v1 lines kept; curated rows win; golden `expected/stations/TMB-<grup>.transfers.json` |
 | FGC GTFS-RT trip updates → `Arrival[]` | `fgc/gtfs-rt/tripupdates-*.pb` + `fgc/gtfs-static/` subset | Only L6/L7/L8/L12 stops; stop time update → `at`; `realtime: true`; `source: 'fgc-gtfsrt'` |
 | FGC / ATM GTFS-RT alerts → `ServiceAlert[]` | `fgc/gtfs-rt/alerts-*.pb`, `atm/alerts-*.pb` | `lines` filtered to v1 metro lines; `activeFrom`/`activeTo` from active periods; `header`/`description` translation chosen by app language with fallback |
 | Transitous plan → `Itinerary[]` (fallback) | `transitous/plan-*.json` | Same shape as TMB mapping; walk steps not used for turn-by-turn |
@@ -287,7 +287,7 @@ Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/s
 | `speed` | `12` | Fake-clock multiplier (1 = real time, 0 = frozen) |
 | `lat`, `lng`, `acc` | `41.3791,2.1402,8` | Static fix instead of a trace |
 | `now` | `2026-12-04T08:30:00+01:00` | Fake clock start (default: the scenario start) |
-| `fixtures` | `client` | The **client** answers from `tests/fixtures/expected/**` (`src/dev/fixture-client.ts`); the Worker is not involved and has no fixture mode (no `X-Routex-Fixture` header) |
+| `fixtures` | `client` | The **client** answers from `tests/fixtures/expected/**` (`src/dev/fixture-client.ts`); the Worker is not involved and has no fixture mode (no `X-Routex-Fixture` header). Implied by `scenario=`; without a scenario it uses the `espanya-sagrada` fixtures. With neither, dev builds call the local Worker through the Vite `/v1` proxy |
 | `latency`, `hold`, `fail`, `net` | `fail=plan:UPSTREAM_ERROR` | Fixture client: delay, never answer a route, fail a route, `net=offline` |
 | `seedPlaces` | `demo` | Seed Home, Work and the scenario destination (recents) |
 | `checkpoint` | `onboard-getoff`, `ON_BOARD` | Replay the scenario through the real engine to that point, freeze the clock, render; logs `checkpoint reached=<id>` |
@@ -327,6 +327,7 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | Scenario | Steps (`POST /api/input`) | Assert |
 |---|---|---|
 | **Happy path** (`happy-path`, implemented) | `scenario=espanya-sagrada&mockGps=route&speed=12&seedPlaces=demo`: `click` boot → `down` + `click` Recent → `click` the destination → `click` option 1 → mock GPS walks → `click` on S6, S7, S9, S7 → the ride, exit and final walk run by themselves | Screen order S12 → S1 → S2 → S3 → S4 → S6 → S7 → S8 → S9 → S7 → S8 → S10 → S4 → S11 (variants allowed); a lit screenshot of every new screen; no console errors |
+| **Recorded plans** (`rec-<set>-<state>`, implemented in slice 3) | `scenario=<set>&checkpoint=<STATE>` for the recorded TMB goldens (`espanya-sagrada-rec` READY / WALK / AT_STATION / TRANSFER / EXITING, `ft3` READY, `l8-probe` ON_BOARD); fixture client, no Worker | The engine reaches the state on real planner data and the screen renders lit with real station, exit and line names (ES and EN) |
 | **Gallery** (`gallery`, implemented) | `gallery=1`, `click` per item | Every builder variant plus the engine-produced `<checkpoint>:engine` views (`tests/fixtures/screens/*.json`) render lit |
 | Boot | — | No console errors; something lit; `screen=S1`; first-run copy on S12 if no Home saved |
 | Root exit | `double_click` on S1 | `shutDownPageContainer(1)` called (console) |
@@ -458,10 +459,11 @@ Trace hygiene: start and stop recording at stations or public places, never at h
 ```
 tests/fixtures/
   tmb/
-    planner/       sants-sagrada-familia.json  espanya-lesseps.json  catalunya-sarria.json
-                   liceu-avtibidabo.json  sants-aeroport-t1.json  nopath.json  403.json
-    imetro/        sants-l5.json  diagonal-l3-l5.json  no-l9.json
-    transit/       accessos-<grup>.geojson  fisics-<grup>-<acces>.geojson  corresp-<linia>-<estacio>.geojson
+    planner/       ft1.json ft3.json ft4.json ft5.json espanya-sagrada-rec.json l8-probe.json l12-probe.json
+                   nopath.json auth-error.json   (+ <name>.meta.json each; recorded 2026-12-04, slice 3)
+    imetro/        sants-l5.json  diagonal-l3-l5.json  no-l9.json   (slice 4)
+    transit/       accessos-<grup>.json  fisics-<grup>-<acces>.json  corresp-<linia>-<estacio>.json
+                   index.meta.json   (one sidecar for all transit files: capturedAt, url without keys)
   fgc/
     gtfs-rt/       tripupdates-clean.pb  tripupdates-php-prefix.pb  alerts-sample.pb  ods-records.json
     gtfs-static/   (L6/L7/L8/L12 subset: stops.txt routes.txt trips.txt stop_times.txt)
@@ -476,12 +478,14 @@ tests/fixtures/
     icgc-contextmaps/16/<x>/<y>.pbf     (few tiles around FT routes, for map render tests)
   traces/          ft1-sants-sagrada.json  ft2-espanya-parkguell.json  ft6-catalunya-palau.json  synthetic-detour.json
   journeys/        onboard-l5.json  transfer-diagonal.json  expired-4h.json  corrupt.json   (seeds for restore tests)
-  expected/        normalized golden outputs per adapter (Itinerary[], Arrival[], StationExit[], WalkRoute, Place[], ServiceAlert[])
+  expected/        normalized golden outputs per adapter: plan/<set>.json, stations/TMB-<grup>.{exits,transfers}.json
+                   (Arrival[], WalkRoute, Place[], ServiceAlert[] in later slices); synthetic ones keep "synthetic": true
+  scenarios/       fixture-client scenarios: espanya-sagrada (synthetic, the HUD default) + one per recorded set
 ```
 
 ### 8.2 Rules
 
-- **Recording:** `scripts/record-fixtures.mjs` (planned) calls upstreams with the real `TMB_APP_ID`/`TMB_APP_KEY` from `.dev.vars` and writes raw responses. It **scrubs** `app_id`, `app_key` and any echoed `requestParameters` before writing; a unit test greps `tests/fixtures/` for the key values and for `app_key=`.
+- **Recording:** `npm run fixtures:record` (`scripts/record-fixtures.ts`) calls the TMB Planner and Transit with the real `TMB_APP_ID`/`TMB_APP_KEY` from `.dev.vars` and writes raw responses. It **scrubs** `requestParameters` and `debugOutput`, drops elevation strings (size), redacts any key value and refuses to write a file that still contains one; `tests/unit/fixtures/no-secrets.test.ts` greps `tests/fixtures/` and `server/data/` for the key values and for `app_key=` / `app_id=`. It then regenerates the goldens from the raw files (`-- --goldens-only` to skip recording) with the same code the worker tests use (`tests/worker/golden.ts`).
 - **Time:** fixtures store their capture time in a sidecar `<name>.meta.json` (`capturedAt`, `url` without keys, `provider`). Tests use `now` = `capturedAt` so arrivals are in the future.
 - **Size:** keep binary fixtures small (GTFS-RT samples < 100 KB, static GTFS subset only for v1 lines); no full GTFS zips or PBF extracts in git.
 - **Licences:** fixtures are derived from TMB, FGC (CC BY 4.0), ATM, ICGC (CC BY 4.0) and OSM (ODbL) data; keep source and date in the sidecar, as their terms require citing source and last-update date.
@@ -494,4 +498,4 @@ tests/fixtures/
 
 - Final names of readiness/screen log lines and dev URL parameters (to be fixed in the HUD code).
 - How S-line trains on the FGC trunk are handled in v1 (FT3).
-- TMB fixtures for `accessos`/`fisics`/`corresp` and planner `steps` can only be recorded after the TMB keys exist (Open checks 1–2).
+- ~~TMB fixtures for `accessos`/`fisics`/`corresp` and planner `steps`~~ recorded on 2026-12-04 (slice 3).

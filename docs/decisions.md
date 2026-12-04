@@ -394,7 +394,7 @@ Heading-source priority, evaluated on every location update:
 
 ## ADR-008: Walking maneuvers from Valhalla / OSRM until TMB OTP steps are confirmed
 
-**Status:** Accepted (interim), 2026-12-04. **Update 2026-12-04 (Open check 1 run): the exit path applies.** TMB WALK legs carry full OTP `steps` (`relativeDirection`, `streetName`, `distance`, `lat`/`lon`) plus `ENTER_STATION` / `TRANSFER_STATION` / `EXIT_STATION` steps that name the exit and lifts. Itinerary walk legs use the TMB steps directly; Valhalla / OSRM are used only for walking reroutes and as a fallback when a leg has no steps. See [data-sources results](./data-sources.md#results-2026-12-04).
+**Status:** Accepted, 2026-12-04; **amended 2026-12-04 after Open check 1 (exit path taken)**. TMB WALK legs carry full OTP `steps` (`relativeDirection`, `streetName`, `distance`, `lat`/`lon`) plus `ENTER_STATION` / `TRANSFER_STATION` / `EXIT_STATION` steps that name the exit and lifts. **TMB steps are the primary source of walking maneuvers**; Valhalla / OSRM serve only walking reroutes and legs without steps. The title is kept for links. See [data-sources results](./data-sources.md#results-2026-12-04).
 
 ### Context
 
@@ -413,20 +413,19 @@ Heading-source priority, evaluated on every location update:
 
 ### Decision
 
-- The Worker's `GET /walk` uses a `WalkProvider`:
-  1. **Valhalla FOSSGIS** (pedestrian costing) is the primary.
-  2. **OSRM FOSSGIS foot** is the secondary.
-- Both are normalized to `Maneuver { type, direction, distanceM, street, location }`.
-- **Routex renders its own ES/EN HUD copy** from `type` + `direction` + `street`. It doesn't display provider instruction text.
-- **Post-processing:**
-  - merge consecutive maneuvers on the same street;
-  - drop turns shorter than ~15 m;
-  - collapse "keep left/right" noise.
-- **Usage:** each WALK leg of a chosen itinerary gets its own `/walk` call (cached 10 min). Walking reroute re-requests only `/walk`, at most every 15 s. The Worker throttles calls to each FOSSGIS host to 1 req/s.
-- The station-interior maneuvers (`enter_station`, `exit_station`, `stairs`, `elevator`) come from station and exit data, not from the walking router.
-- **Fallback:** if both routers fail, the client derives turns from bearing changes along the leg geometry.
-- **Exit path:** if Open check 1 shows that TMB WALK legs carry usable `steps`, the itinerary's walk legs use them directly, and Valhalla stays for reroutes.
-- **Before public launch:** self-host Valhalla (or OSRM) for Catalunya.
+- **Itinerary walk legs use the TMB Planner `steps`** (implemented in slice 3, `shared/maneuvers.ts`, applied by the Worker in `/plan`):
+  - OTP `relativeDirection` → `Maneuver { type, direction }` ([API contract §4.4](./api-contract.md#44-upstream-tmb-planner));
+  - `ENTER_STATION` / `EXIT_STATION` → `enter_station` / `exit_station` with the access name, which also selects `Leg.entrance` / `Leg.exit`; `TRANSFER_STATION` is kept as instruction text; `Ascensor - <exit>` steps → `elevator`;
+  - `bogusName` and indoor labels never become a street: direction + distance only;
+  - the [navigation-engine §5.2](./navigation-engine.md#52-normalization-and-merging) rules (drop no-op continues, merge maneuvers < 15 m, collapse keep-left/right noise) run in the Worker and again on the client (idempotent);
+  - the Worker appends the final `arrive`. Those legs need no `/walk` call.
+- **`GET /walk` (Valhalla FOSSGIS → OSRM FOSSGIS foot) is only for:**
+  1. walking **reroutes** (at most every 15 s);
+  2. a WALK leg that arrives **without steps** (e.g. a Transitous fallback itinerary).
+  Both routers are normalized to the same `Maneuver` shape and post-processed with the same rules. The Worker throttles each FOSSGIS host to 1 req/s.
+- **Routex renders its own ES/EN HUD copy** from `type` + `direction` + `street`. It never displays provider instruction text.
+- **Fallback:** if `/walk` fails too, the client derives turns from bearing changes along the leg geometry.
+- **Before public launch:** self-host Valhalla (or OSRM) for Catalunya, since reroutes still depend on it.
 
 ### Consequences
 
@@ -475,6 +474,7 @@ Heading-source priority, evaluated on every location update:
 - Use `wrangler.toml` with the same settings as Birdie.
 - Secrets `TMB_APP_ID` and `TMB_APP_KEY` go in `.dev.vars` locally and in `wrangler secret put` for production.
 - Use the Cache API with the TTLs from ADR-002, negative caching for upstream errors, and `stale: true` when an expired cached value is served after an upstream failure.
+  - Update 2026-12-04: the Cache API is a no-op on `*.workers.dev`, so the cache is layered (per-isolate memory, Cache API on a custom domain, optional `ROUTEX_CACHE` KV for exits/transfers) and production needs a custom domain or the KV binding ([architecture §9.3](./architecture.md#93-caching)).
 - Dev scripts follow Birdie: `server` runs `wrangler dev --port 3001 --ip 0.0.0.0`, and `dev` runs QR + Vite + server via `concurrently`.
 
 ### Consequences
@@ -517,4 +517,10 @@ Checks as numbered in [data-sources](./data-sources.md#open-checks). Results are
 
 | # | Owner | Status | Result |
 |---|---|---|---|
-| 1–7 | user (TMB keys / hardware) | Open | — |
+| 1 | user (TMB keys) | **Answered 2026-12-04** | Planner returns FGC L6/L7/L8/L12 with `mode=SUBWAY,WALK`; WALK legs carry OTP `steps` → TMB steps primary (ADR-008 amended). L8/L12 confirmed by the slice-3 probes |
+| 2 | user (TMB keys) | **Answered 2026-12-04** | `accessos` / `fisics` / `corresp` fields known; `CODI_GRUP_ESTACIO` = TMB GTFS parent digits; `EXIT_STATION` name = `NOM_ACCES` |
+| 3 | user (TMB keys) | **Answered 2026-12-04** (re-check off-peak) | iMetro trains for L1–L5, L11; none for L9N/L9S/L10N/L10S |
+| 4 | — | **Answered 2026-12-04** | TMB metro alerts are in the ATM feed (`TMB_1.<line>.1`) |
+| 5 | — | **Answered 2026-12-04** | FGC GTFS-RT covers both networks, no `route_id` (infer from stop sequences); PHP prefix absent in the second probe (guard kept) |
+| 6 | user (hardware, beta build) | Open | — |
+| 7 | user (hardware, beta build) | Open | — |
