@@ -1,6 +1,6 @@
 # Routex: HUD design
 
-> Status: **Draft v0.1, 2026-12-04**. Design only. No HUD code exists yet.
+> Status: **Draft v0.1, 2026-12-04**. Slice 1 implements every screen below as a pure builder (`src/glasses/screens/*`, typed view models in `src/glasses/types.ts`); the gallery (`npm run screens`) captures them in the simulator. Engine wiring comes in later slices.
 
 This document specifies everything Routex draws on the Even Realities G2 glasses: layout grid, typography, glyphs, copy, the twelve screens (S1–S12), gestures, the contextual menu, alerts, the image budget and the text-only fallback. v1 covers **walking + metro** (TMB L1–L5, L9–L11 and FGC L6, L7, L8, L12) in Catalunya.
 
@@ -89,7 +89,7 @@ Rows use a 36 px pitch (27 px line + 8 px padding + 1 px gap): **y = 4 + 36·k**
 
 Walk-screen bottom-left cluster: `arrow` image 64 × 64 at (16, 214); `instr` text 196 × 62 at (88, 214), inner width 188 px (about 18 characters; see abbreviations in [§5](#5-formats-numbers-time-names)).
 
-> Implementation note: the scaffold's `src/glasses/view.ts` uses `BORDER_RADIUS = 12`, which is outside the documented 0–10 range. Use ≤ 10 when the HUD is rewritten.
+> Implementation note: border radius must stay within 0–10; Routex uses 6 (`BORDER_RADIUS` in `src/glasses/layouts.ts`).
 
 ---
 
@@ -257,7 +257,8 @@ Rules applied on every page (checked for each screen below):
 - ≤ 4 image + ≤ 8 text/list containers; `containerTotalNum` equals the number passed.
 - Exactly one `isEventCapture: 1`: `list` on list pages, `evt` everywhere else.
 - Image containers within 20–288 × 20–144.
-- Lists ≤ 20 items, each ≤ 64 characters.
+- Lists ≤ 20 items, each ≤ 63 UTF-8 bytes (simulator 0.9.5 counts bytes, not characters).
+- Text ≤ 999 UTF-8 bytes per container on create/rebuild, ≤ 1999 on `textContainerUpgrade` (bytes, as above). `·`, `»`, accented letters take 2 bytes; arrows, `★`, `○`, `━` take 3.
 - `evt` overlaps every other container, so **every non-list page sets `zOrderIndex` on all its containers** (all-or-nothing, unique values, `evt` = 1 at the back). List pages have no overlaps and set no `zOrderIndex`.
 - Images draw above text where they could meet; no text is placed on top of map pixels.
 
@@ -307,7 +308,7 @@ Every rebuild of a navigation page (S4–S10, S5, text-only layouts) re-sends `m
 | Long press | `LONG_PRESS_EVENT` (always `sysEvent`) | **Repeat current instruction**: shows the full instruction card in `banner` at `textColor` 4 for 5 s and forces a location/real-time refresh. It is a shortcut only; the same card is reachable by swipe |
 | Tap, then long press | OS | Opens the contextual menu ([§10](#10-contextual-menu)) |
 
-**Menu tap guard.** On S4–S10 a click is acted on only after 350 ms with no `LONG_PRESS_EVENT` and no `FOREGROUND_ENTER_EVENT`; either of those cancels the pending click. Visible feedback (foot/banner brighten) is immediate; only the journey action is deferred.
+**Menu tap guard.** On S4–S10 a click is acted on only after 350 ms with no `LONG_PRESS_EVENT` and no `FOREGROUND_ENTER_EVENT`; either of those cancels the pending click. Visible feedback (foot/banner brighten) is immediate; only the journey action is deferred. Independently, `glasses/input.ts` drops a click that arrives within 350 ms **after** a menu selection (the tap that closes the OS menu); the deferral above belongs to the runtime.
 
 - `glasses/input.ts` maps gestures to the engine's semantic events: click → `confirm` (on S4–S10, where the click is a journey action) or a HUD-local action (S1–S3, S5, S11, S12); double-tap → `back` (non-root) or `shutDownPageContainer(1)` (root, handled by the HUD, never by the engine); long press → `repeat`; menu → `menu(itemID)`.
 - Long press is never the only path to anything (it can be intercepted by the OS menu).
@@ -502,7 +503,7 @@ y\x  0       64      128     192     256     320     384     448     512   576
 
 Totals: 0 image + 2 text/list = 2 containers (`containerTotalNum: 2`); no `zOrderIndex`; capture = `list`. 6 rows visible; ≤ 10 items (saved: 2 + 8; recent: 10), well under the 20-item limit. Unbordered list, firmware highlight on, as in the reference.
 
-**Item format.** `{prefix}{name} · {straight-line distance}`: no prefix for Home/Work, `★` for favourites, `○` for recents. The distance is computed locally from the last fix and omitted without a fix. Names are cut with `pxTruncate` to keep the whole item ≤ 64 characters and ≤ 544 px.
+**Item format.** `{prefix}{name} · {straight-line distance}`: no prefix for Home/Work, `★` for favourites, `○` for recents. The distance is computed locally from the last fix and omitted without a fix. Names are cut with `pxTruncate` to keep the whole item ≤ 63 UTF-8 bytes and ≤ 544 px.
 
 **Updates.** Static after the rebuild (distances are not refreshed while the list is shown).
 
@@ -556,7 +557,7 @@ y\x  0       64      128     192     256     320     384     448     512   576
 
 Totals: 0 image + 4 text/list = 4 containers (`containerTotalNum: 4`); no `zOrderIndex`; capture = `list`. 3 rows visible ((128 − 8) / 40), ≤ 3 items.
 
-**Item format** (one line, ≤ 64 characters): `{duration} · {lines} · {walk} a pie · lleg. {hh:mm}`, from `Itinerary.durationS`, the `SUBWAY` legs' `line`, the summed walk time and `arrival`. Walk-only itineraries: `23min · a pie · 1,8km · lleg. 22:06`. `[!]` prefix when an active `ServiceAlert` matches a line of the itinerary. Bare line codes (`L3 » L5`, no brackets) save width in this row-only context. Order = planner order (fastest first).
+**Item format** (one line, ≤ 63 UTF-8 bytes): `{duration} · {lines} · {walk} a pie · lleg. {hh:mm}`, from `Itinerary.durationS`, the `SUBWAY` legs' `line`, the summed walk time and `arrival`. Walk-only itineraries: `23min · a pie · 1,8km · lleg. 22:06`. `[!]` prefix when an active `ServiceAlert` matches a line of the itinerary. Bare line codes (`L3 » L5`, no brackets) save width in this row-only context. Order = planner order (fastest first).
 
 **`detail`.** Line 1: most severe alert touching any option (`[!] L4: frecuencia reducida`), else empty. Line 2: attribution with update time (`Fuente: TMB · act. 21:43`), required by the TMB terms (cite source and date of last update); `Fuente: Transitous · act. {hh:mm}` when the plan came from the Transitous fallback (`source` `transitous` or `merged`). The list does not report highlight moves, so `detail` cannot follow the selection; everything per option lives in the item string.
 
@@ -772,7 +773,7 @@ y\x  0       64      128     192     256     320     384     448     512   576
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | `evt` | text | 0 | 0 | 576 | 288 | 0/0/0 | 0 | — | 1 | 1 | never (content `" "`) |
 | 2 | `hdr` | text | 12 | 4 | 552 | 35 | 0/0/0 | 4 | 3 | 0 | 2 | upgrade ≤1/s |
-| 3 | `banner` | text | 12 | 40 | 552 | 35 | 0/0/0 | 4 | 4 | 0 | 3 | upgrade (card / alert) |
+| 3 | `banner` | text | 12 | 40 | 552 | 35 | 0/0/0 | 4 | 2 (4 for alerts) | 0 | 3 | upgrade (card / alert, textColor 2↔4; same container as S4) |
 | 5 | `main` | text | 12 | 76 | 552 | 62 | 0/0/0 | 4 | 4 | 0 | 4 | upgrade (poll 15–20 s) |
 | 8 | `instr` | text | 88 | 214 | 196 | 62 | 0/0/0 | 4 | 4 | 0 | 5 | upgrade ≤1/s |
 | 11 | `arrow` | image | 16 | 214 | 64 | 64 | — | — | — | 0 | 6 | image, on maneuver change |
@@ -787,7 +788,7 @@ Totals: 2 image + 5 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIn
 | `hdr` right | Distance and time to the entrance | walk leg |
 | `main` line 1 | `[L3] → Trinitat Nova` (line + headsign of the planned leg) | `Leg.line`, `Leg.headsign` |
 | `main` line 2 | Up to 3 departures: `3min · 7min · 12min`; `~` per value when `Arrival.realtime` is false | `GET /realtime/metro/:stationCode` (TMB iMetro) or `/realtime/fgc/:stopId`, polled every `REALTIME_POLL_S` (20 s; 15 s when the target departure is < 3 min away) while on S6. Only arrivals matching the leg's line + headsign |
-| `instr` | `150m` / `Entrada Rambla` (entrance name, cut with `pxTruncate`; kind on the banner card) | `Leg.entrance`, else the engine's entrance pick from `StationExit[]` |
+| `instr` | `150m` / `Entrada Rambla` (entrance name; the bare name `Rambla` when the prefixed form does not fit the 188 px box, then `pxTruncate`; kind on the banner card) | `Leg.entrance`, else the engine's entrance pick from `StationExit[]` |
 | `arrow` | Next maneuver; `enter_station` sprite at the entrance | walk leg |
 | `minimap` | As S4, plus the entrance as a small `[M]` square | — |
 | `banner` | P2/P3 alerts at `textColor` 4; otherwise default card at 2 | — |
@@ -962,7 +963,7 @@ Totals: 0 image + 7 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIn
 
 **Progress model.** Underground there is no GPS: the engine dead-reckons progress from the boarding time and the leg's scheduled stop times ([navigation engine §11](./navigation-engine.md#11-on-board-progress-estimation)), re-anchored by every click and nudged by a sparse real-time query for the next station once a minute (`ONBOARD_POLL_S`, when the network answers). Estimated values carry `~`. Nothing on S8 waits for the network.
 
-**Progress bar.** One cell per stop of the leg, scaled to ≤ 20 cells: `━` travelled, `○` current position (at or between stops), `─` remaining. Width checked with `getTextWidth` against 544 px.
+**Progress bar.** Two cells per stop-to-stop gap plus one (`2·(stops − 1) + 1`), capped at 20 cells: `━` travelled, `○` current position (at or between stops), `─` remaining. Width checked with `getTextWidth` against 544 px.
 
 **`detail` cards** (swipe): 1 `Baja en Diagonal ~22:01` / exit preview (`Salida: Provença (ascensor)`) or the next change (`Luego cambia a [L5]`); 2 remaining stop names (`Pg. de Gràcia · Diagonal`, truncated); 3 `Lleg. 22:09 · Sagrada Família`.
 
@@ -1373,6 +1374,7 @@ Global cap: **30 image sends/min** (≈ 10 % of channel time at ~185 ms). Typica
 6. Adaptive cadence: median of the last 5 sends > 600 ms → minimap interval 6 s; > 1.5 s → 10 s and S5 stops live refresh (static after open).
 7. Text never waits for images: a text upgrade queued behind an image goes next, and a minimap frame is skipped (not queued) if the previous send has not completed.
 8. A successful result means "accepted", not "lit": no code depends on the image being visible.
+9. Rebuild-or-upgrade is decided against the newest page requested (queued rebuild, else the rebuild in flight, else the page shown), never against the shown page alone. A render for the page being built waits and is diffed in once the rebuild lands (no second rebuild); a render for any other page, including the one being left, queues a rebuild (its texts are never upgraded into the page in flight).
 
 ---
 
@@ -1482,10 +1484,12 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `common.back` | Doble: atrás | Double-tap: back |
 | `common.exit` | Doble: salir | Double-tap: exit |
 | `common.source` | Fuente: {src} · act. {hh:mm} | Source: {src} · upd. {hh:mm} |
+| `common.sourceOnly` | Fuente: {src} | Source: {src} |
 | `common.updatedAgo` | act. hace {n}min | upd. {n}min ago |
 | `common.textMode` | modo texto | text mode |
 | `overview.textFoot` | Clic: volver · modo texto | Click: back · text mode |
 | `overview.legWalk` | a pie {dur} → {to} | walk {dur} → {to} |
+| `overview.legWalkEnd` | a pie {dur} | walk {dur} |
 | `overview.legMetro` | {badge} {stops} → {to} | {badge} {stops} → {to} |
 | `overview.more` | +{n} tramos | +{n} legs |
 | `common.noAction` | Sin acción aquí | No action here |
@@ -1601,6 +1605,7 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `transfer.confirm` | Clic: ya en el andén | Click: I'm on the platform |
 | `exit.via` | Sal por: {name} ({kind}) | Exit via: {name} ({kind}) |
 | `exit.then` | Luego {arrow} {street} | Then {arrow} {street} |
+| `exit.walk` | {dist} · {dur} a pie | {dist} · {dur} walk |
 | `exit.signs` | Sigue los carteles de salida | Follow the exit signs |
 | `exit.any` | Sal por cualquier salida | Use any exit |
 | `exit.liftAlt` | Ascensor: {name} (+{n}m) | Lift: {name} (+{n}m) |
@@ -1638,6 +1643,8 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 |---|---|---|
 | `arrived.title` | ◎ Has llegado | ◎ You have arrived |
 | `arrived.summary` | {start} → {end} · {dur} | {start} → {end} · {dur} |
+| `arrived.lines` | {lines} · {dist} a pie | {lines} · {dist} walk |
+| `arrived.walkOnly` | {dist} a pie | {dist} walk |
 | `arrived.data` | Datos: TMB · ICGC · OSM | Data: TMB · ICGC · OSM |
 | `arrived.foot` | Clic: inicio | Click: home |
 | `sys.firstRun.title` | Bienvenido a Routex | Welcome to Routex |
@@ -1648,12 +1655,14 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `sys.resuming.title` | Retomando ruta... | Resuming route... |
 | `sys.resuming.gps` | Buscando GPS... | Waiting for GPS... |
 | `sys.gpsWait.title` | Buscando GPS... | Waiting for GPS... |
+| `sys.gpsWait.hdr` | GPS... | GPS... |
 | `sys.gpsWait.body` | Sal a cielo abierto si puedes. | Move to open sky if you can. |
 | `sys.gpsWait.last` | Última posición: hace {n}s | Last position: {n}s ago |
 | `sys.gpsWait.useLast` | Clic: usar última posición | Click: use last position |
 | `sys.offline.title` | Sin conexión | Offline |
 | `sys.offline.body` | Necesito Internet para buscar rutas. | Routex needs internet to find routes. |
 | `sys.noRoutes` | Sin rutas para este destino | No routes to this destination |
+| `sys.noRoutes.body` | Prueba otro destino u otra hora. | Try another destination or time. |
 | `sys.outOfArea` | Routex solo funciona en Catalunya | Routex only works in Catalunya |
 | `sys.splash.data` | Datos: TMB ({tmbDate}) · FGC · ATM | Data: TMB ({tmbDate}) · FGC · ATM |
 | `sys.splash.map` | Mapa: ICGC · © OpenMapTiles · © OSM | Map: ICGC · © OpenMapTiles · © OSM |
@@ -1662,6 +1671,8 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `overview.credit.icgc` | ICGC · © OSM | ICGC · © OSM |
 | `overview.credit.ofm` | OFM · © OSM | OFM · © OSM |
 | `sys.error.title` | Algo ha fallado | Something went wrong |
+| `sys.error.upstream` | El servicio de rutas no responde. | The route service is not responding. |
+| `sys.error.generic` | Inténtalo de nuevo en un momento. | Try again in a moment. |
 | `sys.alerts.title` | Avisos {i}/{n} | Alerts {i}/{n} |
 | `sys.alerts.none` | Sin avisos en tu ruta | No alerts on your route |
 | `sys.alerts.stopToRead` | Detente para leer el detalle | Stop walking to read the details |

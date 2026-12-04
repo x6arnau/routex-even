@@ -184,13 +184,16 @@ Each `src/glasses/screens/*.ts` exports a pure builder that returns the containe
 - [ ] Exactly one container with `isEventCapture: 1`
 - [ ] Image containers 20–288 px wide, 20–144 px high; all containers inside 576×288
 - [ ] Unique `containerID` and `containerName` per page; IDs stable across rebuilds of the same screen (so `textContainerUpgrade` matches)
-- [ ] Text ≤ 1000 chars on create/rebuild, ≤ 2000 on upgrade; content fits its box measured with `@evenrealities/pretext` (27 px line height)
-- [ ] Lists ≤ 20 items, each ≤ 64 chars; long names truncated with `pxTruncate`
+- [ ] Text ≤ 999 UTF-8 bytes on create/rebuild, ≤ 1999 on upgrade (simulator 0.9.5 counts bytes); content fits its box measured with `@evenrealities/pretext` (27 px line height, every line within the inner width)
+- [ ] Lists ≤ 20 items, each ≤ 63 UTF-8 bytes; long names truncated with `pxTruncate`
 - [ ] `textColor` 0–4, `borderColor` 0–15, `borderWidth` 0–5, `borderRadius` 0–10
 - [ ] `zOrderIndex` either on all containers with unique values or on none
 - [ ] `menuObject` with items 1–5 is present on every build of S4–S10, S5, S4t, S5t and the S8 P1-alert rebuild, and absent on S1, S2, S3 (including loading and re-plan variants), S11 and every S12 variant
 - [ ] No emoji code points in any string
 - [ ] SDK objects are class instances (`new TextContainerProperty(...)` etc.), not literals
+- [ ] The payload passes the SDK's own `validateEvenHubPageContainer` (z-order, menu, brightness)
+
+Implemented in `tests/unit/glasses/page-budget.test.ts` over every builder × variant (`src/glasses/screens/catalog.ts`) × ES/EN, every walk/overview variant again in text-only mode, and long-content cases (20-item list, long FGC names, oversized alert).
 
 ---
 

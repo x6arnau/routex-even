@@ -147,13 +147,19 @@ apps/routex/
 │   │   └── licences.tsx          data and map attributions
 │   ├── glasses-main.ts           bridge wait, event wiring, runtime loop (effect runner), timers, lifecycle
 │   ├── glasses/
-│   │   ├── types.ts              ScreenId, HudViewState, HudRenderState, layout/image/menu descriptors
-│   │   ├── utils.ts              pretext measuring, alignRow/alignThree/centerLine, truncate, glyph helpers
+│   │   ├── types.ts              ScreenId, per-screen view models (HudScreenView), HudRenderState, layout/menu descriptors
+│   │   ├── utils.ts              pretext measuring, UTF-8 byte limits, alignRow/alignThree/centerLine, wrap, street abbreviations
+│   │   ├── layouts.ts            container ID registry + page families (hud-design §6, §9, §13)
+│   │   ├── page.ts               HudRenderState → SDK class instances; page signature (what forces a rebuild)
+│   │   ├── banners.ts            P1–P7 banner queue with dwell rules (hud-design §11)
+│   │   ├── log.ts                `[routex] …` readiness/screen logs (never coordinates)
 │   │   ├── view.ts               journey state + UI state → HudViewState; picks the screen
 │   │   ├── session.ts            HudSession: create once, rebuild on layout change, upgrade changed text, image queue
 │   │   ├── menu.ts               contextual menu (1 Overview, 2 Reroute, 3 Next train, 4 Alerts, 5 End route)
 │   │   ├── input.ts              SDK events → HudCommand (click/undefined, double, scroll, long press, menu), swipe throttle
 │   │   └── screens/
+│   │       ├── index.ts          renderScreen(view) dispatch; catalog.ts gathers every builder's VARIANTS (gallery, tests)
+│   │       ├── common.ts, walk-family.ts, transit.ts, demo.ts  shared builder helpers, example data for VARIANTS
 │   │       ├── home.ts           S1 home (root page)
 │   │       ├── destinations.ts   S2 destination list
 │   │       ├── route-options.ts  S3 route options
@@ -178,6 +184,7 @@ apps/routex/
 │   │   ├── tiles.ts              tile math, fetch MVT (ICGC z≤16 → OpenFreeMap z≤14 fallback), IndexedDB LRU
 │   │   ├── render.ts             decode MVT (@mapbox/vector-tile + pbf) and draw on OffscreenCanvas
 │   │   ├── quantize.ts           BT.601 greyscale, clamp to 16 levels (no dithering), PNG bytes
+│   │   ├── arrows.ts             13 pre-rendered 64×64 maneuver arrow sprites + text-glyph fallback
 │   │   ├── minimap.ts            288×144 heading-up frame, redraw thresholds
 │   │   └── overview.ts           576×248 north-up frame split into 4 tiles of 288×124, changed-tile detection
 │   ├── data/
@@ -192,9 +199,12 @@ apps/routex/
 │   ├── location/
 │   │   ├── location.ts           SDK getAppLocation / startAppLocationUpdates wrapper (LocationSource)
 │   │   └── mock-gps.ts           dev replay: URL params lat/lng/now/speed/mockGps (§11.1), synthetic walk along a route
+│   ├── dev/                      dev-only (DEV_SENTINEL; reached via `if (import.meta.env.DEV) await import(...)`): params, smoke, gallery, placeholder-map
 │   └── i18n/
 │       ├── en.ts                 English strings (key source)
-│       └── es.ts                 Spanish strings
+│       ├── es.ts                 Spanish strings (typed Record<MessageKey, string>)
+│       ├── index.ts              t(), Msg (key + typed params), resolveLang
+│       └── format.ts             distance, duration, Madrid clock, countdown, `~`, cardinals, line badges
 ├── server/
 │   ├── index.ts                  Hono app: CORS, rate limit, route registration, error envelope
 │   ├── types.ts                  Env bindings (proposed, birdie pattern)
@@ -544,7 +554,7 @@ settings / i18n ────────┘   (pure)      {screen, …}      ren
 | Stage | Type | Pure? | Contents |
 |---|---|---|---|
 | View state | `HudViewState` | yes | `screen: ScreenId` (S1…S12), journey snapshot, UI state (list cursor, overview open, active banner, image channel healthy), `now`, language |
-| Render state | `HudRenderState` | yes | `layout` (`key`, text descriptors, image descriptors), `textContents` by container name, `images` (per image container: a lazy frame producer), `menu?` (items for the contextual menu) |
+| Render state | `HudRenderState` | yes | `layout` (`key`, text descriptors, image descriptors), `textContents` by container name, `images` (per image container: encoded PNG bytes or `null`; slice 9 may turn this into a lazy producer for the minimap), `menu?` (items for the contextual menu) |
 | Session | `HudSession` | no | What is currently on the glasses: page created?, active layout key, last text per container, menu signature, image generation |
 
 This extends the scaffold's existing `HudViewState → toHudRenderState → HudSession.render` split. `HudRenderState` gains `images` and `menu`.
@@ -557,13 +567,13 @@ This extends the scaffold's existing `HudViewState → toHudRenderState → HudS
 | `layout.key` changed | `rebuildPageContainer` with `menuObject` re-sent | ~165 ms, flickers. Clears text cache and image generation; all images re-queued. **Every rebuild re-sends the menu** when the screen has one, otherwise the menu is cleared |
 | Same layout, text changed | `textContainerUpgrade` per changed container | ~83 ms each; exact `containerID` + `containerName`; ≤ 2000 chars. Optional `textColor` 0–4 for emphasis |
 | Same layout, image changed | image queue | See 6.4 |
-| Screen with a list (S1, S2, S3) | rebuild | Lists can't be updated in place; ≤ 20 items × ≤ 64 chars |
+| Screen with a list (S1, S2, S3) | rebuild | Lists can't be updated in place; ≤ 20 items × ≤ 63 UTF-8 bytes |
 
 Constraints enforced in `screens/*` and `utils.ts`:
 
 - ≤ 4 image + ≤ 8 text/list containers per page.
 - Exactly one container with `isEventCapture: 1`.
-- Text ≤ 1000 chars on create/rebuild (the scaffold truncates at 950).
+- Text ≤ 999 UTF-8 bytes on create/rebuild and ≤ 1999 on upgrade (`truncateBytes` in `utils.ts`; simulator 0.9.5 counts bytes).
 - Widths measured with `@evenrealities/pretext` (27 px line height, no alignment, so padding is done with spaces).
 - Glyphs only from the supported set; no emoji.
 
@@ -584,7 +594,7 @@ Constraints enforced in `screens/*` and `utils.ts`:
 Image lane behaviour:
 
 - **Coalescing:** one pending entry per image container. A newer frame replaces the queued one.
-- **Lazy frames:** an entry holds a producer, so the frame is rendered just before sending and is always the freshest.
+- **Latest frame:** an entry holds the newest encoded frame for its container (FNV-1a dedupe against the last frame sent). Slice 1 queues encoded frames; a lazy producer can replace them when the minimap renderer lands (slice 9).
 - **Generation check:** entries carry the layout generation. Entries from a previous layout are dropped after a rebuild.
 - **Order:** `arrow` → `minimap`; overview: tile containing the user first, then least-recently-refreshed (RealMapCN pattern). Overview tiles go changed-only.
 - **Result handling:** `ImageRawDataUpdateResult` other than success counts as a failure. After 3 consecutive failures the session sets `imageChannelHealthy = false` and S4/S6 rebuild into **S4t** (no image containers; arrow as a text glyph in `instr`), S5 into **S5t** (text leg list). Recovery: after 60 s rebuild with images and send `arrow` as a probe; on failure double the wait up to 10 min ([HUD §13](./hud-design.md#13-text-only-fallback-mode)). The *Minimap off* setting is different: it removes only `minimap`. A known host bug can break the image channel after the exit dialog is cancelled, so the text fallback is mandatory.

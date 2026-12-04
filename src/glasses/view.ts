@@ -1,96 +1,75 @@
-import type { HudLayoutDescriptor, HudRenderState, HudViewState } from './types';
-import { centerLine } from './utils';
+// Minimal HUD shell for slice 1: maps the app's UI state (no engine yet) to a screen view model,
+// and renders it. Slice 2 replaces the hard-wired UI states with the journey engine's view.
+import type { Lang } from '../i18n';
+import { renderScreen } from './screens';
+import type { DestinationItem, HomeItem, HudRenderState, HudScreenView, RenderFlags, TextColor } from './types';
 
-const HUD_WIDTH = 576;
-const BODY_WIDTH = 544;
-const BORDER_RADIUS = 10; // SDK range is 0–10 (hud-design §2)
+export type HudUiState =
+  | { kind: 'boot' }
+  | { kind: 'firstRun' }
+  | { kind: 'home'; refreshing?: boolean }
+  | { kind: 'destinations'; mode: 'saved' | 'recent' }
+  | { kind: 'searchHint' };
 
-const TEXT_LAYOUT: HudLayoutDescriptor = {
-  key: 'main',
-  textDescriptors: [
-    {
-      containerID: 1,
-      containerName: 'header',
-      xPosition: 12,
-      yPosition: 0,
-      width: HUD_WIDTH - 24,
-      height: 40,
-      paddingLength: 4,
-    },
-    {
-      containerID: 2,
-      containerName: 'body',
-      xPosition: 0,
-      yPosition: 38,
-      width: HUD_WIDTH,
-      height: 212,
-      paddingLength: 15,
-      borderWidth: 1,
-      borderColor: 13,
-      borderRadius: BORDER_RADIUS,
-      isEventCapture: 1,
-    },
-    {
-      containerID: 3,
-      containerName: 'footer',
-      xPosition: 12,
-      yPosition: 251,
-      width: HUD_WIDTH - 24,
-      height: 35,
-      paddingLength: 4,
-    },
-  ],
+export interface HudAppData {
+  saved: DestinationItem[];
+  recents: DestinationItem[];
+  /** GPS accuracy of the last fix; `null` = no fix yet. */
+  gpsAccuracyM: number | null;
+  metroAlerts: number;
+  tmbDate: string;
+}
+
+/** Slice-1 demo data: Home and Work saved, no recents, no GPS (the simulator has none). */
+export const DEMO_APP_DATA: HudAppData = {
+  saved: [{ kind: 'home' }, { kind: 'work' }],
+  recents: [],
+  gpsAccuracyM: null,
+  metroAlerts: 0,
+  tmbDate: '01/12/2026',
 };
 
-export function createInitialHudState(): HudViewState {
-  return {
-    status: 'loading',
-    now: new Date(),
-    message: '',
-  };
+/** S1, the boot card and the first-run card are root pages: double-tap → exit dialog. */
+export function isRootPage(ui: HudUiState): boolean {
+  return ui.kind === 'boot' || ui.kind === 'firstRun' || ui.kind === 'home';
 }
 
-export function setHudReady(state: HudViewState, message: string): HudViewState {
-  return { ...state, status: 'ready', now: new Date(), message };
+export function homeItems(): HomeItem[] {
+  return [{ kind: 'saved' }, { kind: 'recent' }, { kind: 'search' }];
 }
 
-export function setHudError(state: HudViewState, errorMessage: string): HudViewState {
-  return { ...state, status: 'error', now: new Date(), errorMessage };
-}
-
-export function touchHudClock(state: HudViewState): HudViewState {
-  return { ...state, now: new Date() };
-}
-
-export function toHudRenderState(state: HudViewState): HudRenderState {
-  if (state.status === 'loading') {
-    return {
-      layout: TEXT_LAYOUT,
-      textContents: {
-        header: centerLine('Routex', BODY_WIDTH),
-        body: `\n${centerLine('Loading…', BODY_WIDTH)}`,
-        footer: '',
-      },
-    };
+export function toScreenView(ui: HudUiState, data: HudAppData, now: number): HudScreenView {
+  switch (ui.kind) {
+    case 'boot':
+      return { screen: 'system', now, variant: 'boot', tmbDate: data.tmbDate };
+    case 'firstRun':
+      return { screen: 'system', now, variant: 'firstRun' };
+    case 'searchHint':
+      return { screen: 'system', now, variant: 'searchHint' };
+    case 'home':
+      return {
+        screen: 'home',
+        now,
+        items: homeItems(),
+        info: { metroAlerts: data.metroAlerts, gpsAccuracyM: data.gpsAccuracyM, refreshing: ui.refreshing },
+      };
+    case 'destinations':
+      return { screen: 'destinations', now, mode: ui.mode, items: ui.mode === 'saved' ? data.saved : data.recents };
   }
+}
 
-  if (state.status === 'error') {
-    return {
-      layout: TEXT_LAYOUT,
-      textContents: {
-        header: centerLine('Routex', BODY_WIDTH),
-        body: `\n${centerLine('Something went wrong', BODY_WIDTH)}\n\n${state.errorMessage ?? ''}`,
-        footer: centerLine('Double tap to exit', BODY_WIDTH),
-      },
-    };
-  }
+/**
+ * Visible feedback for a gesture without an action (hud-design §7): raise `foot` (or `hdr` on
+ * pages without one) by one brightness level.
+ */
+export function withFeedback(state: HudRenderState): HudRenderState {
+  const target = state.layout.text.find((d) => d.containerName === 'foot') ?? state.layout.text.find((d) => d.containerName === 'hdr');
+  if (!target) return state;
+  const current = state.textColors?.[target.containerName] ?? target.textColor ?? 4;
+  const raised = Math.min(4, current + 1) as TextColor;
+  return { ...state, textColors: { ...state.textColors, [target.containerName]: raised } };
+}
 
-  return {
-    layout: TEXT_LAYOUT,
-    textContents: {
-      header: centerLine('Routex', BODY_WIDTH),
-      body: `\n${centerLine(state.message, BODY_WIDTH)}`,
-      footer: centerLine('Double tap to exit', BODY_WIDTH),
-    },
-  };
+export function renderHud(ui: HudUiState, data: HudAppData, now: number, lang: Lang, flags?: RenderFlags): HudRenderState {
+  return renderScreen(toScreenView(ui, data, now), lang, flags);
 }
