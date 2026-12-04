@@ -1007,7 +1007,7 @@ Cache: 10 min; key = from/to rounded to 5 decimals + `lang`.
 
 ## 6. Real time
 
-Both routes return the next departures at one station and are polled by the client every 15–20 s, only while S6 `approach`, S7 `platform` or S9 `transfer` is on screen ([architecture §5.4](./architecture.md#54-approaching-a-station-and-real-time-polling)).
+Both routes return the next departures at one station and are polled by the client every 15–20 s while the journey is in `AT_STATION`, `WAITING` or `TRANSFER` (S6 `approach`, S7 `platform`, S9 `transfer`; also while S1 or the S5 overview is shown over those states), plus one user-initiated fetch per menu item 3 on S4 / S10 and per long press on S6 / S7 / S9 ([architecture §5.4](./architecture.md#54-approaching-a-station-and-real-time-polling)).
 
 **Response rules (both routes):**
 
@@ -1015,6 +1015,7 @@ Both routes return the next departures at one station and are polled by the clie
 - Arrivals with `at < now − 30 s` are removed.
 - At most **3 arrivals per (`line`, `headsign`)**, at most 12 in total.
 - `data: []` = no prediction available (for example a line iMetro does not cover). The client then shows the scheduled departure from the itinerary, labelled as scheduled, as an `Arrival` it builds itself with `realtime: false, source: 'schedule'`.
+- These rules apply to every answer: fresh, from the 15 s route cache and from the last-good copy (implemented in `server/lib/arrivals.ts`, slice 4). Responses carry `Cache-Control: no-store` and `X-Cache` (`MISS` / `HIT` / `STALE`; for FGC, `HIT` also when a new station is answered from the shared snapshot).
 
 ### 6.1 `GET /v1/realtime/metro/:stationCode` (TMB iMetro)
 
@@ -1071,7 +1072,7 @@ One code = one line at one station. At an interchange the client polls the code 
 | — | `realtime: true`, `source: 'tmb-imetro'` |
 | top-level `timestamp` | envelope `sourceUpdatedAt` |
 
-Numeric vs string types of `codi_*` fields are unknown; the mapper accepts both (Assumption). iMetro predictions update every 10–15 s at most (**Verified**), so the 15 s route cache loses nothing. Community sources say L9/L10 have no predictions (**Unverified**, Open check 3).
+Numeric vs string types of `codi_*` fields are unknown; the mapper accepts both (Assumption; numbers on 2026-12-04). iMetro predictions update every 10–15 s at most (**Verified**), so the 15 s route cache loses nothing. L9N/L9S/L10N/L10S are listed with empty `propers_trens` (**Verified** 2026-12-04, recorded as `tests/fixtures/tmb/imetro/no-l9.json`): the route answers `[]`. A code shared by two lines (`916` = L9S + L10S at Collblanc) is listed under both `linies`; the mapper keeps only `codi_estacio` = the requested code, only TMB v1 lines (no `FM`), and de-duplicates trains.
 
 When iMetro fails or returns no `propers_trens` for the code, the route returns `data: []` (or an error below) and the client uses the itinerary schedule. Transitous is used only as the fallback planner (`/plan`).
 
@@ -1081,15 +1082,16 @@ When iMetro fails or returns no `propers_trens` for the code, the route returns 
 | iMetro ok but empty for this code | `200`, `data: []` (client shows the scheduled time) |
 | iMetro fails, last-good ≤ 2 min | `200`, `stale: true` (past arrivals removed) |
 | iMetro fails, nothing cached | `502` / `504` (client shows the scheduled time) |
-| TMB 403 (bad key) | `502 UPSTREAM_ERROR`, logged as a config error |
+| TMB 401/403 (bad key) | `502 UPSTREAM_ERROR`, logged as a config error (`tmb-imetro-auth`, `tmb-config-error`) |
+| Code malformed / unknown to `byTmbCode` | `400` / `404`, no upstream call |
 
 ### 6.2 `GET /v1/realtime/fgc/:stopId` (FGC GTFS-RT)
 
 | Param | In | Format | Validation |
 |---|---|---|---|
-| `stopId` | path | FGC GTFS `stop_id`: a station (`PR`) or a platform (`PR1`) | `^[A-Z]{2}\d{0,2}$`; station unknown to the index → `404 NOT_FOUND` |
+| `stopId` | path | FGC GTFS `stop_id`: a station (`PR`) or a platform (`PR1`) | `^[A-Z]{2}\d{0,2}$`; station unknown to the index, or a platform the station does not have → `404 NOT_FOUND` |
 
-A 2-letter station id matches every platform `stop_id` that starts with it (`PR` → `PR1`, `PR2`). The 2-letter-prefix rule is **Observed** in Transitous samples (`PC1`–`PC4` with parent `PC`, `PR1` with parent `PR`), not documented by FGC (Assumption).
+A 2-letter station id matches every platform `stop_id` that starts with it (`PR` → `PR1`, `PR2`). The 2-letter-prefix rule is **Observed** in Transitous samples (`PC1`–`PC4` with parent `PC`, `PR1` with parent `PR`) and in the GTFS-RT feed (2026-12-04), not documented by FGC (Assumption). **The client always asks for the station** (`GR`, not the planned platform `GR1`, slice 4): GTFS-RT platform numbers need not match the planner's, and the client's line + headsign filter picks the direction.
 
 **Example** — `GET /v1/realtime/fgc/PR` (Provença) at 13:30:12. Values illustrative.
 
@@ -1111,21 +1113,32 @@ S1/S2 trains also stop at Provença; they are filtered out in v1.
 
 **Upstream pipeline** ([architecture §9.5](./architecture.md#95-fgc-gtfs-rt-fetch-sanitize-decode)): a shared, Worker-wide snapshot, never one fetch per client request.
 
-1. Resolve the file: `GET https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/trip-updates-gtfs_realtime/records?limit=1` → `results[0].file.url` (**Verified**).
-2. Fetch the `.pb` bytes.
-3. **Sanitize:** on 2026-12-04 the file began with 1,366 bytes of PHP warning HTML (**Verified**). If byte 0 is not a valid start, scan the first 16 KiB for the `FeedMessage.header` signature `0x0A <len> 0x0A 0x03 '2'|'1' '.' '0'` (field 1 header → field 1 `gtfs_realtime_version`), slice from there and decode. No valid start → upstream error. Log the prefix length (Open check 5).
-4. Validate: `header.timestamp` within the last 10 min, else mark the snapshot stale.
-5. Index by `stop_id` → compact arrivals; store for 60 s.
+1. Resolve the file: `GET https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/trip-updates-gtfs_realtime/records?limit=1` → `results[0].file.url` (**Verified**). Cached with the snapshot (60 s), re-resolved once when the file answers 404; only `https` URLs on the portal host are fetched.
+2. Fetch the `.pb` bytes (records + file: 5 s total; one fetch in flight).
+3. **Sanitize:** on 2026-12-04 (13:33) the file began with 1,366 bytes of PHP warning HTML and a newline (**Verified**; protobuf at byte 1,367). Decode from byte 0; else try every `0x0A` offset (the `FeedMessage.header` tag) within the first 16 KiB and accept the first decode that reaches the end with a `gtfs_realtime_version` and a timestamp ≤ 10 min old (else the first such decode, flagged old). Nothing decodes → upstream error (served from the previous snapshot as `stale: true` when there is one). The prefix length is logged (`fgc-prefix-bytes:<n>`).
+4. Validate: `header.timestamp` within the last 10 min, else the answer is `stale: true`.
+5. Infer each trip's line from its stop sequence (below) and store a compact snapshot for 60 s (×2 below 20 % of the daily quota).
 
 | GTFS-RT field (spec) | `Arrival` field |
 |---|---|
 | `trip_update.stop_time_update[].stop_id` | match key; → `platform` |
-| `stop_time_update.arrival.time` ?? `departure.time` | `at` (`× 1000`). Updates with only `delay` and no absolute time are skipped (no static timetable in the Worker; Assumption, Open check 5) |
-| `trip_update.trip.route_id` | `line` via the FGC GTFS `routes.txt` `route_short_name` map bundled at build time; not in `V1_LINES` → skipped |
-| last `stop_time_update` of the trip | `headsign` = that stop's name from the bundled FGC stop list (Assumption: avoids bundling `trips.txt`) |
+| `stop_time_update.arrival.time` ?? `departure.time` | `at` (`× 1000`). Updates with only `delay` and no absolute time are skipped (no static timetable in the Worker). All updates carried absolute times on 2026-12-04 |
+| the trip's stop sequence and `trip_id` (the feed has **no `route_id`**; its opaque `trip_id`s are the static GTFS ones, **Verified** 2026-12-04: 63 of 63 found in `trips.txt`) | `line` by **stop-sequence inference** against `server/data/fgc-patterns.json`, narrowed by the **trip-id key** (rules below); trips that cannot be attributed to FGC v1 lines are skipped |
+| the matched static pattern | `headsign` = name of the pattern's last station (`Sarrià`, `Av. Tibidabo`, `Molí Nou - Ciutat Cooperativa`, `Barcelona - Plaça Catalunya`) |
+| the trip's last `stop_time_update` | not an `Arrival`: a train takes no passengers at its terminus |
 | `schedule_relationship` `SKIPPED` (stop) / `CANCELED` (trip) | skipped |
 | `header.timestamp` | envelope `sourceUpdatedAt` |
 | — | `realtime: true`, `source: 'fgc-gtfsrt'` |
+
+**Line inference** (`server/lib/fgc-lines.ts`):
+
+1. Map every `stop_id` (`PR1`) to its parent station (`PR`) and collapse repeats.
+2. Candidates: the static patterns (all FGC lines, S/R included) that contain the sequence as an **ordered subsequence**.
+3. **End anchoring:** the feed lists every remaining stop up to the trip's terminus (**Observed** 2026-12-04), so if some candidates **end** at the trip's last stop only those are kept. An L6 trip ends at Sarrià; S1/S2 trips run through it.
+4. **Trip-id key:** the first byte of the `trip_id` part after `|` (`…|6f2dc6e602` → `6f`) identifies the line within a network throughout the static feed (`6f` L6, `6c` L7, `6a` S1, `68` S2; `62` is L12 on the Barcelona–Vallès network and L8 on the Llobregat–Anoia one). `fgc-patterns.json` `tripKeys` (built from `trips.txt` by `npm run data:fgc`) maps each key to its lines; the candidates are intersected with them. **Guard:** a key whose lines are disjoint from the candidates of any trip in the snapshot is ignored for that whole snapshot (logged `:x<n>`), and an empty intersection keeps the candidates, so a changed id scheme or an outdated table degrades to steps 1–3, never to a wrong line. The id scheme is undocumented by FGC (**Observed**); see [ADR-010](./decisions.md#adr-010-fgc-line-of-a-gtfs-rt-trip-from-its-static-trip-id-key).
+5. Exactly one FGC v1 line (L6, L7, L8, L12) → that line. **D6 rule:** several candidates that are **all** v1 lines → the trip is published under each of them, only at stations that every one of them serves (e.g. a train arriving at Sarrià is L6 or L12). Any S/R candidate left → dropped: the client shows the scheduled time.
+
+Consequence: steps 1–3 alone attribute the outbound L-line trips but not the inbound trips on the shared trunks (Gràcia → Pl. Catalunya: L6, L7, S1, S2; the Llobregat line into Pl. Espanya: L8 and the S/R lines): ≈ 40–60 % of the trips with an L-line candidate. With step 4, measured on 2026-12-04: 17 of 17 (recorded 21:04 snapshot), 15 of 15 (13:33 snapshot), 12 of 12 live at 22:05 (sequences alone: 10 of 17); the plan's ≥ 90 % gate is enforced by `tests/worker/lib/fgc-lines.test.ts`. See [data-sources](./data-sources.md#fgc-open-data). Each snapshot logs `fgc-coverage:<one line>+<v1-ambiguous>/<trips>:k<narrowed by key>[:x<keys ignored>]`.
 
 FGC data is reportedly 1.5–2 min old (**Unverified**). Quota budget: ~3,456 of 5,000 ODS requests/day ([architecture §9.5](./architecture.md#95-fgc-gtfs-rt-fetch-sanitize-decode)).
 
@@ -1134,7 +1147,8 @@ FGC data is reportedly 1.5–2 min old (**Unverified**). Quota budget: ~3,456 of
 | Snapshot ok | `200`, `source: fgc-gtfsrt` |
 | Snapshot `header.timestamp` > 10 min old | `200`, `stale: true` |
 | Feed broken / undecodable, last-good ≤ 2 min | `200`, `stale: true` |
-| ODS quota exhausted (`429` from ODS) | last-good if any, else `503 UPSTREAM_QUOTA` with `Retry-After` until 00:00 UTC |
+| ODS quota exhausted (`429` from ODS) | last-good if any, else `503 UPSTREAM_QUOTA` with `Retry-After` until the reset (`x-ratelimit-reset`, 00:00 UTC); no further ODS request until then |
+| ODS quota below 20 % (`x-ratelimit-remaining`) | as usual; the snapshot (and file-URL) TTLs double |
 | Otherwise | `502` (client shows the scheduled time) |
 
 ---
@@ -1446,7 +1460,8 @@ Matching fallback when an id cannot be mapped (e.g. a new station): match by nor
 
 - ~~TMB Planner fields, epoch-ms times, precision-5 geometry, line short names~~ **Verified** 2026-12-04 (recorded fixtures).
 - ~~TMB parent-station digits = `codi_grup_estacio`; `accessos` / `fisics` property names~~ **Verified** 2026-12-04.
-- FGC trip updates carry absolute arrival/departure times; headsign = name of the trip's last updated stop (Open check 5).
+- ~~FGC trip updates carry absolute arrival/departure times~~ **Verified** 2026-12-04. Headsign = last station of the matched static pattern; the line is inferred from the stop sequence (the feed has no `route_id`).
+- FGC GTFS-RT lists every remaining stop of a trip up to its terminus (**Observed** 2026-12-04; end anchoring relies on it).
 - ATM alert `route_id` format and TMB metro coverage (Open check 4).
 - Valhalla maneuver type numbers beyond those observed.
 - ~~Workers Cache API is effective on the `workers.dev` hostname.~~ **No** (Cloudflare docs, checked 2026-12-04): custom domain or `ROUTEX_CACHE` KV required; see §2.10.
@@ -1464,5 +1479,5 @@ Numbering as in [data-sources](./data-sources.md#open-checks).
 | 2 | `accessos` / `fisics` contents; can they be matched to planner station ids? | [§9](#9-station-identifier-mapping) mapping table; `StationExit` mapping in [§7.1](#71-get-v1stationsstationidexits); maybe the GTFS-entrances source instead |
 | 3 | Which lines iMetro covers (L9/L10) | How many stations fall back to the itinerary schedule in [§6.1](#61-get-v1realtimemetrostationcode-tmb-imetro); whether a scheduled-times source is needed later |
 | 4 | TMB metro alerts in the ATM GTFS-RT feed? | `/alerts` coverage for TMB lines; maybe another source |
-| 5 | FGC GTFS-RT line coverage; PHP prefix persists? | FGC sanitizer kept or removed; lines without RT fall back to the itinerary schedule |
+| 5 | FGC GTFS-RT line coverage; PHP prefix persists? | FGC sanitizer kept or removed; lines without RT fall back to the itinerary schedule. **2026-12-04:** both FGC networks, no `route_id` (§6.2 inference: stop sequence + trip-id key, 100 % of L-line trips attributed in three snapshots); prefix seen at 13:33, absent at ~20:50, 21:04, 21:10, 22:05: sanitizer kept |
 | 6, 7 | Location while locked; `AppLocation.heading` | No contract change (client only) |

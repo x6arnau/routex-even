@@ -122,7 +122,7 @@ These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is 
 
 ---
 
-## 3. Source layout (canonical; slices 0–3 implemented, the rest planned)
+## 3. Source layout (canonical; slices 0–4 implemented, the rest planned)
 
 File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
 
@@ -155,7 +155,8 @@ apps/routex/
 │   │   ├── app.ts                RoutexApp: engine state + HUD UI state, input → engine events, alerts → banners, render requests
 │   │   ├── clock.ts              Clock interface; production = Date.now (allowlisted), monotonic real time for throttles
 │   │   ├── ticker.ts             setInterval(250 ms) → one engine tick per clock second (catch-up ≤ 600), suspension gap
-│   │   ├── runner.ts             effect runner: providers → engine events; realtime/alerts polls on engine ticks; persist
+│   │   ├── runner.ts             effect runner: providers → engine events; alerts poll on engine ticks; persist
+│   │   ├── pollers.ts            real-time polls derived from the engine state on every tick (S6/S7/S9 every 20/15 s, on board 60 s), one in flight per key
 │   │   ├── location-mode.ts      engine location mode (off/oneShot/high/medium) → LocationSource; mock context from state
 │   │   └── render-loop.ts        coalescing single-flight renders: screen change now, text ≤ 1/s
 │   ├── glasses/
@@ -222,6 +223,7 @@ apps/routex/
 │   │   ├── seed.ts               seedPlaces=demo
 │   │   ├── fixture-client.ts     providers from tests/fixtures/** (lazy import.meta.glob, no fetch); latency/hold/fail/net=offline
 │   │   ├── synth-arrivals.ts     synthetic arrivals: boarding train at leg.start, then every 4 min; L9/L10 scheduled
+│   │   │                         (fixture-client.ts serves a recorded expected/realtime answer instead while the clock is ≤ 10 min from its capture)
 │   │   └── scenario-runner.ts    replays a scenario through the real engine to a checkpoint (in-app `checkpoint=`, gallery snapshots)
 │   └── i18n/
 │       ├── en.ts                 English strings (key source)
@@ -233,7 +235,7 @@ apps/routex/
 │   ├── types.ts                  Env bindings, Hono context
 │   ├── data/
 │   │   ├── stations.json         station index (TMB Transit + FGC GTFS), built by scripts/data/*
-│   │   ├── fgc-patterns.json     FGC ordered stop sequences per route (all lines), built by scripts/data/build-fgc-index.ts
+│   │   ├── fgc-patterns.json     FGC ordered stop sequences per route (all lines) + trip-id key table, built by scripts/data/build-fgc-index.ts
 │   │   └── transfers.json        curated interchanges (hand-edited)
 │   ├── routes/
 │   │   ├── plan.ts               GET /plan
@@ -249,7 +251,7 @@ apps/routex/
 │   │   ├── osrm-foot.ts          OSRM foot → WalkRoute (backup)
 │   │   ├── tmb-imetro.ts         TMB iMetro → Arrival[]
 │   │   ├── tmb-transit.ts        TMB transit: accessos, fisics, corresp → StationExit[], TransferInfo[]
-│   │   ├── fgc-gtfsrt.ts         FGC GTFS-RT trip updates + alerts (sanitized protobuf)
+│   │   ├── fgc-gtfsrt.ts         FGC GTFS-RT trip updates → compact snapshot (inferred lines, headsigns) → Arrival[]; alerts in slice 10
 │   │   ├── fgc-exits.ts          FGC exits from the build-time OSM extract (proposed)
 │   │   ├── atm-alerts.ts         ATM / T-mobilitat GTFS-RT alerts
 │   │   └── photon.ts             Photon POI search
@@ -264,11 +266,14 @@ apps/routex/
 │       ├── station-index.ts, data.ts   station index types and the bundled JSON
 │       ├── itineraries.ts        itinerary ids, ranking, entrance/exit attachment
 │       ├── transfers.ts          curated table expansion and merge
-│       └── gtfs-rt.ts            protobuf prefix stripping + validation + decode (slice 4)
+│       ├── gtfs-rt.ts            hand-written GTFS-RT protobuf reader + PHP-prefix sanitizer + fixture trimming
+│       ├── snapshot.ts           shared FGC ODS snapshots: URL resolution, single fetch in flight, quota guard, last-good
+│       ├── fgc-lines.ts          FGC line inference (stop-sequence patterns, end anchoring, trip-id key, D6 rule)
+│       └── arrivals.ts           real-time post-processing (≥ now − 30 s, ≤ 3 per line+headsign, ≤ 12, sorted)
 ├── scripts/
 │   ├── check-bundle.ts, check-prod-bundle.ts, check-app-json.ts   build guards (dev code / secrets / local Worker URL in dist; manifest rules, Worker placeholder, workers.dev cache warning)
-│   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios
-│   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts
+│   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios; `--realtime` records iMetro, the FGC feed and the `rt` plan sets
+│   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts, fgc-coverage.ts (manual live probe of FGC line coverage)
 │   └── lib/                      dev-vars.ts (reads .dev.vars, redacts), scrub.ts
 └── tests/                        unit/ (engine, HUD, client), worker/ (adapters, routes, cache; recorded fixtures), hud/ (simulator), fixtures/
 ```
@@ -521,7 +526,7 @@ sequenceDiagram
   participant W as Worker
   participant U as TMB iMetro / FGC GTFS-RT
   E-->>R: WALK→AT_STATION (remaining to entrance < 300 m), effect startRealtime(stationRef)
-  loop every 15–20 s while screen ∈ {S6, S7, S9}
+  loop every 15–20 s while state ∈ {AT_STATION, WAITING, TRANSFER}
     R->>WC: GET /realtime/metro/:stationCode or /realtime/fgc/:stopId
     WC->>W: (Worker cache 15 s)
     W->>U: iMetro estacions?estacions=… / FGC feed snapshot
@@ -533,8 +538,9 @@ sequenceDiagram
   E-->>R: WAITING→ON_BOARD (departure time passed, or click), effect stopRealtime
 ```
 
-- **Polling runs only in S6, S7 and S9.** It stops on any other screen, on journey end and while PAUSED.
-- **Fallback when there is no live data** (for example L9/L10, which community sources say iMetro may not cover; Open check 3): show the scheduled departure from the itinerary, labelled as scheduled. `Arrival.realtime === false` drives the label.
+- **Polling follows the journey state, not the screen:** it runs in `AT_STATION`, `WAITING` and `TRANSFER` (the states behind S6, S7 and S9), plus the sparse on-board poll of the next station, every 60 s (§5.5). It also runs while S1 (double tap: the journey keeps running) or the S5 overview is shown over one of those states, because the engine needs it there too: in `WAITING` the poll follows the locked train's delays and detects its departure (#18), and in `AT_STATION` / `TRANSFER` it keeps the §14 status and the retarget current for when the user comes back. It stops in every other state, on journey end and while PAUSED. Implemented (slice 4) in `src/runtime/pollers.ts`: on every tick the wanted polls are derived from the engine state (`desiredPolls`), so a poll can never outlive its state; the engine's `startRealtime` / `refreshRealtime` effects only make a poll due at once (a new poll is due on creation, one already in flight is left alone, so a start sends one request). One request in flight per key; an answer for a key that is no longer wanted is dropped; the envelope's `stale` flag goes to the engine. Two user-initiated refreshes: long press on S6 / S7 / S9 (`refreshRealtime` of the station shown) and menu item 3 on S4 / S10 (`fetchRealtimeOnce`: one fetch of the upcoming metro leg's boarding station outside the poll set; its answer repeats the "next train" banner with live times).
+- **FGC polls the whole station** (`/realtime/fgc/GR`, not the planned platform `GR1`): GTFS-RT platform numbers need not match the planner's, and the line + headsign filter picks the direction anyway.
+- **Fallback when there is no live data** (L9/L10: iMetro lists them with no trains, Verified; FGC trips the Worker cannot attribute to a line): show the scheduled departure from the itinerary, labelled as scheduled. `Arrival.realtime === false` drives the label.
 - **"Next train" (menu item 3)** forces an immediate poll and advances the selected departure by one.
 
 ### 5.5 On-board progress underground
@@ -892,16 +898,22 @@ A failing backend (Cache API 413, KV quota) never fails the request; it is logge
 
 ### 9.5 FGC GTFS-RT: fetch, sanitize, decode
 
-1. **Resolve the file URL:** `GET https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/trip-updates-gtfs_realtime/records?limit=1` → `results[0].file.url`. Cache the resolved URL for up to 60 s. *Assumption:* whether the file URL changes every update is unknown; budget for the worst case.
-2. **Fetch** the `.pb` file as bytes.
-3. **Sanitize.** On 2026-12-04 the file started with 1,366 bytes of PHP warning HTML.
-   - Find the first offset where the bytes decode as a `FeedMessage` whose `header` (field 1) contains `gtfs_realtime_version`, and drop everything before it.
-   - If no valid start is found, or decoding fails, treat it as an upstream error: negative cache 30 s and serve the last-good snapshot as `stale: true`.
-4. **Decode** with a small `pbf`-based reader generated from `gtfs-realtime.proto` (`pbf@5`, also planned as a client dependency for MVT decoding). No runtime code generation, which Workers forbid. *Proposed.*
-5. **Validate:** `header.timestamp` must be within the last 10 min, otherwise the snapshot is stale.
-6. **Index** by stop ID into compact `Arrival[]` lists and store the snapshot (Cache API, 60 s). `/realtime/fgc/:stopId` reads from it (15 s route cache).
+Implemented in slice 4: `server/lib/snapshot.ts` (shared snapshot, quota guard), `server/lib/gtfs-rt.ts` (reader + sanitizer), `server/lib/fgc-lines.ts` (line inference), `server/providers/fgc-gtfsrt.ts`, `server/routes/realtime.ts`.
 
-The alerts feed (`alerts-gtfs_realtime`) goes through the same pipeline with a 5 min snapshot.
+1. **Resolve the file URL:** `GET https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/trip-updates-gtfs_realtime/records?limit=1` → `results[0].file.url`. Cached with the snapshot TTL (60 s); a file that answers 404 makes the Worker resolve once more. Only `https` URLs on `dadesobertes.fgc.cat` are fetched. Both the records call and the file download count against the 5,000/day quota (**Observed** 2026-12-04: `x-ratelimit-remaining` dropped by one on each).
+2. **Fetch** the `.pb` file as bytes. One fetch in flight per isolate; both calls share a 5 s budget.
+3. **Sanitize.** On 2026-12-04 (13:33) the file started with 1,366 bytes of PHP warning HTML plus a newline, so the protobuf began at byte 1,367; the probes at ~20:50, 21:04 and 21:10 the same day were clean.
+   - Decode from byte 0; else from every `0x0A` offset within the first 16 KiB. A candidate must decode to the end and carry `gtfs_realtime_version` and a timestamp; the first one whose timestamp is ≤ 10 min old wins (else the first candidate, flagged old). The prefix length is logged (`fgc-prefix-bytes:<n>`), never the body.
+   - Nothing decodes (HTML only, empty, truncated): upstream error (`fgc-undecodable`), 30 s error marker, and the previous snapshot is served with `stale: true` for up to 3 min after it was fetched (60 s fresh + the 2 min last-good of §2.10).
+4. **Decode** with a small hand-written reader (`gtfs-rt.ts`, ~200 lines: header, entity, trip_update, stop_time_update, alert). No `pbf` dependency and no runtime code generation (Workers forbid it).
+5. **Validate:** `header.timestamp` older than 10 min → served with `stale: true` (`fgc-feed-old`).
+6. **Infer the line** of every trip (the feed has **no `route_id`**; its opaque `trip_id`s are the static GTFS ones, Verified 2026-12-04): map each `stop_id` (`PR1`) to its parent station (`PR`), keep the static patterns of `server/data/fgc-patterns.json` that contain that sequence as an ordered subsequence, and, because the feed lists every remaining stop up to the terminus (**Observed**), prefer the patterns that **end** at the trip's last stop (end anchoring: an L6 trip ends at Sarrià, an S1/S2 trip runs through it). Then intersect the candidates with the lines of the trip's **trip-id key** (first byte after `|`; `fgc-patterns.json` `tripKeys`, built from `trips.txt`), which resolves the inbound trips on the shared trunks; a key that contradicts any stop sequence of the snapshot is ignored for that snapshot ([ADR-010](./decisions.md#adr-010-fgc-line-of-a-gtfs-rt-trip-from-its-static-trip-id-key)). Exactly one FGC v1 line (L6, L7, L8, L12) → that line. **D6 rule:** several candidates that are all v1 lines → the trip is published under each of them, only at stations every one of them serves; any S/R candidate left → the trip is dropped and the client shows the scheduled time. The headsign is the name of the last station of the matched pattern (`Sarrià`, `Av. Tibidabo`, `Molí Nou - Ciutat Cooperativa`, `Barcelona - Plaça Catalunya`). A trip never departs from its own last stop, so that stop is skipped.
+7. **Store** the processed snapshot (compact trips: candidate lines, headsigns, platform stop ids with times; no trip ids) in the cache store (memory + Cache API) for 60 s; `/realtime/fgc/:stopId` filters it per station (15 s route cache). Each rebuild logs the coverage as `fgc-coverage:<one line>+<v1-ambiguous>/<trips>:k<narrowed by key>[:x<keys ignored>]`.
+8. **Quota guard:** `x-ratelimit-*` is read from every ODS answer. Below 20 % remaining every snapshot TTL doubles (`fgc-quota-low`). A 429 blocks the portal until `x-ratelimit-reset` (00:00 UTC): the previous snapshot is served stale; with none, `503 UPSTREAM_QUOTA` with `Retry-After` until the reset. No retry loop.
+
+Measured coverage (2026-12-04, Friday): stop sequences alone attribute the outbound L6/L7/L8/L12 trips (end anchoring) but leave the inbound trips on the shared trunks ambiguous (about 40–60 % of the trips with an L-line candidate). With the trip-id key: recorded 21:04 snapshot 17 of 17, 13:33 snapshot 15 of 15, live 22:05 probe (`npm run data:fgc-coverage`) 12 of 12 (sequences alone 10 of 17); no key was ever ignored. The ≥ 90 % gate of the plan is a test (`tests/worker/lib/fgc-lines.test.ts`). See [data-sources, FGC follow-ups](./data-sources.md#fgc-open-data).
+
+The alerts feed (`alerts-gtfs_realtime`) goes through the same pipeline with a 5 min snapshot (slice 10).
 
 Worst-case daily FGC budget per cache location:
 
@@ -911,7 +923,7 @@ Worst-case daily FGC budget per cache location:
 | Alerts | 2 calls per 5 min = 576 |
 | **Total** | **~3,456 / 5,000** |
 
-FGC data is reported to be 1.5–2 min old anyway (Unverified), so a 60 s snapshot loses nothing. Which FGC lines the feed covers, and whether the PHP prefix persists, is Open check 5.
+FGC data is reported to be 1.5–2 min old anyway (Unverified; the header was 110–170 s old in the 2026-12-04 evening probes), so a 60 s snapshot loses nothing.
 
 ### 9.6 CORS
 
@@ -952,8 +964,9 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified), so a 60 s snapsh
 | `pack` | `npm run build:prod && evenhub pack app.json dist -o routex.ehpk --sdk-ver 0.0.16` | Keeps `--sdk-ver` matched to the pinned SDK |
 | `test` / `test:worker` | `vitest run --project unit` / `--project worker` | Unit and Worker suites |
 | `test:hud`, `sim:smoke`, `screens` | `tsx tests/hud/run-hud.ts …` | Simulator scenarios |
-| `fixtures:record` | `tsx scripts/record-fixtures.ts` | Re-record TMB fixtures and goldens (needs `.dev.vars`) |
+| `fixtures:record` | `tsx scripts/record-fixtures.ts` (`-- --realtime`: iMetro + FGC GTFS-RT + the `rt` plan sets only; `-- --goldens-only`) | Re-record TMB fixtures and goldens (needs `.dev.vars`) |
 | `data:tmb` / `data:fgc` | `tsx scripts/data/build-tmb-stations.ts` / `build-fgc-index.ts` | Rebuild `server/data/*.json` |
+| `data:fgc-coverage` | `tsx scripts/data/fgc-coverage.ts` | Manual live probe of FGC GTFS-RT line coverage (2 ODS requests; refuses below 20 % quota without `--force`) |
 | `check:app-json` | `tsx scripts/check-app-json.ts` | Manifest rules; fails while the Worker origin is `REPLACE_ME` |
 | `deploy:worker` | `wrangler deploy` | Production Worker (secrets via `wrangler secret put`) |
 
@@ -1083,6 +1096,6 @@ Repeated from the brief. Checks 1–5 were answered on 2026-12-04 ([data-sources
 | 2 | What do `accessos` / `fisics` contain, and do they match planner station IDs? | `tmb-transit.ts`, entrance/exit selection |
 | 3 | Which lines does iMetro cover (L9/L10)? | Scheduled-only fallback in S6/S7 |
 | 4 | Are TMB metro alerts in the ATM GTFS-RT alerts feed? | `atm-alerts.ts` usefulness for TMB lines |
-| 5 | Which FGC lines are in FGC GTFS-RT; does the PHP prefix persist? | `fgc-gtfsrt.ts` sanitizer, FGC real-time coverage |
+| 5 | Which FGC lines are in FGC GTFS-RT; does the PHP prefix persist? | `fgc-gtfsrt.ts` sanitizer, FGC real-time coverage. Slice 4: all lines of both networks, no `route_id` (stop-sequence inference + trip-id key, §9.5, 100 % of L-line trips attributed in three snapshots); prefix seen once (13:33), absent in four later probes the same day: the sanitizer stays |
 | 6 | Does SDK location keep updating with the phone locked (beta build)? | Lifecycle, keep-alive, watchdog |
 | 7 | Is `AppLocation.heading` present while walking; does the phone-compass prompt appear inside the Even app? | `engine/heading.ts`, minimap orientation |

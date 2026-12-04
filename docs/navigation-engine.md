@@ -91,7 +91,7 @@ type EngineEvent =
 
 `AppLocation`, `Place`, `Itinerary`, `Leg`, `Maneuver`, `WalkRoute`, `StationExit`, `Arrival`, `TransferInfo`, `ServiceAlert` are the canonical types from `shared/types.ts` (see [architecture](./architecture.md)).
 
-Implementation notes (slice 2):
+Implementation notes (slice 2; slice 4 adds `state.departure` (§14 status with hysteresis), `target.floorAt`, the `refreshRealtime` effect and the `departure_missed` / `other_route` / `next_train` alerts):
 
 - The engine never imports the SDK: a fix is the engine's own `Fix` type, structurally identical to `AppLocation`. `step()` returns `{ state, effects, alerts, ignored? }`; the HUD view model is built outside the reducer by `buildView(state, ctx)` in `src/glasses/view.ts`, and `screenForState()` in `journey.ts` holds the state → screen table of §2.1.
 - An event that is not valid in the current state returns `ignored` with the **same** state object and no effects (testing J3).
@@ -259,6 +259,12 @@ P      = (1 − K) · P_pred
 - `v = EMA(v_fix ?? v_derived, α = 0.3)`.
 - **Moving** when `v ≥ 0.5 m/s`; **stationary** when `v < 0.3 m/s` for 5 s (hysteresis).
 - **ETA walking speed:** `v_eta = clamp(w · v_user + (1 − w) · v_plan, 0.8, 1.8)` m/s, where `v_user` is the EMA over moving periods only, `v_plan = leg distance / leg duration` (default `WALK_SPEED_DEFAULT_MPS` = 1.3 m/s if unknown) and `w = min(1, movingSeconds / 60)`.
+
+Implementation notes (slice 4; `updatePace` / `etaSpeedMps` in `engine/progress.ts`, state `JourneyState.pace`, not persisted):
+
+- Fed by the **good** fixes of `WALK`, `REROUTING`, `AT_STATION` and `EXITING` only (a fix on board would measure the train). Samples are clamped to `[0, MAX_WALK_SPEED_MPS]`. Until slice 5 adds the §3.2 smoothing, `v_derived` uses the raw accepted fixes (re-anchored every ≥ 5 s).
+- `movingS` counts the time between two moving samples, gaps over 10 s excluded. Reset at the start of every journey.
+- `v_eta` feeds `remainingLegS` (S4/S6 time to go, §4.3) and the §14.1 formula: on the walk to a station, and in `TRANSFER` as `remainingM / v_eta` with `remainingM` the planned remaining transfer distance (time-based, `transferTiming`). Constants: `SPEED_EMA_ALPHA` 0.3, `SPEED_DERIVE_MIN_S` 5, `MOVING_MIN_MPS` 0.5, `STATIONARY_MAX_MPS` 0.3, `STATIONARY_HOLD_S` 5, `PACE_FULL_WEIGHT_S` 60 (§19).
 
 ---
 
@@ -463,8 +469,15 @@ Open check 2: what TMB `accessos` / `fisics` contain and whether they map to pla
 
 - On entering `AT_STATION`: `startRealtime` for the boarding station — `/realtime/metro/:stationCode` (TMB) or `/realtime/fgc/:stopId` (FGC) — every `REALTIME_POLL_S` (20 s; 15 s when the target departure is < 3 min away). The Worker caches 15 s, so faster polling gains nothing.
 - **Matching arrivals to the leg:** `arrival.line == leg.line` (normalized, e.g. `L5`) and `arrival.headsign` matches `leg.headsign` (case/accent-insensitive; also accept a match against any stop after the boarding stop on the leg, to cover short-turn trains). Non-matching arrivals are shown as "other direction" only on S7 if space allows.
-- **No real-time** (error, stale envelope, or a line not covered — iMetro coverage of L9/L10 is an open check): use the scheduled `leg.start` and label it "programado / scheduled". Arrivals with `realtime: false` get the same label.
+- **No real-time** (error, stale envelope, or a line not covered — iMetro has no L9/L10 predictions, Verified 2026-12-04; FGC trips the Worker cannot attribute): use the scheduled `leg.start` and label it "programado / scheduled". Arrivals with `realtime: false` get the same label. For retargeting (§14.3, menu item 3) the engine adds headway-estimated trains after it (`scheduledTrains`); the HUD lists only the first scheduled train from the target on.
 - Polling stops on `ON_BOARD`, `EXITING`, `WALK` (away), `ARRIVED`, `IDLE`.
+
+Implementation notes (slice 4):
+
+- The poll set is derived from the state on every tick (`src/runtime/pollers.ts`, `desiredPolls`): `AT_STATION` polls the next leg's boarding station, `WAITING` / `TRANSFER` the current leg's, `ON_BOARD` the next stop ahead (60 s, §11.2); nothing else. `startRealtime` / `refreshRealtime` effects only make a poll due at once. One request in flight per key; an answer for a key no longer wanted is dropped; `stale` reaches the engine.
+- **FGC polls the whole station** (`realtimeCode`: `GR1` → `GR`): GTFS-RT platform numbers need not match the planner's; line + headsign pick the direction.
+- **Headsign matching** uses `stopKey`: case/accent-insensitive, without FGC's `Barcelona - ` prefix, `Av.`/`Pl.` spelled out (`Av. Tibidabo` = `Avinguda Tibidabo`).
+- **Stale / old data:** an answer flagged `stale`, an error, or older than 45 s is shown dimmed with `~`; older than 3 min it is replaced by the schedule (hud-design S6 edge states). The same rule feeds the engine (`legCandidates`).
 
 ---
 
@@ -515,6 +528,8 @@ The ride is a sequence of stops `S_0` (board) … `S_n` (alight) from `Leg.inter
 | **iMetro for stations ahead** (TMB, sparse) | Every `ONBOARD_POLL_S` (60 s), while the network answers, query the next station ahead. Take the earliest matching arrival (same line + headsign) within `[est_(k+1) − 120 s, est_(k+1) + 120 s]`; treat it as our train and move `δ` halfway toward it (`δ ← δ + 0.5 · (at − est_(k+1))`). Corrections are clamped to ±`ONBOARD_MAX_CORRECTION_S` (120 s) per update |
 | **FGC GTFS-RT** | Same rule through `/realtime/fgc/:stopId` for the next stop |
 | **GPS** (opportunistic) | A good fix within `ONBOARD_STOP_SNAP_M` (150 m) of `S_i` with `i > k` sets `k = i` and re-anchors |
+
+Slice 4 implements the sparse poll and the halfway, ±120 s-clamped δ update for iMetro and FGC alike (`onBoardCorrection`); GPS snapping arrives with slice 6.
 
 This sparse on-board poll is an explicit exception to the rule that real-time polling runs at 15–20 s only in S6/S7/S9: it is one station, once a minute, and only if the request succeeds quickly (underground coverage is not guaranteed). Open check 3 (iMetro line coverage) applies; on uncovered lines only timetable + click are used.
 
@@ -597,7 +612,7 @@ slackRun = T_dep − (now + t_run)
 | `ok` | `slack ≥ ONLY_JUST_BUFFER_S` (60 s) | — |
 | `only_just` | `0 ≤ slack < 60 s` | "Vas justo / Only just" |
 | `run` | `slack < 0` and `slackRun ≥ 0` and `remainingWalkM ≤ RUN_MAX_DISTANCE_M` (600 m) | "Corre para llegar / Run to make it" |
-| `missed` | otherwise | "Lo pierdes · siguiente en 4 min / You'll miss it · next in 4 min" |
+| `missed` | otherwise | "Lo pierdes · siguiente 22:14 / You'll miss it · next 22:14" (hud-design copy `alert.missed`: the clock time of the next train, shown 6 s) |
 
 - `STATION_ACCESS_S` = 90 s by default (entrance → platform); 0 in `TRANSFER` (transfer time already in `t_walk`).
 - **Hysteresis:** a worse status applies after 2 consecutive evaluations (2 s); a better one after 5 s.
@@ -608,6 +623,18 @@ slackRun = T_dep − (now + t_run)
 On `missed`:
 1. If a later matching arrival exists (realtime or headway-based schedule), retarget silently and show "Siguiente: 4 min / Next: 4 min". Menu item 3 "Next train" cycles the target forward.
 2. If the retarget delays the final arrival by > `REPLAN_DELAY_S` (10 min) or no train comes within `MAX_WAIT_S` (20 min), show "Otra ruta disponible / Other route available" and let menu item 2 (Reroute) call `/plan`; item 3 only keeps cycling the target ([§8.3](#83-re-plan-plan-only-when-the-departure-is-lost)).
+
+Implementation notes (slice 4; `trackDeparture` in `engine/journey.ts`, helpers in `engine/timing.ts`):
+
+- **Walking speed:** `t_walk` uses `v_eta` (§3.3), so a measured slow walker is warned earlier than the plan speed would; in `TRANSFER` the planned remaining transfer distance is walked at `v_eta` too.
+
+- **Where:** every `tick` in `WALK` (next leg `SUBWAY`), `AT_STATION` and `TRANSFER` advances the status (`state.departure`, with the hysteresis counted on ticks only); an `arrivals` answer only re-tracks the train (a first status applies at once). The view and the P3 banner read the engine's status; nothing is computed in the view any more.
+- **Tracked train:** `state.target` (unlocked) is the earliest matching train whose status is not `missed`; after each poll it is re-identified within ±60 s (`findTrain`), so a moving prediction stays the same train. `AT_STATION → WAITING` / `TRANSFER → WAITING` lock it if it is still to come. In `WAITING` a locked realtime train that vanishes from the feed more than 30 s before its time is replaced by the next realtime one; around its time it counts as departure evidence (assumed boarding, #18) unless the same direction lists a train ≤ 2 min later (a delay). Only an answer that still lists realtime trains of the line and direction counts: `[]` ("no prediction", api-contract §6) or a schedule-only answer leaves the target as it is (the tick still assumes boarding once it has left), and a realtime target is never replaced by the schedule.
+- **Missed** (newly, or still missed, e.g. carried from a `WALK` that only had the schedule): retarget silently to the next train still reachable, raise `departure_missed` (banner `Lo pierdes · siguiente 22:14`, 6 s; `~22:14` when that train is scheduled or estimated) and evaluate the new train at once. With a real-time list and no later train in it the status stays `missed` and the banner is `Lo pierdes · sin más trenes conocidos` (no "next train" offer, testing T6). In `WALK` (schedule only, no polling) `missed` is not shown; only `only_just` / `run` are.
+- **Headway-based schedule** (no matching real time: L9/L10, an empty or failed answer, FGC trips the Worker cannot attribute): `legCandidates` returns the itinerary's departure followed by one estimated train every `SCHEDULE_HEADWAY_S[line]` up to `MAX_WAIT_S` past max(now, `leg.start`), all `realtime: false`. The values are an **assumption**, deliberately on the long side (an estimate that is too early misleads; one too late only means the train comes sooner): L1–L5 6 min; L9N/L9S/L10N/L10S/L11 10 min (unverified; TMB `horaris` would replace them); L6/L7 15 min, L8 20 min, L12 10 min (the larger of the weekday and weekend daytime medians of the FGC static GTFS, 2026-12-04); other lines 10 min. They drive the retarget on `missed` and menu item 3; the HUD lists only the first scheduled train from the target (no `luego` list of estimates, hud-design S7).
+- **"Other route available"** is flagged (`departure.otherRoute`, alert `other_route`, P2 banner for 30 s) when the retargeted train leaves more than `REPLAN_DELAY_S` after the planned departure or more than `MAX_WAIT_S` from now. It is judged only against **known** (real-time) trains: a headway estimate says nothing about the next 20 minutes. The `/plan` call itself is slice 10.
+- **A scheduled target** (`realtime: false`) still gets the banner, with `~` before the minutes (`Vas justo · tren en ~4min`, testing T5).
+- **Menu item 3 (Next train):** #19 `WAITING`: next train after the locked one, locked; #19b `AT_STATION` / `TRANSFER`: the following train (later trains only, `floorAt`) plus `refreshRealtime` (immediate poll); #20 `ON_BOARD` with `boarded = assumed` within `UNDO_BOARD_S`: back to `WAITING` on the next train with `startRealtime`, otherwise the answer `Ya vas en el metro`; in `WALK` / `EXITING`: the next departure of the upcoming metro leg still to come, from what is known (`none` when every known train has left), plus `fetchRealtimeOnce` for that leg's boarding station (`state.nextTrainReq`); its `arrivals` answer raises a second `next_train` alert with live times, or `Sin más metro en la ruta`. In `WALK` a `departure_missed` retarget is silent (no P3 `missed` banner on S4). Each answer is an engine `next_train` alert shown as a 5 s P3 banner (`Siguiente: [L3] 22:14 (8min)`, `Sin datos del tren siguiente`).
 
 ---
 
@@ -712,6 +739,11 @@ All defaults live in one `engine/config.ts` object (`DEFAULT_CONFIG`) so tests a
 | `PLAN_FIX_CACHED_MAX_S` | 300 | s | §1.5, #1 | Cached fix the user may accept on gpsWait ([HUD S12](./hud-design.md) "≤ 5 min") |
 | `GPS_WAIT_USE_LAST_S` | 30 | s | HUD S12 | gpsWait offers "use last position" after this long |
 | `WALK_SPEED_DEFAULT_MPS` | 1.3 | m/s | §3.3 | Typical walking pace |
+| `WALK_SPEED_MIN_MPS` / `WALK_SPEED_MAX_MPS` | 0.8 / 1.8 | m/s | §3.3 | `v_eta` clamp |
+| `SPEED_EMA_ALPHA` | 0.3 | — | §3.3 | Speed EMA |
+| `SPEED_DERIVE_MIN_S` | 5 | s | §3.3 | Window of the derived speed |
+| `MOVING_MIN_MPS` / `STATIONARY_MAX_MPS` / `STATIONARY_HOLD_S` | 0.5 / 0.3 / 5 | m/s, m/s, s | §3.3 | Moving hysteresis |
+| `PACE_FULL_WEIGHT_S` | 60 | s | §3.3 | `w = min(1, movingS / 60)` |
 | `SNAP_LOOKAHEAD_M` | 100 | m | §4.2 | Search window |
 | `SNAP_BACKTRACK_PENALTY` | 0.5 | m/m | §4.2 | Prefer forward progress |
 | `SNAP_BACKTRACK_TOLERANCE_M` | 10 | m | §4.2 | GPS noise |
@@ -740,6 +772,7 @@ All defaults live in one `engine/config.ts` object (`DEFAULT_CONFIG`) so tests a
 | `REPLAN_WALK_GROWTH_S` | 300 | s | §8.3 | — |
 | `REPLAN_DELAY_S` | 600 | s | §8.3, §14.3 | — |
 | `MAX_WAIT_S` | 1200 | s | §8.3, §14.3 | — |
+| `SCHEDULE_HEADWAY_S` (per line, `engine/timing.ts`) | 360–1200; default 600 | s | §9.3, §14.3 | Headway-based schedule without real time; assumption (FGC values from the static GTFS) |
 | `APPROACH_M` | 300 | m | §9.1 | Brief |
 | `APPROACH_EXIT_M` | 400 | m | §9.1 | Hysteresis |
 | `ENTRANCE_MATCH_M` | 60 | m | §9.2 | — |

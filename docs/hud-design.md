@@ -804,7 +804,7 @@ Totals: 2 image + 5 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIn
 | `run` | missed at walking pace, reachable at a jog, ≤ 600 m | `Corre para llegar · tren en 2min` | `Run to make it · train in 2min` |
 | `missed` | otherwise | `Lo pierdes · siguiente 22:14` | `You'll miss it · next 22:14` |
 
-On `missed` the tracked train moves to the next departure automatically (confirming the rule [testing](./testing.md) left open) and `main` follows it. If that delays arrival by > `REPLAN_DELAY_S` (10 min) or nothing comes within `MAX_WAIT_S` (20 min), the banner becomes `Otra ruta disponible · Menú: Recalcular` (P2). Menu item 3 (`Siguiente tren`) cycles the target forward manually. The copy is calm and informational: no flashing, no countdown in seconds.
+On `missed` the tracked train moves to the next departure automatically (confirming the rule [testing](./testing.md) left open) and `main` follows it; without real time the next departure is the engine's headway estimate and the banner reads `Lo pierdes · siguiente ~22:14`. With a real-time list that has no later train the banner reads `Lo pierdes · sin más trenes conocidos` (`alert.missedNoNext`). A scheduled target keeps the banner with `~` before the minutes (`Vas justo · tren en ~4min`). The walk ETA uses the user's measured pace (`v_eta`), not only the plan speed. The status comes from the engine with its hysteresis (slice 4); the view no longer computes it. If that delays arrival by > `REPLAN_DELAY_S` (10 min) or nothing comes within `MAX_WAIT_S` (20 min), the banner becomes `Otra ruta disponible · Menú: Recalcular` (P2). Menu item 3 (`Siguiente tren`) cycles the target forward manually. The copy is calm and informational: no flashing, no countdown in seconds.
 
 | Gesture | Result |
 |---|---|
@@ -821,7 +821,7 @@ On `missed` the tracked train moves to the next departure automatically (confirm
 |---|---|
 | Auto entry to S7 (underground heuristic) | Last good fix within 60 m of the entrance, then GPS lost or degraded for ≥ 15 s; or 90 s (`STATION_ACCESS_S`) since that fix |
 | Moved > 400 m from the entrance | Back to S4 (hysteresis) |
-| Real-time missing (e.g. lines iMetro may not cover, unverified for L9/L10) | Scheduled times with `~` |
+| Real-time missing (iMetro has no L9/L10 predictions, Verified 2026-12-04; unattributed FGC trips; errors) | One scheduled time with `~` (the itinerary's departure, or the engine's target after a miss / menu 3); the engine's headway estimates are not listed ([navigation engine §14.3](./navigation-engine.md#143-offering-the-next-train-or-an-alternative)) |
 | Real-time stale (`stale: true` or fetched > 45 s ago) | Values keep counting down locally, dimmed to `textColor` 2 with `~`; > 3 min old → replaced by schedule |
 | No entrance data | `instr` line 2 = station name (`Drassanes`), arrow to the station centroid |
 | Offline | Banner info `Sin conexión · datos guardados`; schedule with `~` |
@@ -868,7 +868,7 @@ y\x  0       64      128     192     256     320     384     448     512   576
 
 Totals: 0 image + 7 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIndex` on every container; capture = `evt`. Same container set for S7–S10.
 
-**Content.** `title` = line badge + headsign. `main` = tracked departure (`Próximo: 2min`, `ahora`) and the next two (`luego 6min · 11min`), from the real-time poll (`REALTIME_POLL_S`: 20 s, 15 s under 3 min). The tracked train is the engine's `targetDeparture`; it is locked and only moves on menu item 3 or if it vanishes from the feed. Without real-time the values carry `~` and `detail` line 2 reads `Horario programado` instead of the source line. `Arrival.platform` (FGC stop id) and `track` (TMB `codi_via` 1/2) are not shown: neither is a sign a rider sees.
+**Content.** `title` = line badge + headsign. `main` = tracked departure (`Próximo: 2min`, `ahora`) and the next two (`luego 6min · 11min`), from the real-time poll (`REALTIME_POLL_S`: 20 s, 15 s under 3 min). The tracked train is the engine's `targetDeparture`; it is locked and only moves on menu item 3 or if it vanishes from the feed. Without real-time a single value carries `~` (`Próximo: ~10min`, no `luego` line: later trains would only be headway estimates) and `detail` line 2 reads `Horario programado` instead of the source line. `Arrival.platform` (FGC stop id) and `track` (TMB `codi_via` 1/2) are not shown: neither is a sign a rider sees.
 
 **`detail` cards** (swipe): 1 `4 paradas · baja en Diagonal` / `TMB · act. 21:52`; 2 exit to use at the alighting station `Salida: Provença (ascensor)` (from `Leg.exit` of the last metro leg); 3 `Lleg. 22:09 · Sagrada Família`.
 
@@ -1291,7 +1291,7 @@ The language of the labels follows the HUD language at rebuild time.
 |---|---|---|---|---|---|---|
 | 1 Overview | → S5 (S5t in text-only mode) | → S5 (S5t in text-only mode) | → back to S4/S6 | S5t text overview (no position to draw) | S5t | S5t |
 | 2 Reroute | Walk reroute from the current fix now (`REROUTING`, `REROUTE_MANUAL_MIN_S`, 5 s; inside it: banner `Recalculando en 4s`). While any P2 banner ending in `Menú: Recalcular` shows: open the S3 re-plan list instead | Re-plan (`/plan`) from the current position → S3 loading → S3 re-plan | Same as the screen it returns to (S4 or S6, shown first) | Re-plan (`/plan`) from this station, departing now → S3 loading → S3 re-plan | Re-plan from the next stop | Re-plan from this station |
-| 3 Next train | Banner card with the next departure of the upcoming metro leg (one user-initiated real-time fetch), or `Sin más metro en la ruta` | Retarget to the following departure (`Siguiente: [L3] 22:14 (8min)`) | Same as S4/S6 | Retarget to the following departure, banner `Siguiente: [L3] 22:14 (8min)` | Within 120 s of an assumed boarding: back to S7 on the next train ("I missed it"); otherwise banner `Ya vas en el metro` | Next leg's train if another metro leg follows, else `Sin más metro en la ruta` |
+| 3 Next train | Banner card with the next departure of the upcoming metro leg (at once from the known or scheduled times, never a train that has left: `Sin datos del tren siguiente`), then one user-initiated real-time fetch of its boarding station whose answer updates the banner; or `Sin más metro en la ruta` | Retarget to the following departure (`Siguiente: [L3] 22:14 (8min)`) | Same as S4/S6 | Retarget to the following departure, banner `Siguiente: [L3] 22:14 (8min)` | Within 120 s of an assumed boarding: back to S7 on the next train ("I missed it"); otherwise banner `Ya vas en el metro` | Next leg's train if another metro leg follows, else `Sin más metro en la ruta` |
 | 4 Alerts | S12 alert detail (lines of the remaining legs) | same | same | same | same | same |
 | 5 End route | S12 end-route confirm | same | same | same | same | same |
 
@@ -1630,6 +1630,8 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `alert.otherRoute` | Otra ruta disponible · Menú: Recalcular | Other route available · Menu: Reroute |
 | `alert.missed` | Lo pierdes · siguiente {hh:mm} | You'll miss it · next {hh:mm} |
 | `alert.nextChosen` | Siguiente: {badge} {hh:mm} ({n}min) | Next: {badge} {hh:mm} ({n}min) |
+| `alert.missedNoNext` | Lo pierdes · sin más trenes conocidos | You'll miss it · no later train known |
+| `alert.noNextKnown` | Sin datos del tren siguiente | No data on the next train |
 | `alert.onTrain` | Ya vas en el metro | You're already on the metro |
 | `alert.noMoreMetro` | Sin más metro en la ruta | No more metro on this route |
 | `alert.gpsWeak` | GPS débil ±{n}m | Weak GPS ±{n}m |
@@ -1713,7 +1715,7 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 - **Engine-owned defaults.** Every threshold quoted here (`APPROACH_M` 300 m, `APPROACH_EXIT_M` 400 m, underground heuristic 60 m / 15 s / 90 s, `BOARD_GRACE_S` 30 s, `UNDO_BOARD_S` 120 s, `ALIGHT_GRACE_S` 30 s, transfer timer, exit 30 m / 80 m / 180 s, `ARRIVED_IDLE_S` 5 min, `FIX_LOST_S` 15 s, overview refresh 10 s) comes from [navigation engine §19](./navigation-engine.md#19-tunables). HUD-only defaults are: S5 auto-return after 20 s, real-time shown stale after 45 s and replaced by the schedule after 3 min, banner dwell 4 s, P6 banner 8 s, P2 banner 30 s, `Ruta terminada` note 60 s, image fallback 3 failures / > 3 s per send / probe from 60 s.
 - **`TransferInfo.hint`** (`LocalizedText`) is displayed as returned, one line, never parsed; `minTransferS` defaults to 180 s per the [API contract](./api-contract.md).
 - **`Arrival.platform` / `track`** are not shown: TMB `codi_via` (1/2) and FGC stop ids are not rider-facing.
-- **Menu item 3 on S4** triggers one user-initiated real-time fetch even though polling is limited to S6/S7/S9.
+- **Menu item 3 on S4 / S10** triggers one user-initiated real-time fetch outside the poll set (polling follows the `AT_STATION` / `WAITING` / `TRANSFER` states behind S6/S7/S9, [architecture §5.4](./architecture.md#54-approaching-a-station-and-real-time-polling)); long press on S6/S7/S9 polls the station shown at once.
 - **PLANNING is rendered as S3 loading** (as in the engine's state table); the product spec's "S12 planning" step maps to it.
 - **Walk mode tag** is text (`a pie` / `walk`), not a glyph, because no walker glyph exists in the confirmed set.
 - **`›` replaced by `»`** and **`…` by `...`** for glyph availability; other docs' examples using them render this way.
