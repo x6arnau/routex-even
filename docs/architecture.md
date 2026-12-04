@@ -924,7 +924,7 @@ Following the [simulator](../../../docs/simulator.md) doc:
 4. Capture `GET /api/screenshot/glasses` (576×288 RGBA PNG) for each S-screen and compare against reference images.
 
 - The simulator has no GPS, no permissions and no background lifecycle.
-- It does not decompress LZ4 images. **Image output, timings, locked-phone behaviour and heading must be validated on hardware** (QR sideload, then a beta build).
+- Simulator 0.9.5 **does render image containers** (smoke test 2026-12-04, [testing §4.0](./testing.md#40-simulator-095-verified-behaviour-smoke-test-2026-12-04)); `getAppLocation` throws there. **Image timings, locked-phone behaviour and heading must still be validated on hardware** (QR sideload, then a beta build).
 
 ### 11.3 Tests (proposed)
 

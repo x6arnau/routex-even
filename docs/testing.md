@@ -252,6 +252,20 @@ Decoding validation: after stripping, the decoded `FeedMessage` must have a head
 
 The simulator (`@evenrealities/evenhub-simulator` ^0.9.5, already pinned in `package.json`) renders the glasses page and exposes an automation API. It has **no GPS, no permissions and no background lifecycle** (see [simulator](../../../docs/simulator.md)), so Routex supplies position and time itself.
 
+### 4.0 Simulator 0.9.5: verified behaviour (smoke test, 2026-12-04)
+
+Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/scenarios/smoke.ts`). Raw result: `tests/hud/out/smoke/en/verdict.json`.
+
+| Probe | Result |
+|---|---|
+| Image containers | **Rendered.** `updateImageRawData` with PNG `number[]` returns `success` in ~3 ms; both the 64×64 arrow and the 288×144 minimap are lit. The LZ4 concern does not apply to this simulator build, so S4/S5/S6 screenshots show real images and no shim is needed. |
+| Contextual menu | `context_menu` opens an overlay that covers the left ~230 px; `down` + `click` delivers `menuItemClickEvent.itemID` (item 2 selected). |
+| Long press | `long_press` / `long_press_release` delivered **no** event to the app right after a menu selection. Never make long press the only path to a feature (already a rule); re-check in the input tests. |
+| `textColor` 0–4 | Max alpha 131 / 179 / 197 / 230 / 255. Level 0 is dim but visible. |
+| Location | `getAppLocation` **throws** (unknown method). The SDK wrapper must catch it; the simulator always uses the mock. |
+| Storage | Browser `localStorage` starts empty on a fresh launch; `getLocalStorage` returns `''`. Seed state with URL params, never rely on persistence between runs. |
+| Console API | `GET /api/console` entries are `{id, level, message, ts}`; Vite's own `debug` lines appear first. |
+
 ### 4.1 Mock GPS replay (dev only)
 
 `src/location/mock-gps.ts` replaces the SDK location stream when URL parameters are present. It is only bundled when `import.meta.env.DEV` is true; a build check asserts the production bundle contains no `mockGps` string. Proposed parameters:

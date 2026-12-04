@@ -46,6 +46,16 @@ async function boot(): Promise<void> {
     bridgeRef = await waitForEvenAppBridge();
     console.log('[GlassesMain] bridge acquired');
 
+    if (import.meta.env.DEV) {
+      const { parseDevParams } = await import('./dev/params');
+      const dev = parseDevParams(window.location.search);
+      if (dev.smoke) {
+        const { runSmoke } = await import('./dev/smoke');
+        await runSmoke(bridgeRef);
+        return;
+      }
+    }
+
     session = new HudSession(bridgeRef);
     bridgeRef.onEvenHubEvent((event) => {
       void handleEvent(event);
