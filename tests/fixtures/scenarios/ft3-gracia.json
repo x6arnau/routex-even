@@ -1,0 +1,52 @@
+{
+  "meta": {
+    "id": "ft3-gracia",
+    "synthetic": false,
+    "source": "TMB Planner, recorded 2026-12-04T21:04:51+01:00"
+  },
+  "start": "2026-12-04T21:05:00+01:00",
+  "origin": {
+    "name": "Gràcia (north of the FGC station)",
+    "location": {
+      "lat": 41.4016,
+      "lon": 2.154
+    }
+  },
+  "destination": {
+    "id": "icgc:address:41.39900,2.12250",
+    "name": "Sarrià",
+    "label": "Sarrià, Barcelona",
+    "location": {
+      "lat": 41.399,
+      "lon": 2.1225
+    },
+    "municipality": "Barcelona",
+    "kind": "toponym",
+    "source": "icgc"
+  },
+  "plan": "ft3-gracia",
+  "stations": [
+    "FGC:EP",
+    "FGC:GR",
+    "FGC:TT"
+  ],
+  "seed": {
+    "places": {
+      "favourites": []
+    },
+    "recents": [
+      {
+        "id": "icgc:address:41.39900,2.12250",
+        "name": "Sarrià",
+        "label": "Sarrià, Barcelona",
+        "location": {
+          "lat": 41.399,
+          "lon": 2.1225
+        },
+        "municipality": "Barcelona",
+        "kind": "toponym",
+        "source": "icgc"
+      }
+    ]
+  }
+}

@@ -15,12 +15,12 @@ const EXPECTED = [
   'transfer', 'platform', 'onBoard', 'exit', 'walk', 'arrived',
 ];
 
-function screenRe(screen: string): RegExp {
+export function screenRe(screen: string): RegExp {
   return new RegExp(`\\[routex\\] screen=${screen}(?::\\S+)? gen=\\d+`);
 }
 
 /** Waits for a screen log after `from`, settles, shoots and checks something is lit. */
-async function reach(sim: Automation, ctx: ScenarioContext, screen: string, from: number, timeoutMs: number, shot = screen): Promise<number> {
+export async function reach(sim: Automation, ctx: ScenarioContext, screen: string, from: number, timeoutMs: number, shot = screen): Promise<number> {
   await sim.waitForLog(screenRe(screen), timeoutMs, from);
   await sleep(SETTLE_MS);
   const raw = await ctx.shot(shot);
@@ -28,7 +28,7 @@ async function reach(sim: Automation, ctx: ScenarioContext, screen: string, from
   return sim.mark();
 }
 
-async function click(sim: Automation): Promise<number> {
+export async function click(sim: Automation): Promise<number> {
   const mark = sim.mark();
   await sim.input('click');
   return mark;

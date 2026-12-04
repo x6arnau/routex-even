@@ -17,6 +17,9 @@ function asEntry(raw: unknown): ConsoleEntry {
   return { id: Number(o.id ?? 0), level: String(o.level ?? o.type ?? 'log'), message, raw };
 }
 
+/** A console match and the index of its entry in `Automation.seen`. */
+export type LogMatch = RegExpMatchArray & { entry: number };
+
 export class Automation {
   private lastId = -1;
   readonly seen: ConsoleEntry[] = [];
@@ -55,13 +58,17 @@ export class Automation {
     return fresh;
   }
 
-  /** Waits until a console message matches `pattern` (searching already-seen entries first). */
-  async waitForLog(pattern: RegExp, timeoutMs = 15_000, fromIndex = 0): Promise<RegExpMatchArray> {
+  /**
+   * Waits until a console message at or after `fromIndex` matches `pattern` (searching
+   * already-seen entries first). The match carries `entry`, the index of the matching entry in
+   * `seen`: continue from `entry + 1` so nothing logged right after the match is skipped.
+   */
+  async waitForLog(pattern: RegExp, timeoutMs = 15_000, fromIndex = 0): Promise<LogMatch> {
     const end = Date.now() + timeoutMs;
     for (;;) {
       for (let i = fromIndex; i < this.seen.length; i++) {
         const m = this.seen[i].message.match(pattern);
-        if (m) return m;
+        if (m) return Object.assign(m, { entry: i });
       }
       if (Date.now() > end) throw new Error(`timeout waiting for log ${pattern}`);
       await this.poll();

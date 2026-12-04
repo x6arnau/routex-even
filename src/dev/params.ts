@@ -18,6 +18,8 @@ export interface DevParams {
   gpsGap?: [number, number];
   headingOff: boolean;
   offroute?: number;
+  /** Mock GPS route-mode walking speed (m/s), e.g. 0.6 for a slow walker (approach-tight). */
+  walkSpeed?: number;
   seed: number;
   fixtures: 'client' | 'off';
   latency: number;
@@ -79,6 +81,7 @@ export function parseDevParams(search: string): DevParams {
     gpsGap: gapRaw ? [Number(gapRaw[1]), Number(gapRaw[2])] : undefined,
     headingOff: q.get('heading') === 'off',
     offroute: num(q.get('offroute')),
+    walkSpeed: num(q.get('walkSpeed')),
     seed: num(q.get('seed')) ?? 1,
     fixtures: q.get('fixtures') === 'off' ? 'off' : q.get('fixtures') === 'client' || scenario ? 'client' : 'off',
     latency: num(q.get('latency')) ?? 0,

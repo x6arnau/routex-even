@@ -5,7 +5,7 @@
 //
 // Modes:
 //   static  fixed position (lat, lng, acc)
-//   route   walks the ACTIVE walk leg at 1.4 m/s with seeded ±5 m noise, accuracy 8–15 m, speed
+//   route   walks the ACTIVE walk leg at 1.4 m/s (`walkSpeed=`) with seeded ±5 m noise, accuracy 8–15 m, speed
 //           and heading; silent underground; resumes at the exit `surfaceAfterS` after surfacing
 //           starts; `offrouteM` adds a 40 m perpendicular excursion after N metres
 //   trace   replays tests/fixtures/traces/<id>.json ({meta, fixes:[{t, lat, lng, acc, speed?, heading?}]})
@@ -55,6 +55,8 @@ export interface MockGpsOptions {
   trace?: TraceFile;
   /** Seconds underground after an EXITING starts before the first fix at the exit. */
   surfaceAfterS?: number;
+  /** Route-mode walking speed (dev `walkSpeed=`), default MOCK_WALK_SPEED_MPS. */
+  speedMps?: number;
   /** Current fake time (for once()). */
   now: () => number;
 }
@@ -168,7 +170,8 @@ export class MockGps implements LocationSource {
       case 'walk': {
         if (!context.leg) return this.noisy(now, this.lastBase);
         const geom = decodeGeom(context.leg.geometry);
-        const walked = Math.max(0, ((now - context.since) / 1000) * MOCK_WALK_SPEED_MPS);
+        const speed = this.options.speedMps ?? MOCK_WALK_SPEED_MPS;
+        const walked = Math.max(0, ((now - context.since) / 1000) * speed);
         const along = Math.min(geom.length, walked);
         const base = pointAt(geom, along);
         this.lastBase = base;
@@ -177,7 +180,7 @@ export class MockGps implements LocationSource {
         const perp = ((heading + 90) * Math.PI) / 180;
         const fix = this.noisy(now, base, Math.sin(perp) * offset, Math.cos(perp) * offset);
         const moving = walked < geom.length;
-        return { ...fix, speed: moving ? MOCK_WALK_SPEED_MPS : 0, ...(moving ? { heading: Math.round(normalizeDeg(heading)) } : {}) };
+        return { ...fix, speed: moving ? speed : 0, ...(moving ? { heading: Math.round(normalizeDeg(heading)) } : {}) };
       }
       default:
         return this.noisy(now, this.lastBase);

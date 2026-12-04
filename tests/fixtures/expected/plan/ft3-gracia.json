@@ -1,0 +1,995 @@
+{
+  "data": [
+    {
+      "id": "it_572ed5317c3f",
+      "departure": 1796414747000,
+      "arrival": 1796417111000,
+      "durationS": 2364,
+      "walkDistanceM": 1668,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.4016,
+              "lon": 2.154
+            }
+          },
+          "to": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399098,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "start": 1796414747000,
+          "end": 1796415360000,
+          "distanceM": 403,
+          "geometry": "kn}}mAk_nbCRg@f@S~HjRz@vBz@bBz^rq@~Rr]rSj\\f@f@RSrD{@~H_Iz@g@jCkCg@{@????Rf@RRbBcBbBcBz@{@bBcBf@nASRz@?Rf@Rf@jWsXjCkCRR",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 5,
+              "street": "Carrer de l'Àngel",
+              "location": {
+                "lat": 41.4015994,
+                "lon": 2.1539988
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 38,
+              "street": "Carrer del Montseny",
+              "location": {
+                "lat": 41.4015636,
+                "lon": 2.1540299
+              },
+              "geometryIndex": 2
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 205,
+              "street": "Carrer de Sant Marc",
+              "location": {
+                "lat": 41.4013736,
+                "lon": 2.1536502
+              },
+              "geometryIndex": 4
+            },
+            {
+              "type": "turn",
+              "direction": "slight_right",
+              "distanceM": 83,
+              "street": "Via Augusta",
+              "location": {
+                "lat": 41.4001581,
+                "lon": 2.151829
+              },
+              "geometryIndex": 10
+            },
+            {
+              "type": "turn",
+              "direction": "sharp_left",
+              "distanceM": 73,
+              "location": {
+                "lat": 41.399617,
+                "lon": 2.1522378
+              },
+              "geometryIndex": 25
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.399098,
+                "lon": 2.152662
+              },
+              "geometryIndex": 31
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399098,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "to": {
+            "name": "Les Tres Torres",
+            "location": {
+              "lat": 41.3978,
+              "lon": 2.130812
+            },
+            "realtimeId": "TT1",
+            "stationId": "FGC:TT",
+            "track": "1"
+          },
+          "start": 1796415375000,
+          "end": 1796415720000,
+          "distanceM": 2027,
+          "geometry": "crx}mAglkbCkdAvcA{ObVkMrX{Oni@wGja@_Drb@g@vmAz@bQz@jMf@fE??fE~W~CrN~HvQfaAfiBjp@vmAfEvGjR~k@??rDjM~Rju@~Hrv@z@rInA~Mz@zm@SfYRrtAR~z@???fO?ns@RviC?bo@?r~A",
+          "line": "L6",
+          "headsign": "Sarrià",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Sant Gervasi",
+              "location": {
+                "lat": 41.401066,
+                "lon": 2.147134
+              },
+              "realtimeId": "SG1",
+              "stationId": "FGC:SG",
+              "track": "1",
+              "at": 1796415420000
+            },
+            {
+              "name": "Muntaner",
+              "location": {
+                "lat": 41.398526,
+                "lon": 2.142346
+              },
+              "realtimeId": "MN1",
+              "stationId": "FGC:MN",
+              "track": "1",
+              "at": 1796415540000
+            },
+            {
+              "name": "La Bonanova",
+              "location": {
+                "lat": 41.397816,
+                "lon": 2.136434
+              },
+              "realtimeId": "BN1",
+              "stationId": "FGC:BN",
+              "track": "1",
+              "at": 1796415600000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Les Tres Torres",
+            "location": {
+              "lat": 41.3978,
+              "lon": 2.130812
+            },
+            "realtimeId": "TT1",
+            "stationId": "FGC:TT",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.399,
+              "lon": 2.1225
+            }
+          },
+          "start": 1796415735000,
+          "end": 1796417111000,
+          "distanceM": 1265,
+          "geometry": "oav}mAsv`aCz@?RvV?bB?jM?~C?bG?rI?vB?~k@?~M?zJ?nASbVjCfE~CnFf@z@zJbQf@z@f@nAf@z@nPfYf@nAvBfEz@nA~CnFwBjC{@z@kMzOoFbGgEvGRf@RRz@z@sDzEcLzOoKrNvL~WvGrNjMfYvBbGvBnFzEbLRjCRnARvBw[fc@~\\vy@f@z@oKfJkCjCkCjCoFnF{@wB{@f@{@nAgEkMoAsDwBoFoKkWg@cBSg@{@z@sNbQgEvBsSnAS?g@?g@oAwGoZoA_D{@_Dg@R_IjH_IjHvGjM",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 222,
+              "street": "Via Augusta",
+              "location": {
+                "lat": 41.3977703,
+                "lon": 2.1308121
+              },
+              "geometryIndex": 1
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 151,
+              "street": "Carrer dels Vergós",
+              "location": {
+                "lat": 41.3977774,
+                "lon": 2.1281544
+              },
+              "geometryIndex": 13
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 164,
+              "street": "Carrer del Cardenal Sentmenat",
+              "location": {
+                "lat": 41.3968832,
+                "lon": 2.1267961
+              },
+              "geometryIndex": 25
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 167,
+              "street": "Carrer de Mañé i Flaquer",
+              "location": {
+                "lat": 41.3978718,
+                "lon": 2.1254688
+              },
+              "geometryIndex": 36
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 76,
+              "street": "Carrer Major de Sarrià",
+              "location": {
+                "lat": 41.3970355,
+                "lon": 2.1238209
+              },
+              "geometryIndex": 44
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 98,
+              "street": "Carrer d'Ivorra",
+              "location": {
+                "lat": 41.3974898,
+                "lon": 2.1231811
+              },
+              "geometryIndex": 46
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 63,
+              "street": "Carrer de Bonaplata",
+              "location": {
+                "lat": 41.3969864,
+                "lon": 2.1222185
+              },
+              "geometryIndex": 48
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 103,
+              "street": "Carrer del Pedró de la Creu",
+              "location": {
+                "lat": 41.3974467,
+                "lon": 2.1217781
+              },
+              "geometryIndex": 52
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 93,
+              "street": "Carrer Major de Sarrià",
+              "location": {
+                "lat": 41.3979679,
+                "lon": 2.1226721
+              },
+              "geometryIndex": 61
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 59,
+              "street": "Carrer de l'Hort de la Vila",
+              "location": {
+                "lat": 41.3987067,
+                "lon": 2.1222547
+              },
+              "geometryIndex": 67
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 46,
+              "street": "Carrer d'Euterpe",
+              "location": {
+                "lat": 41.3989363,
+                "lon": 2.1228954
+              },
+              "geometryIndex": 71
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 25,
+              "street": "Carrer de Salvador Mundí",
+              "location": {
+                "lat": 41.3992745,
+                "lon": 2.1225883
+              },
+              "geometryIndex": 74
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.399,
+                "lon": 2.1225
+              },
+              "geometryIndex": 75
+            }
+          ]
+        }
+      ],
+      "summary": "L6",
+      "planner": "tmb-planner"
+    },
+    {
+      "id": "it_db05b7d72f4d",
+      "departure": 1796414700000,
+      "arrival": 1796418321000,
+      "durationS": 3621,
+      "walkDistanceM": 3760,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.4016,
+              "lon": 2.154
+            }
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.399,
+              "lon": 2.1225
+            }
+          },
+          "start": 1796414700000,
+          "end": 1796418321000,
+          "distanceM": 3760,
+          "geometry": "kn}}mAk_nbCRg@f@S~HjRz@vBz@bBz^rq@~Rr]rSj\\f@f@?Rf@z@f@nAf@nAjCSjCkCjHwGjC_DjCwBnA~Cf@z@~CvGf@z@~HnPbGbLz@bBf@z@nKrS??RRnA~CbBjCz^~u@z@nAf@nARRfEfJz@nAzEfJRnAf@z@vVve@rSja@z@bBnA~CbBjCrIvQf@bB~HfO~Wni@Rf@vBfEnAjCjCzEzTve@bB~CnAvBz@vBnUnd@~HnPnAvBz@jCjMbVnAjCf@bBbLfTf@nAnAvBz@nAf@z@cB~CbQrNj\\fYSz@oKrXSnAf@Rf@f@f@RRR?RnFjHSf@SnARf@f@z@nAfERnAbGj\\RvBRz@vBzJbB~HbG~\\f@rDf@bBf@zEnUrtARz@z@zEf@jCnA~H?z@nd@vsCRz@nAjHRbBf@bBf@fEf@~CbGv`@nAbG~CrSSbBf@jCg@vB?nA?z@SfEcB~RgEnd@?vBSz@wBvBS~CS~CRz@?jCg@zEwQn~BSf@SbBf@Rf@?bBf@g@rD{@rN{@Rg@?{@f@{@nA{@nAg@jC?jCSjCSrDg@~CSz@wBzE?R{@z@g@z@{EjHkMbQkWz^sSzYkHbLsDzEoUv[{JfOoFjH_IbLgYv`@wGfJwBrD{@bBg@nA{@vBg@jCSbB{@zEoAbBSbBSnAg@vBSz@_DfEoAbB_DzEg@g@{JfOoKbQgEnFsNjRsNbQRnARvBw[fc@~\\vy@f@z@oKfJkCjCkCjCoFnF{@z@{@kCsDcLoFwLg@z@oKkWg@cBSg@{@z@sNbQgEvBsSnAS?g@?g@?sD{OoFkRg@cB_IjH_IjHvGjM",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 5,
+              "street": "Carrer de l'Àngel",
+              "location": {
+                "lat": 41.4015994,
+                "lon": 2.1539988
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 38,
+              "street": "Carrer del Montseny",
+              "location": {
+                "lat": 41.4015636,
+                "lon": 2.1540299
+              },
+              "geometryIndex": 2
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 216,
+              "street": "Carrer de Sant Marc",
+              "location": {
+                "lat": 41.4013736,
+                "lon": 2.1536502
+              },
+              "geometryIndex": 4
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 57,
+              "street": "Via Augusta",
+              "location": {
+                "lat": 41.4001006,
+                "lon": 2.1516902
+              },
+              "geometryIndex": 13
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 903,
+              "street": "Carrer de Marià Cubí",
+              "location": {
+                "lat": 41.399679,
+                "lon": 2.1520556
+              },
+              "geometryIndex": 18
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 17,
+              "street": "Carrer del Mestre Nicolau",
+              "location": {
+                "lat": 41.3946531,
+                "lon": 2.1435539
+              },
+              "geometryIndex": 67
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 104,
+              "street": "Carrer del Mestre Nicolau",
+              "location": {
+                "lat": 41.3946529,
+                "lon": 2.1434062
+              },
+              "geometryIndex": 70
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 44,
+              "street": "Avinguda de Pau Casals",
+              "location": {
+                "lat": 41.393909,
+                "lon": 2.1427036
+              },
+              "geometryIndex": 73
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 27,
+              "street": "Avinguda de Pau Casals",
+              "location": {
+                "lat": 41.3941121,
+                "lon": 2.1422593
+              },
+              "geometryIndex": 75
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 680,
+              "street": "Carrer de Bori i Fontestà",
+              "location": {
+                "lat": 41.3939239,
+                "lon": 2.1420456
+              },
+              "geometryIndex": 81
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 359,
+              "street": "Avinguda de Sarrià",
+              "location": {
+                "lat": 41.3919972,
+                "lon": 2.134364
+              },
+              "geometryIndex": 115
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 35,
+              "street": "Plaça de Prat de la Riba",
+              "location": {
+                "lat": 41.3925384,
+                "lon": 2.1302733
+              },
+              "geometryIndex": 136
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 501,
+              "street": "Passeig de Sant Joan Bosco",
+              "location": {
+                "lat": 41.3927035,
+                "lon": 2.1299594
+              },
+              "geometryIndex": 144
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 288,
+              "street": "Carrer Major de Sarrià",
+              "location": {
+                "lat": 41.3957457,
+                "lon": 2.1256096
+              },
+              "geometryIndex": 170
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 98,
+              "street": "Carrer d'Ivorra",
+              "location": {
+                "lat": 41.3974898,
+                "lon": 2.1231811
+              },
+              "geometryIndex": 187
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 67,
+              "street": "Carrer de Bonaplata",
+              "location": {
+                "lat": 41.3969864,
+                "lon": 2.1222185
+              },
+              "geometryIndex": 189
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 99,
+              "street": "Carrer del Pedró de la Creu",
+              "location": {
+                "lat": 41.3974762,
+                "lon": 2.121748
+              },
+              "geometryIndex": 194
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 95,
+              "street": "Carrer Major de Sarrià",
+              "location": {
+                "lat": 41.3979679,
+                "lon": 2.1226721
+              },
+              "geometryIndex": 201
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 59,
+              "street": "Carrer de l'Hort de la Vila",
+              "location": {
+                "lat": 41.3987245,
+                "lon": 2.1222502
+              },
+              "geometryIndex": 208
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 43,
+              "street": "Carrer d'Euterpe",
+              "location": {
+                "lat": 41.3989524,
+                "lon": 2.1228817
+              },
+              "geometryIndex": 211
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 25,
+              "street": "Carrer de Salvador Mundí",
+              "location": {
+                "lat": 41.3992745,
+                "lon": 2.1225883
+              },
+              "geometryIndex": 213
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.399,
+                "lon": 2.1225
+              },
+              "geometryIndex": 214
+            }
+          ]
+        }
+      ],
+      "summary": "",
+      "planner": "tmb-planner"
+    },
+    {
+      "id": "it_b494cc18058e",
+      "departure": 1796416037000,
+      "arrival": 1796418907000,
+      "durationS": 2870,
+      "walkDistanceM": 2407,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.4016,
+              "lon": 2.154
+            }
+          },
+          "to": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399098,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR3",
+            "stationId": "FGC:GR",
+            "track": "3"
+          },
+          "start": 1796416037000,
+          "end": 1796416650000,
+          "distanceM": 403,
+          "geometry": "kn}}mAk_nbCRg@f@S~HjRz@vBz@bBz^rq@~Rr]rSj\\f@f@RSrD{@~H_Iz@g@jCkCg@{@????Rf@RRbBcBbBcBz@{@bBcBf@nASRz@?Rf@Rf@jWsXjCkCRR",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 5,
+              "street": "Carrer de l'Àngel",
+              "location": {
+                "lat": 41.4015994,
+                "lon": 2.1539988
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 38,
+              "street": "Carrer del Montseny",
+              "location": {
+                "lat": 41.4015636,
+                "lon": 2.1540299
+              },
+              "geometryIndex": 2
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 205,
+              "street": "Carrer de Sant Marc",
+              "location": {
+                "lat": 41.4013736,
+                "lon": 2.1536502
+              },
+              "geometryIndex": 4
+            },
+            {
+              "type": "turn",
+              "direction": "slight_right",
+              "distanceM": 83,
+              "street": "Via Augusta",
+              "location": {
+                "lat": 41.4001581,
+                "lon": 2.151829
+              },
+              "geometryIndex": 10
+            },
+            {
+              "type": "turn",
+              "direction": "sharp_left",
+              "distanceM": 73,
+              "location": {
+                "lat": 41.399617,
+                "lon": 2.1522378
+              },
+              "geometryIndex": 25
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.399098,
+                "lon": 2.152662
+              },
+              "geometryIndex": 31
+            }
+          ]
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399098,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR3",
+            "stationId": "FGC:GR",
+            "track": "3"
+          },
+          "to": {
+            "name": "El Putxet",
+            "location": {
+              "lat": 41.405826,
+              "lon": 2.139152
+            },
+            "realtimeId": "EP1",
+            "stationId": "FGC:EP",
+            "track": "1"
+          },
+          "start": 1796416665000,
+          "end": 1796416880000,
+          "distanceM": 1413,
+          "geometry": "crx}mAglkbCkdAvcA{ObVkMrX{Oni@wGja@_Drb@{@jf@Rjf@wBvQwBvGkRfc@??{Tjf@gc@~_AkCrI_Iz^gJjf@gEnUwBjH_Sz^??oPzY_IfToFbQ_S~z@sl@zkAsDrDoKzEoPbGsDz@_Dz@",
+          "line": "L7",
+          "headsign": "Av. Tibidabo",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Pl. Molina",
+              "location": {
+                "lat": 41.401694,
+                "lon": 2.146755
+              },
+              "realtimeId": "PM1",
+              "stationId": "FGC:PM",
+              "track": "1",
+              "at": 1796416730000
+            },
+            {
+              "name": "Pàdua",
+              "location": {
+                "lat": 41.403511,
+                "lon": 2.142759
+              },
+              "realtimeId": "PD1",
+              "stationId": "FGC:PD",
+              "track": "1",
+              "at": 1796416805000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "El Putxet",
+            "location": {
+              "lat": 41.405826,
+              "lon": 2.139152
+            },
+            "realtimeId": "EP1",
+            "stationId": "FGC:EP",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.399,
+              "lon": 2.1225
+            }
+          },
+          "start": 1796416895000,
+          "end": 1796418907000,
+          "distanceM": 2004,
+          "geometry": "wve~mA{_qaCR?f@fEwBnAf@jCbBfJ{@f@nAnFRnAnA~Hf@z@bBnAf@?bLfJSRjCvBf@f@R?z@RnAnAvGnFRSnAz@g@nAg@z@f@R?z@Sf@f@f@Rf@Sf@Rz@f@vBbGnFrDrDf@Rg@f@rXbVzTvQbBnAvBbBbBnASRjHbGbLbLRbGRf@ka@be@{Yr]g@f@f@z@nUfYz@z@z@z@b`@fr@vBzEwG~Hz@~Cz@bBzJnZf@nAf@bBr]bhAz@jCf@bBf@nAoAz@vGjRvGbVrSfm@fJrXg@vBsIrIoU~RwL~MRf@bB~C?RrNnZjMnZg@R~CbGjCnFf^rv@~CjHbBrD~a@b~@z@g@f@z@z@f@z@?z@g@rNsNrDsDf@z@z@bBf@g@jCRbB{@bLnZ~M~\\bBfErDrIf@z@nAvBRf@z@nAnAbGf@jCf@jCRbBoAvGSz@?RRf@kHvGwB~C?vB?z@Rf@fE~Hz@vBg@f@z@bB~CnFbGbLbGvLvGjM",
+          "steps": [
+            {
+              "type": "depart",
+              "distanceM": 54,
+              "location": {
+                "lat": 41.4058197,
+                "lon": 2.1391545
+              },
+              "geometryIndex": 0
+            },
+            {
+              "type": "continue",
+              "direction": "straight",
+              "distanceM": 106,
+              "street": "Carrer de Rubinstein",
+              "location": {
+                "lat": 41.4057791,
+                "lon": 2.1386285
+              },
+              "geometryIndex": 7
+            },
+            {
+              "type": "turn",
+              "direction": "slight_right",
+              "distanceM": 19,
+              "street": "Carrer de Sant Gervasi de Cassoles",
+              "location": {
+                "lat": 41.4050794,
+                "lon": 2.1378954
+              },
+              "geometryIndex": 22
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 168,
+              "street": "Carrer d'Arimon",
+              "location": {
+                "lat": 41.4050719,
+                "lon": 2.1377266
+              },
+              "geometryIndex": 29
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 49,
+              "street": "Carrer d'Arimon",
+              "location": {
+                "lat": 41.4039272,
+                "lon": 2.1365604
+              },
+              "geometryIndex": 42
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 158,
+              "street": "Carrer del Camp",
+              "location": {
+                "lat": 41.4035637,
+                "lon": 2.1362281
+              },
+              "geometryIndex": 44
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 167,
+              "street": "Carrer de Bisbe Sivilla",
+              "location": {
+                "lat": 41.4045456,
+                "lon": 2.1349583
+              },
+              "geometryIndex": 49
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 21,
+              "street": "Carrer de Mandri",
+              "location": {
+                "lat": 41.4035128,
+                "lon": 2.1335143
+              },
+              "geometryIndex": 55
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 197,
+              "street": "Carrer de l'Emancipació",
+              "location": {
+                "lat": 41.4036561,
+                "lon": 2.1333557
+              },
+              "geometryIndex": 56
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 181,
+              "street": "Carrer de l'Emancipació",
+              "location": {
+                "lat": 41.402848,
+                "lon": 2.1313333
+              },
+              "geometryIndex": 66
+            },
+            {
+              "type": "turn",
+              "direction": "slight_right",
+              "distanceM": 114,
+              "street": "Carrer de les Escoles Pies",
+              "location": {
+                "lat": 41.402072,
+                "lon": 2.1294483
+              },
+              "geometryIndex": 71
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 92,
+              "street": "Carrer de Dalmases",
+              "location": {
+                "lat": 41.4027655,
+                "lon": 2.1286152
+              },
+              "geometryIndex": 76
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 254,
+              "street": "Carrer de Dalmases",
+              "location": {
+                "lat": 41.4022846,
+                "lon": 2.1277263
+              },
+              "geometryIndex": 79
+            },
+            {
+              "type": "turn",
+              "direction": "right",
+              "distanceM": 71,
+              "street": "Carrer d'Anglí",
+              "location": {
+                "lat": 41.4009372,
+                "lon": 2.1253498
+              },
+              "geometryIndex": 87
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 182,
+              "street": "Carrer de l'Hort de la Vila",
+              "location": {
+                "lat": 41.4004399,
+                "lon": 2.1255778
+              },
+              "geometryIndex": 95
+            },
+            {
+              "type": "turn",
+              "direction": "slight_right",
+              "distanceM": 15,
+              "location": {
+                "lat": 41.3995104,
+                "lon": 2.1239518
+              },
+              "geometryIndex": 110
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 31,
+              "street": "Via Augusta",
+              "location": {
+                "lat": 41.3995663,
+                "lon": 2.1237851
+              },
+              "geometryIndex": 112
+            },
+            {
+              "type": "turn",
+              "direction": "left",
+              "distanceM": 125,
+              "street": "Carrer de Salvador Mundí",
+              "location": {
+                "lat": 41.399761,
+                "lon": 2.1235387
+              },
+              "geometryIndex": 116
+            },
+            {
+              "type": "arrive",
+              "distanceM": 0,
+              "location": {
+                "lat": 41.399,
+                "lon": 2.1225
+              },
+              "geometryIndex": 127
+            }
+          ]
+        }
+      ],
+      "summary": "L7",
+      "planner": "tmb-planner"
+    }
+  ],
+  "source": "tmb-planner",
+  "fetchedAt": 1796414691000
+}
