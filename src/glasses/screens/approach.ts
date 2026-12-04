@@ -135,6 +135,16 @@ export function VARIANTS(): ScreenVariant<ApproachView>[] {
       }),
     },
     {
+      name: 'scheduled',
+      title: 'S6 Approach: scheduled times (no live data)',
+      view: approach({
+        line: 'L9S',
+        headsign: 'Aeroport T1',
+        station: 'Collblanc',
+        arrivals: BASE.arrivals.map((a) => ({ ...a, realtime: false })),
+      }),
+    },
+    {
       name: 'stale',
       title: 'S6 Approach: stale real-time',
       view: approach({ stale: true, banner: { msg: msg('alert.offline'), color: 2 } }),
