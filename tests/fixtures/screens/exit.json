@@ -1,0 +1,26 @@
+{
+  "id": "exit",
+  "title": "S10 Exit Sagrada Família (engine)",
+  "state": "EXITING",
+  "view": {
+    "now": 1796405650000,
+    "eta": 1796405862000,
+    "place": "Basílica de la Sagrada Família",
+    "banner": null,
+    "card": 0,
+    "screen": "exit",
+    "line": "L5",
+    "exit": {
+      "name": "Provença",
+      "kind": "elevator",
+      "accessible": true
+    },
+    "firstManeuver": {
+      "type": "depart",
+      "street": "Carrer de la Marina"
+    },
+    "walkM": 197,
+    "walkS": 212,
+    "source": "TMB"
+  }
+}

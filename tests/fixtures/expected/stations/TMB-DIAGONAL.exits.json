@@ -1,0 +1,29 @@
+{
+  "data": [
+    {
+      "id": "TMB:DIAGONAL:1",
+      "stationId": "TMB:DIAGONAL",
+      "name": "Rambla de Catalunya",
+      "location": {
+        "lat": 41.3957,
+        "lon": 2.16
+      },
+      "kind": "stairs",
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:DIAGONAL:2",
+      "stationId": "TMB:DIAGONAL",
+      "name": "Pg. de Gràcia",
+      "location": {
+        "lat": 41.3966,
+        "lon": 2.1612
+      },
+      "kind": "escalator",
+      "accessible": true,
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796403900000
+}

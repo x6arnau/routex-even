@@ -1,0 +1,40 @@
+{
+  "data": [
+    {
+      "id": "TMB:ESPANYA:1",
+      "stationId": "TMB:ESPANYA",
+      "name": "Pl. d'Espanya",
+      "location": {
+        "lat": 41.3751,
+        "lon": 2.1497
+      },
+      "kind": "stairs",
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:ESPANYA:2",
+      "stationId": "TMB:ESPANYA",
+      "name": "Reina Maria Cristina",
+      "location": {
+        "lat": 41.3744,
+        "lon": 2.1487
+      },
+      "kind": "escalator",
+      "accessible": true,
+      "source": "TMB"
+    },
+    {
+      "id": "TMB:ESPANYA:3",
+      "stationId": "TMB:ESPANYA",
+      "name": "Creu Coberta",
+      "location": {
+        "lat": 41.3756,
+        "lon": 2.1478
+      },
+      "kind": "stairs",
+      "source": "TMB"
+    }
+  ],
+  "source": "tmb-transit",
+  "fetchedAt": 1796403900000
+}

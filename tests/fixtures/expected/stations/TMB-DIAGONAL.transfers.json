@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "stationId": "TMB:DIAGONAL",
+      "fromLine": "L3",
+      "toLine": "L5",
+      "toStationId": "TMB:DIAGONAL",
+      "minTransferS": 180,
+      "walkDistanceM": 122,
+      "hint": {
+        "es": "Sigue L5 · baja escaleras",
+        "en": "Follow L5 · stairs down"
+      },
+      "source": "curated"
+    }
+  ],
+  "source": "curated",
+  "fetchedAt": 1796403900000
+}

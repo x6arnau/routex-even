@@ -1,0 +1,60 @@
+{
+  "id": "approach",
+  "title": "S6 Approach Espanya (engine)",
+  "state": "AT_STATION",
+  "view": {
+    "now": 1796404072000,
+    "remainingM": 299,
+    "remainingS": 230,
+    "maneuver": {
+      "type": "turn",
+      "direction": "left",
+      "distanceM": 57,
+      "street": "Plaça d'Espanya",
+      "stage": "prepare"
+    },
+    "currentStreet": "Carrer de Tarragona",
+    "thenManeuver": {
+      "type": "turn",
+      "direction": "right",
+      "street": "Gran Via de les Corts Catalanes"
+    },
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "card": 0,
+    "banner": null,
+    "headingSource": "gps",
+    "gps": {
+      "state": "ok",
+      "accuracyM": 9
+    },
+    "destination": {
+      "relativeDeg": -103,
+      "absoluteDeg": 36,
+      "distanceM": 3777
+    },
+    "minimap": {
+      "status": "ready",
+      "png": null
+    },
+    "screen": "approach",
+    "station": "Espanya",
+    "line": "L3",
+    "headsign": "Trinitat Nova",
+    "arrivals": [
+      {
+        "at": 1796404500000,
+        "realtime": true
+      },
+      {
+        "at": 1796404740000,
+        "realtime": true
+      }
+    ],
+    "status": "ok",
+    "entrance": {
+      "name": "Pl. d'Espanya",
+      "kind": "stairs"
+    }
+  }
+}

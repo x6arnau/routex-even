@@ -1,0 +1,33 @@
+{
+  "id": "platform-l3",
+  "title": "S7 Platform L3 (engine)",
+  "state": "WAITING",
+  "view": {
+    "now": 1796404280000,
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "banner": null,
+    "card": 0,
+    "screen": "platform",
+    "line": "L3",
+    "headsign": "Trinitat Nova",
+    "arrivals": [
+      {
+        "at": 1796404500000,
+        "realtime": true
+      },
+      {
+        "at": 1796404740000,
+        "realtime": true
+      },
+      {
+        "at": 1796404980000,
+        "realtime": true
+      }
+    ],
+    "stopsToRide": 7,
+    "alightStop": "Diagonal",
+    "source": "TMB",
+    "updatedAt": 1796404272000
+  }
+}

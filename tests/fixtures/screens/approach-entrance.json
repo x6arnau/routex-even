@@ -1,0 +1,59 @@
+{
+  "id": "approach-entrance",
+  "title": "S6 At the entrance (engine)",
+  "state": "AT_STATION",
+  "view": {
+    "now": 1796404262000,
+    "remainingM": 39,
+    "remainingS": 30,
+    "maneuver": {
+      "type": "enter_station",
+      "distanceM": 39,
+      "street": "Pl. d'Espanya",
+      "stage": "near"
+    },
+    "currentStreet": "Gran Via de les Corts Catalanes",
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "card": 0,
+    "banner": null,
+    "headingSource": "gps",
+    "gps": {
+      "state": "ok",
+      "accuracyM": 10
+    },
+    "destination": {
+      "relativeDeg": -135,
+      "absoluteDeg": 33,
+      "distanceM": 3753
+    },
+    "minimap": {
+      "status": "ready",
+      "png": null
+    },
+    "screen": "approach",
+    "station": "Espanya",
+    "line": "L3",
+    "headsign": "Trinitat Nova",
+    "arrivals": [
+      {
+        "at": 1796404500000,
+        "realtime": true
+      },
+      {
+        "at": 1796404740000,
+        "realtime": true
+      },
+      {
+        "at": 1796404980000,
+        "realtime": true
+      }
+    ],
+    "status": "ok",
+    "entrance": {
+      "name": "Pl. d'Espanya",
+      "kind": "stairs"
+    },
+    "nearEntrance": true
+  }
+}

@@ -14,7 +14,8 @@
     "test:hud": "tsx tests/hud/run-hud.ts",
     "sim:smoke": "tsx tests/hud/run-hud.ts --scenario smoke",
     "screens": "tsx tests/hud/run-hud.ts --scenario gallery --lang en,es",
-    "make:icon": "tsx scripts/make-icon.ts"
+    "make:icon": "tsx scripts/make-icon.ts",
+    "fixtures:synthetic": "tsx scripts/make-synthetic-journey.ts"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "0.0.16",

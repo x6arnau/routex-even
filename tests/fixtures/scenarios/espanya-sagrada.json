@@ -1,0 +1,76 @@
+{
+  "meta": {
+    "id": "espanya-sagrada",
+    "synthetic": true,
+    "source": "product-spec §7 walkthrough"
+  },
+  "start": "2026-12-04T18:05:00+01:00",
+  "origin": {
+    "name": "Hotel Plaça d'Espanya",
+    "location": {
+      "lat": 41.3778,
+      "lon": 2.1458
+    }
+  },
+  "destination": {
+    "id": "photon:W15000000",
+    "name": "Basílica de la Sagrada Família",
+    "label": "Basílica de la Sagrada Família, Barcelona",
+    "location": {
+      "lat": 41.4036,
+      "lon": 2.1744
+    },
+    "municipality": "Barcelona",
+    "kind": "poi",
+    "category": "amenity=place_of_worship",
+    "source": "photon"
+  },
+  "plan": "espanya-sagrada",
+  "stations": [
+    "TMB:ESPANYA",
+    "TMB:DIAGONAL",
+    "TMB:SAGRADA_FAMILIA"
+  ],
+  "seed": {
+    "places": {
+      "home": {
+        "id": "saved:home",
+        "name": "Home",
+        "label": "Home",
+        "location": {
+          "lat": 41.4036,
+          "lon": 2.1565
+        },
+        "kind": "saved",
+        "source": "user"
+      },
+      "work": {
+        "id": "saved:work",
+        "name": "Work",
+        "label": "Work",
+        "location": {
+          "lat": 41.4034,
+          "lon": 2.1946
+        },
+        "kind": "saved",
+        "source": "user"
+      },
+      "favourites": []
+    },
+    "recents": [
+      {
+        "id": "photon:W15000000",
+        "name": "Basílica de la Sagrada Família",
+        "label": "Basílica de la Sagrada Família, Barcelona",
+        "location": {
+          "lat": 41.4036,
+          "lon": 2.1744
+        },
+        "municipality": "Barcelona",
+        "kind": "poi",
+        "category": "amenity=place_of_worship",
+        "source": "photon"
+      }
+    ]
+  }
+}

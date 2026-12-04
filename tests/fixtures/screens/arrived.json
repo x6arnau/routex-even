@@ -1,0 +1,17 @@
+{
+  "id": "arrived",
+  "title": "S11 Arrived (engine)",
+  "state": "ARRIVED",
+  "view": {
+    "screen": "arrived",
+    "now": 1796405816000,
+    "place": "Basílica de la Sagrada Família",
+    "start": 1796403905000,
+    "end": 1796405816000,
+    "lines": [
+      "L3",
+      "L5"
+    ],
+    "walkM": 855
+  }
+}
