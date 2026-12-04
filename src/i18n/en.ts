@@ -79,6 +79,7 @@ export const en = {
   'man.right': 'Turn right onto {street}',
   'man.sharpLeft': 'Sharp left onto {street}',
   'man.sharpRight': 'Sharp right onto {street}',
+  'man.genericStreet': 'the street',
   'man.uturn': 'Make a U-turn',
   'man.stairs': 'Take the stairs',
   'man.elevator': 'Take the lift',

@@ -2,7 +2,7 @@
 // between them is text upgrades only. Text-only mode (S4t) swaps the arrow image for a glyph at
 // the start of `instr` and adds `foot` with the destination bearing (hud-design §13).
 import type { ManeuverType, TurnDirection } from '../../../shared/types';
-import { msg, resolve, t, type Lang, type MessageKey, type Msg } from '../../i18n';
+import { msg, resolve, t, type Lang, type MessageKey, type Msg, type MsgParam } from '../../i18n';
 import { formatCardinal, formatDistance, formatDuration, relativeArrow } from '../../i18n/format';
 import { ARROW_GLYPH, arrowKindFor, arrowKindForBearing, arrowKindForStage, type ArrowKind } from '../../map/arrows';
 import { LAYOUT_WALK, LAYOUT_WALK_NO_MINIMAP, LAYOUT_WALK_TEXT } from '../layouts';
@@ -25,9 +25,11 @@ const MANEUVER_KEY: Record<TurnDirection, MessageKey> = {
 /** The full instruction as a message (banners keep Msg, screens resolve it). */
 export function maneuverMsg(m: { type: ManeuverType; direction?: TurnDirection; street?: string }, place = ''): Msg {
   const street = m.street ? abbreviateStreet(m.street) : '';
+  // Unnamed streets (OTP bogusName, never 'Carrer Sense Nom'): a generic word, never an invented name.
+  const onStreet: MsgParam = street || { msg: msg('man.genericStreet') };
   switch (m.type) {
     case 'depart':
-      return msg('man.depart', { street });
+      return msg('man.depart', { street: onStreet });
     case 'stairs':
       return msg('man.stairs');
     case 'elevator':
@@ -39,7 +41,7 @@ export function maneuverMsg(m: { type: ManeuverType; direction?: TurnDirection; 
     case 'arrive':
       return msg('man.arrive', { place: m.street ?? place });
     default:
-      return msg(MANEUVER_KEY[m.direction ?? 'straight'], { street });
+      return msg(MANEUVER_KEY[m.direction ?? 'straight'], { street: onStreet });
   }
 }
 

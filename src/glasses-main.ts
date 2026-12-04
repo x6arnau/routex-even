@@ -1,9 +1,12 @@
 // Glasses bootstrap only: waits for the bridge, builds the runtime's dependencies (clock,
-// location source, providers, storage, HUD session) and starts it. Dev builds may swap in the
+// location source, providers, storage, HUD session) and starts it. Providers: the Worker client
+// (src/data/worker-client.ts; '/v1' through the Vite proxy in dev). Dev builds may swap in the
 // fake clock, mock GPS and fixture providers (src/dev/harness.ts, DEV-gated dynamic import).
 // Never a black screen: the S12 boot card is the startup page; root double-tap → exit dialog.
 import { waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk';
+import { workerConfig } from './config';
 import { createUnavailableProviders, type Providers } from './data/providers';
+import { createWorkerProviders } from './data/worker-client';
 import { InputMapper } from './glasses/input';
 import { rlog, rwarn } from './glasses/log';
 import { HudSession } from './glasses/session';
@@ -28,8 +31,11 @@ async function boot(): Promise<void> {
   const store = createStore(undefined, (line) => rwarn(line));
 
   let clock: Clock = systemClock;
-  // Slice 3 replaces this with the Worker client (src/data/worker-client.ts).
-  let providers: Providers = createUnavailableProviders();
+  // The Worker client reads the clock through this closure, so a dev fake clock applies too.
+  let providers: Providers = workerConfig.apiBase
+    ? createWorkerProviders({ apiBase: workerConfig.apiBase, now: () => clock.now() })
+    : createUnavailableProviders();
+  if (!workerConfig.apiBase) rwarn(`worker ${workerConfig.label}`);
   let location: LocationSource = new SdkLocationSource(bridge, (line) => rwarn(line));
   let decorate: ((view: HudScreenView) => Promise<HudScreenView>) | undefined;
   let frozen = false;

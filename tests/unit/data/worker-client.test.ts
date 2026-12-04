@@ -1,0 +1,164 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ProviderError } from '../../../src/data/providers';
+import { createWorkerProviders, isoTime } from '../../../src/data/worker-client';
+import { resolveWorkerConfig } from '../../../src/config';
+
+const env = (data: unknown = []) => ({ data, source: 'tmb-planner', fetchedAt: 1 });
+const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const apiError = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+  new Response(JSON.stringify({ error: { code, message: code, ...extra }, status }), { status });
+
+const FROM = { lat: 41.3778, lon: 2.1458 };
+const TO = { lat: 41.4036, lon: 2.1744 };
+const NOW = Date.parse('2026-12-04T17:05:00Z');
+
+function client(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>) {
+  const sleep = vi.fn(async () => {});
+  const spy = vi.fn(fetchImpl);
+  const providers = createWorkerProviders({ apiBase: '/v1/', now: () => NOW, fetchImpl: spy as unknown as typeof fetch, sleep });
+  return { providers, fetch: spy, sleep };
+}
+
+describe('worker client requests', () => {
+  it('sends /plan with coordinates and the ISO time from the injected clock', async () => {
+    const { providers, fetch } = client(async () => ok(env()));
+    await providers.routing.plan({ from: FROM, to: TO, time: NOW, arriveBy: false });
+    const url = fetch.mock.calls[0][0];
+    expect(url).toBe(`/v1/plan?from=41.377800,2.145800&to=41.403600,2.174400&time=${encodeURIComponent('2026-12-04T17:05:00.000Z')}&arriveBy=false`);
+    expect(isoTime(NOW)).toMatch(/Z$/);
+  });
+
+  it('encodes station ids and real-time keys', async () => {
+    const { providers, fetch } = client(async () => ok(env()));
+    await providers.stations.exits('TMB:6660216');
+    await providers.stations.transfers('FGC:PR');
+    await providers.realtime.arrivals({ agency: 'TMB', stationCode: '523' });
+    await providers.realtime.arrivals({ agency: 'FGC', stopId: 'PR1' });
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      '/v1/stations/TMB%3A6660216/exits',
+      '/v1/stations/FGC%3APR/transfers',
+      '/v1/realtime/metro/523',
+      '/v1/realtime/fgc/PR1',
+    ]);
+  });
+
+  it('returns the envelope as-is', async () => {
+    const { providers } = client(async () => ok({ ...env([{ id: 'x' }]), stale: true }));
+    const res = await providers.stations.exits('TMB:1');
+    expect(res).toEqual({ data: [{ id: 'x' }], source: 'tmb-planner', fetchedAt: 1, stale: true });
+  });
+});
+
+describe('retries and errors (api-contract §2.12)', () => {
+  it('retries once after a 5xx with a 1 s backoff', async () => {
+    let n = 0;
+    const { providers, fetch, sleep } = client(async () => (n++ === 0 ? apiError(502, 'UPSTREAM_ERROR') : ok(env())));
+    await expect(providers.routing.plan({ from: FROM, to: TO, time: NOW, arriveBy: false })).resolves.toMatchObject({ data: [] });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledWith(1000);
+  });
+
+  it('gives up after the second 5xx with the API error code', async () => {
+    const { providers, fetch } = client(async () => apiError(504, 'UPSTREAM_TIMEOUT'));
+    await expect(providers.stations.exits('TMB:1')).rejects.toMatchObject({ code: 'UPSTREAM_TIMEOUT', status: 504 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries once after a network error, then reports OFFLINE', async () => {
+    const { providers, fetch } = client(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const err = await providers.stations.exits('TMB:1').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProviderError);
+    expect((err as ProviderError).code).toBe('OFFLINE');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [400, 'OUT_OF_AREA'],
+    [400, 'BAD_REQUEST'],
+    [404, 'NOT_FOUND'],
+  ])('never retries a %s %s', async (status, code) => {
+    const { providers, fetch } = client(async () => apiError(status, code));
+    await expect(providers.routing.plan({ from: FROM, to: TO, time: NOW, arriveBy: false })).rejects.toMatchObject({ code, status });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a 429 after Retry-After when it is short, not when it is long', async () => {
+    let n = 0;
+    const short = client(async () => (n++ === 0 ? apiError(429, 'RATE_LIMITED', { retryAfterS: 3 }) : ok(env())));
+    await short.providers.stations.exits('TMB:1');
+    expect(short.sleep).toHaveBeenCalledWith(3000);
+    const long = client(async () => apiError(429, 'RATE_LIMITED', { retryAfterS: 60 }));
+    await expect(long.providers.stations.exits('TMB:1')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    expect(long.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('times out with TIMEOUT (12 s for /plan, 6 s otherwise) and does not retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const hang = (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+      const { providers, fetch } = client(hang);
+      const p = providers.stations.exits('TMB:1').catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(5_999);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await p).toMatchObject({ code: 'TIMEOUT' });
+      const plan = providers.routing.plan({ from: FROM, to: TO, time: NOW, arriveBy: false }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(11_999);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await plan).toMatchObject({ code: 'TIMEOUT' });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a newer /plan supersedes (aborts) the previous one', async () => {
+    const hang = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        setTimeout(() => resolve(ok(env())), 50);
+      });
+    const { providers } = client(hang);
+    const first = providers.routing.plan({ from: FROM, to: TO, time: NOW, arriveBy: false }).catch((e: unknown) => e);
+    const second = providers.routing.plan({ from: FROM, to: TO, time: NOW + 1000, arriveBy: false });
+    expect(await first).toMatchObject({ code: 'ABORTED' });
+    await expect(second).resolves.toMatchObject({ data: [] });
+  });
+
+  it('honours an external AbortSignal', async () => {
+    const hang = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    const { providers } = client(hang);
+    const ctrl = new AbortController();
+    const p = providers.stations.exits('TMB:1', { signal: ctrl.signal }).catch((e: unknown) => e);
+    ctrl.abort();
+    expect(await p).toMatchObject({ code: 'ABORTED' });
+  });
+
+  it('rejects a 200 without an envelope', async () => {
+    const { providers } = client(async () => ok({ nope: true }));
+    await expect(providers.stations.exits('TMB:1')).rejects.toMatchObject({ code: 'INTERNAL' });
+  });
+});
+
+describe('resolveWorkerConfig', () => {
+  it('uses the Vite proxy path in dev', () => {
+    const dev = resolveWorkerConfig({ DEV: true, MODE: 'development', VITE_WORKER_URL: 'https://x.example' });
+    expect(dev.apiBase).toBe('/v1');
+    // No local host:port in any string: check-bundle --prod would reject the prod bundle.
+    expect(dev.label).not.toMatch(/(127\.0\.0\.1|localhost):3001/);
+  });
+
+  it('uses VITE_WORKER_URL (trailing slashes stripped) outside dev', () => {
+    expect(resolveWorkerConfig({ DEV: false, MODE: 'prod', VITE_WORKER_URL: 'https://routex-api.a.workers.dev//' }).apiBase).toBe('https://routex-api.a.workers.dev/v1');
+  });
+
+  it('is unconfigured without a URL and refuses localhost in prod', () => {
+    expect(resolveWorkerConfig({ DEV: false, MODE: 'production' }).apiBase).toBeNull();
+    expect(() => resolveWorkerConfig({ DEV: false, MODE: 'prod', VITE_WORKER_URL: 'http://127.0.0.1:3001' })).toThrow(/local/);
+    expect(resolveWorkerConfig({ DEV: false, MODE: 'production', VITE_WORKER_URL: 'http://127.0.0.1:3001' }).apiBase).toBe('http://127.0.0.1:3001/v1');
+  });
+});

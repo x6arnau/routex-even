@@ -80,6 +80,7 @@ export const es: Record<MessageKey, string> = {
   'man.right': 'Gira a la derecha en {street}',
   'man.sharpLeft': 'Gira cerrado a la izquierda en {street}',
   'man.sharpRight': 'Gira cerrado a la derecha en {street}',
+  'man.genericStreet': 'la calle',
   'man.uturn': 'Da la vuelta',
   'man.stairs': 'Usa las escaleras',
   'man.elevator': 'Usa el ascensor',
