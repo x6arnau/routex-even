@@ -3,7 +3,7 @@ import { centerLine } from './utils';
 
 const HUD_WIDTH = 576;
 const BODY_WIDTH = 544;
-const BORDER_RADIUS = 12;
+const BORDER_RADIUS = 10; // SDK range is 0–10 (hud-design §2)
 
 const TEXT_LAYOUT: HudLayoutDescriptor = {
   key: 'main',
