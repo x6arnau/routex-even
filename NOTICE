@@ -1,0 +1,52 @@
+Routex
+Copyright (c) 2026 x6arnau
+
+The Routex source code is licensed under the MIT License (see LICENSE).
+
+Routex uses third-party data and services that carry their own terms. Data shipped in this
+repository (server/data/*.json, tests/fixtures/**) or fetched at runtime keeps the licence of its
+source. Details and on-screen credits: docs/data-sources.md ("Attribution and licences").
+
+Transports Metropolitans de Barcelona (TMB)
+  Planner, iMetro and Transit APIs, static GTFS. https://developer.tmb.cat
+  Terms: https://developer.tmb.cat/docs/terms-conditions (free, non-exclusive licence; cite the
+  source and the date of last update; do not alter or denature the content; use only for the
+  application declared at registration).
+  Used for: itineraries, station index (server/data/stations.json, TMB part), station exits
+  and transfers, recorded test fixtures (tests/fixtures/tmb). Credit shown as
+  "Source: TMB" plus the date of last update (Transit `DATA` field / index build date).
+  Data reformatted for display; content not altered.
+
+Ferrocarrils de la Generalitat de Catalunya (FGC)
+  Static GTFS (https://www.fgc.cat/google/google_transit.zip) and GTFS-RT feeds via
+  https://dadesobertes.fgc.cat. Licence: Creative Commons Attribution 4.0 (CC BY 4.0),
+  https://creativecommons.org/licenses/by/4.0/
+  Used for: server/data/stations.json (FGC part) and server/data/fgc-patterns.json, derived
+  from the static GTFS (adapted: filtered to parent stations and ordered stop sequences),
+  and real-time arrivals and alerts. Credit: "FGC (CC BY 4.0)" plus the update date.
+
+Autoritat del Transport Metropolità (ATM) / T-mobilitat
+  GTFS-RT service alerts, https://t-mobilitat.cat/web/t-mobilitat/condicions-dades-obertes
+  Credit: "Source: ATM / T-mobilitat" plus the update date.
+
+Institut Cartogràfic i Geològic de Catalunya (ICGC)
+  Geocoder (https://eines.icgc.cat) and ContextMaps vector tiles. Licence: CC BY 4.0 for
+  Catalonia; tiles include © OpenMapTiles © OpenStreetMap contributors (ODbL) outside it.
+
+OpenStreetMap
+  © OpenStreetMap contributors. Data available under the Open Database Licence (ODbL),
+  https://www.openstreetmap.org/copyright. Any OSM-derived data in this repository (for example
+  a future server/data/osm-exits.json built from railway=subway_entrance nodes) is ODbL and
+  must keep this credit; derived databases distributed publicly must be offered under ODbL.
+
+Online services used with their usage policies (no data redistributed):
+  Transitous (https://transitous.org, fallback itineraries; sources: https://transitous.org/sources/;
+    open-source/non-commercial use; > 720 plan requests per day counts as heavy use).
+  FOSSGIS e.V. routing servers, Valhalla and OSRM (https://routing.openstreetmap.de/about.html;
+    about 1 request per second, no heavy use, identify the application, attribution required).
+  Photon by komoot (https://photon.komoot.io; fair use, data © OpenStreetMap contributors).
+  Requests to these services identify Routex with the User-Agent
+  "Routex/0.1 (+https://github.com/x6arnau/routex-even)" and carry no personal contact data.
+
+Software dependencies are distributed under their own licences (see package.json and
+node_modules/*/LICENSE).
