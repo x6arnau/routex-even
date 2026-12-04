@@ -1,0 +1,28 @@
+# Routex Worker (architecture §9). Local: `npm run server` (wrangler dev on :3001, reads .dev.vars).
+name = "routex-api"
+main = "server/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+# Plan queries carry precise coordinates: keep them out of Cloudflare's invocation logs and
+# traces (privacy.md). The Worker's own log line never contains them either.
+redact_query_string = true
+
+[vars]
+ALLOWED_ORIGIN = "*"
+BUILD = "dev"
+UPSTREAM_USER_AGENT = "Routex/0.1 (+https://github.com/x6arnau/routex-even)"
+
+# TMB_APP_ID and TMB_APP_KEY are secrets: .dev.vars locally (never committed),
+# `npx wrangler secret put TMB_APP_ID` / `TMB_APP_KEY` in production.
+
+# Cache (architecture §9.3). The Cache API only works when the Worker is served from a custom
+# domain or route; on *.workers.dev Cloudflare makes it a no-op. Recommended: add a custom domain
+# (e.g. [[routes]] pattern = "api.example.com", custom_domain = true) and whitelist that origin
+# in app.json. If you stay on *.workers.dev, create a KV namespace for the long-lived tiers
+# (`npx wrangler kv namespace create ROUTEX_CACHE`) and uncomment the binding with its id:
+# [[kv_namespaces]]
+# binding = "ROUTEX_CACHE"
+# id = "<namespace id>"
