@@ -273,7 +273,7 @@ Heading-source priority, evaluated on every location update:
   - ICGC ContextMaps at z16 is the primary source. OpenFreeMap (z ≤ 14, overzoomed) is the fallback.
   - Tiles are decoded with `@mapbox/vector-tile@3` + `pbf@5`, rendered on an OffscreenCanvas and quantized to 4-bit (see [ADR-003](#adr-003-text-first-hud-with-a-sparse-image-minimap)).
   - Tiles are cached client-side.
-  - **Overpass is never called at runtime.**
+  - **Overpass is never called at runtime.** (Build time is fine: slice 6 builds the FGC exit extract with one Overpass query per run, `npm run data:osm`; see ADR-006 "Exits".)
 - **Attribution:**
   - "ContextMaps: Institut Cartogràfic i Geològic de Catalunya | © OpenMapTiles © OpenStreetMap contributors" on the overview and the Licences screen.
   - The OpenFreeMap credit whenever its tiles are used.
@@ -331,7 +331,7 @@ Heading-source priority, evaluated on every location update:
   - FGC uses GTFS-RT through the Worker (`/realtime/fgc/:stopId`). The Worker strips any non-protobuf prefix and validates the payload before decoding.
 - **Exits:**
   - TMB uses Transit `accessos` / `fisics` (Open check 2).
-  - FGC uses a build-time extract of OSM `railway=subway_entrance` (Geofabrik Catalunya PBF, osmium), stored as static GeoJSON with `source: 'OSM'`.
+  - FGC uses a build-time extract of OSM entrances, `server/data/osm-exits.json`, with `source: 'OSM'`. *(Slice 6: built with one Overpass query per run instead of the Geofabrik Catalunya PBF + osmium; 21 of the 24 L6/L7/L8/L12 stations have exits, 2026-12-05; [data-sources](./data-sources.md#osm-subway-entrance-extract-fgc-exits).)*
 
 ### Consequences
 
