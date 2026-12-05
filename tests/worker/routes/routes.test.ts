@@ -135,11 +135,14 @@ describe('GET /v1/plan', () => {
     expectNoSecrets(text, ...lines, ...[...res.headers.values()]);
   });
 
-  it('maps a TMB timeout to 504 and never serves a stale plan', async () => {
+  it('maps a TMB timeout (and a Transitous timeout) to 504 and never serves a stale plan', async () => {
     const mock = mockUpstream('ft1');
     await get(FT1); // cached plan
     vi.setSystemTime(NOW + 61_000); // expired
     mock.planner = () => {
+      throw new DOMException('aborted', 'AbortError');
+    };
+    mock.transitous = () => {
       throw new DOMException('aborted', 'AbortError');
     };
     const res = await get(FT1);

@@ -1,0 +1,15 @@
+{
+  "capturedAt": "2026-12-04T23:40:45+01:00",
+  "url": "https://routing.openstreetmap.de/routed-foot/route/v1/foot/2.145800,41.377800;2.149000,41.375000?overview=full&geometries=polyline6&steps=true",
+  "provider": "osrm-foot",
+  "status": 200,
+  "label": "Hotel Plaça d'Espanya → Espanya L3 (happy path leg 0)",
+  "from": {
+    "lat": 41.3778,
+    "lon": 2.1458
+  },
+  "to": {
+    "lat": 41.375,
+    "lon": 2.149
+  }
+}

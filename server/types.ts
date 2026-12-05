@@ -13,6 +13,10 @@ export interface Env {
   BUILD?: string;
   /** [vars] Identifies Routex to upstreams (TMB, FGC, FOSSGIS, Photon, Transitous). */
   UPSTREAM_USER_AGENT?: string;
+  /** [vars, optional] /v1/walk router chain, comma list (default `valhalla,osrm-foot`). */
+  WALK_ROUTERS?: string;
+  /** [vars, optional] /v1/plan planner chain, comma list (default `tmb-planner,transitous`). */
+  PLAN_PROVIDERS?: string;
   /** Optional KV namespace for the long-lived cache tiers (exits/transfers). Needed when the
    *  Worker is served from *.workers.dev, where the Cache API is a no-op (architecture §9.3). */
   ROUTEX_CACHE?: KvLike;

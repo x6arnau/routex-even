@@ -1,0 +1,8 @@
+{
+  "capturedAt": "2026-12-04T23:40:48+01:00",
+  "url": "https://api.transitous.org/api/v6/plan?fromPlace=41.401600,2.154000&toPlace=41.399000,2.122500&time=2026-12-04T22%3A41%3A00Z&arriveBy=false&transitModes=SUBWAY&directModes=WALK",
+  "provider": "transitous",
+  "status": 200,
+  "label": "FT3, FGC part: near Gràcia → Sarrià (L6), recorded with the FGC GTFS-RT snapshot",
+  "requestTime": "2026-12-04T23:41:00+01:00"
+}

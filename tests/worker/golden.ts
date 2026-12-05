@@ -2,7 +2,10 @@
 // and the worker tests (toMatchFileSnapshot against the same files). Input: recorded raw
 // upstream JSON looked up by fixture file name; no network, no Date.now().
 import { V1_LINE_NAMES } from '../../shared/lines';
-import type { ArrivalsResponse, ExitsResponse, PlanResponse, StationExit, StationId, TransfersResponse } from '../../shared/types';
+import type { ArrivalsResponse, ExitsResponse, Itinerary, PlanResponse, StationExit, StationId, TransfersResponse, WalkResponse } from '../../shared/types';
+import { mapOsrm, type OsrmResponse } from '../../server/providers/osrm-foot';
+import { mapTransitousPlan, type MotisPlanResponse } from '../../server/providers/transitous';
+import { mapValhalla, type ValhallaResponse } from '../../server/providers/valhalla';
 import { finalizeArrivals } from '../../server/lib/arrivals';
 import { sanitizeFeed } from '../../server/lib/gtfs-rt';
 import { attachExits, rankItineraries, stationsNeedingExits } from '../../server/lib/itineraries';
@@ -38,14 +41,19 @@ export function exitsFromTransit(stationId: StationId, lookup: TransitLookup): {
   return mapExits(stationId, accessos, fisics);
 }
 
-export async function planGolden(raw: TmbPlanResponse, lookup: TransitLookup, capturedAt: number, index: StationIndex): Promise<PlanResponse> {
-  const ranked = rankItineraries(await mapTmbPlan(raw, { index }), false).slice(0, MAX_ITINERARIES);
+/** §4.6 step 5 from recorded station exits (same as attachStationExits in server/routes/plan.ts). */
+function withRecordedExits(ranked: Itinerary[], lookup: TransitLookup): Itinerary[] {
   const exits = new Map<string, StationExit[]>();
   for (const id of stationsNeedingExits(ranked)) {
     const hit = exitsFromTransit(id as StationId, lookup);
     if (hit) exits.set(id, hit.exits);
   }
-  return { data: attachExits(ranked, exits), source: 'tmb-planner', fetchedAt: capturedAt };
+  return attachExits(ranked, exits);
+}
+
+export async function planGolden(raw: TmbPlanResponse, lookup: TransitLookup, capturedAt: number, index: StationIndex): Promise<PlanResponse> {
+  const ranked = rankItineraries(await mapTmbPlan(raw, { index }), false).slice(0, MAX_ITINERARIES);
+  return { data: withRecordedExits(ranked, lookup), source: 'tmb-planner', fetchedAt: capturedAt };
 }
 
 export function exitsGolden(stationId: StationId, lookup: TransitLookup, capturedAt: number): ExitsResponse | undefined {
@@ -88,4 +96,18 @@ export function fgcGolden(bytes: Uint8Array, stopId: string, capturedAt: number,
     sourceUpdatedAt: (feed.feed.header.timestamp ?? 0) * 1000,
     ...(feed.old ? { stale: true as const } : {}),
   };
+}
+
+// ─────────────────────────── Slice 5: walking routers and the Transitous fallback ───────────────────────────
+
+/** Recorded Valhalla / OSRM JSON → the /v1/walk envelope the Worker serves. */
+export function walkGolden(raw: unknown, source: 'valhalla' | 'osrm-foot', capturedAt: number): WalkResponse {
+  const data = source === 'valhalla' ? mapValhalla(raw as ValhallaResponse) : mapOsrm(raw as OsrmResponse);
+  return { data, source, fetchedAt: capturedAt };
+}
+
+/** Recorded Transitous /plan JSON → the /v1/plan envelope of the fallback (ranked, ≤ 3). */
+export async function transitousGolden(raw: unknown, lookup: TransitLookup, capturedAt: number, index: StationIndex): Promise<PlanResponse> {
+  const ranked = rankItineraries(await mapTransitousPlan(raw as MotisPlanResponse, { index }), false).slice(0, MAX_ITINERARIES);
+  return { data: withRecordedExits(ranked, lookup), source: 'transitous', fetchedAt: capturedAt };
 }

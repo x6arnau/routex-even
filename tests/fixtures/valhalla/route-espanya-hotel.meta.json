@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-12-04T23:40:43+01:00",
+  "url": "https://valhalla1.openstreetmap.de/route?json=%7B%22locations%22%3A%5B%7B%22lat%22%3A41.3778%2C%22lon%22%3A2.1458%7D%2C%7B%22lat%22%3A41.375%2C%22lon%22%3A2.149%7D%5D%2C%22costing%22%3A%22pedestrian%22%2C%22directions_options%22%3A%7B%22units%22%3A%22kilometers%22%2C%22language%22%3A%22es-ES%22%7D%7D",
+  "provider": "valhalla",
+  "status": 200,
+  "label": "Hotel Plaça d'Espanya → Espanya L3 (happy path leg 0)",
+  "from": {
+    "lat": 41.3778,
+    "lon": 2.1458
+  },
+  "to": {
+    "lat": 41.375,
+    "lon": 2.149
+  },
+  "lang": "es"
+}

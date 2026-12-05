@@ -6,6 +6,22 @@ import { beforeEach } from 'vitest';
 import { resetMemoryCache } from '../../server/lib/cache';
 import { resetRateLimits } from '../../server/lib/rate-limit';
 import { resetSnapshotState } from '../../server/lib/snapshot';
+import { resetUpstreamGuards, setGuardClock } from '../../server/lib/upstream-guard';
+
+/**
+ * The 1 req/s upstream guard on a virtual clock: `sleep` advances it instead of waiting, so a
+ * test never really sleeps and fake timers never hang. `guardSleeps` records every wait.
+ */
+let guardOffset = 0;
+export const guardSleeps: number[] = [];
+export const virtualGuardClock = {
+  now: () => Date.now() + guardOffset,
+  sleep: async (ms: number) => {
+    guardSleeps.push(ms);
+    guardOffset += ms;
+  },
+};
+setGuardClock(virtualGuardClock);
 
 const store = new Map<string, Response>();
 
@@ -34,4 +50,8 @@ beforeEach(() => {
   resetMemoryCache();
   resetRateLimits();
   resetSnapshotState();
+  setGuardClock(virtualGuardClock);
+  resetUpstreamGuards();
+  guardSleeps.length = 0;
+  guardOffset = 0;
 });

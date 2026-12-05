@@ -1,0 +1,75 @@
+{
+  "data": {
+    "from": {
+      "lat": 41.392806,
+      "lon": 2.158011
+    },
+    "to": {
+      "lat": 41.394919,
+      "lon": 2.161899
+    },
+    "distanceM": 626,
+    "durationS": 448,
+    "geometry": "kil}mAuzubCkUd\\_HnJwIuLgLwPi`@ok@k@y@{FoIqBqCmBkCqG{IqUu[ua@ql@cCkDi@u@uDsFgCwDuAyBX]hCsDfCaDdAwA~G{DhIwK`R{VqC}EjJiL",
+    "steps": [
+      {
+        "type": "depart",
+        "distanceM": 77,
+        "street": "Carrer de Balmes",
+        "instruction": "Camine hacia el noroeste por Carrer de Balmes.",
+        "location": {
+          "lat": 41.392806,
+          "lon": 2.158011
+        },
+        "geometryIndex": 0
+      },
+      {
+        "type": "turn",
+        "direction": "right",
+        "distanceM": 391,
+        "street": "Carrer del Rosselló",
+        "instruction": "Gire a la derecha hacia Carrer del Rosselló.",
+        "location": {
+          "lat": 41.393308,
+          "lon": 2.15736
+        },
+        "geometryIndex": 2
+      },
+      {
+        "type": "turn",
+        "direction": "right",
+        "distanceM": 118,
+        "street": "Passeig de Gràcia (lateral Besòs)",
+        "instruction": "Gire a la derecha hacia Passeig de Gràcia (lateral Besòs).",
+        "location": {
+          "lat": 41.395827,
+          "lon": 2.160665
+        },
+        "geometryIndex": 17
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 39,
+        "instruction": "Gire a la izquierda.",
+        "location": {
+          "lat": 41.395028,
+          "lon": 2.161575
+        },
+        "geometryIndex": 24
+      },
+      {
+        "type": "arrive",
+        "distanceM": 0,
+        "instruction": "Ha llegado a su destino.",
+        "location": {
+          "lat": 41.394919,
+          "lon": 2.161899
+        },
+        "geometryIndex": 26
+      }
+    ]
+  },
+  "source": "valhalla",
+  "fetchedAt": 1796424041000
+}

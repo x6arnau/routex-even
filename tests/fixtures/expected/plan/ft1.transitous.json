@@ -1,0 +1,462 @@
+{
+  "data": [
+    {
+      "id": "it_90d8b8238e4a",
+      "departure": 1796424120000,
+      "arrival": 1796425080000,
+      "durationS": 960,
+      "walkDistanceM": 503,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.37905,
+              "lon": 2.1396
+            }
+          },
+          "to": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "start": 1796424120000,
+          "end": 1796424420000,
+          "distanceM": 318,
+          "geometry": "gkq|mAcxqaC[^??xGhMyK|L{N{Xt@{@w@yA??GD??R^\\r@u@x@vJbRaAjA??_CrC}A{C|@cAqHoNk@Ec@f@yAqCJMgBiDPQ??oAcC??We@??]^iDsG??yOiZ??bD{D??m@s@"
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "to": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "start": 1796424420000,
+          "end": 1796424840000,
+          "distanceM": 3879,
+          "geometry": "efs|mA{msaCgc@mdAiDeHoBkDcAiBwDaFmEeEm@g@cFoDsGgDoDsAeh@kQoDsAsGgD}AcAcBkA{EeEkCyC}AiBm{BaeDaaAawAmLkPsg@ar@iDyEkFyH{|BggDqcD{zEm|@{pAus@eeAiRmXiaA}uAyp@i`A}KsPeNmT}F}IiLwOgIoK_IwKmZec@_HeLiIgOoH_PsGsPaGiQgF{QcEkRiC{Ms@wEaXsdBoBsKcB}FqCsHsAyCmBwDwBgDoWy_@epHawK",
+          "line": "L5",
+          "headsign": "Vall d'Hebron",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Entença",
+              "location": {
+                "lat": 41.384468,
+                "lon": 2.145619
+              },
+              "realtimeId": "519",
+              "stationId": "TMB:6660519",
+              "at": 1796424480000
+            },
+            {
+              "name": "Hospital Clínic",
+              "location": {
+                "lat": 41.388607,
+                "lon": 2.151081
+              },
+              "realtimeId": "520",
+              "stationId": "TMB:6660520",
+              "at": 1796424600000
+            },
+            {
+              "name": "Diagonal",
+              "location": {
+                "lat": 41.394436,
+                "lon": 2.15883
+              },
+              "realtimeId": "521",
+              "stationId": "TMB:6660328",
+              "at": 1796424660000
+            },
+            {
+              "name": "Verdaguer",
+              "location": {
+                "lat": 41.398952,
+                "lon": 2.167089
+              },
+              "realtimeId": "522",
+              "stationId": "TMB:6660427",
+              "at": 1796424780000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660319:51802",
+            "stationId": "TMB:6660319",
+            "name": "Estació RENFE / Pl. Països Catalans",
+            "location": {
+              "lat": 41.37972,
+              "lon": 2.139923
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          },
+          "exit": {
+            "id": "TMB:6660216:52301",
+            "stationId": "TMB:6660216",
+            "name": "Provença / Avinguda Gaudí",
+            "location": {
+              "lat": 41.404497,
+              "lon": 2.174222
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.40363,
+              "lon": 2.17436
+            }
+          },
+          "start": 1796424840000,
+          "end": 1796425080000,
+          "distanceM": 185,
+          "geometry": "yza~mA_jtcCy\\eg@??uAwB??`@c@??HK??rBzCXBf@o@RW??]k@BiPfGoI|An@n@aB??HF??|@S??|BpB??rA~A??hDtA??"
+        }
+      ],
+      "summary": "L5",
+      "planner": "transitous"
+    },
+    {
+      "id": "it_6e8fc92edd70",
+      "departure": 1796424480000,
+      "arrival": 1796425500000,
+      "durationS": 1020,
+      "walkDistanceM": 503,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.37905,
+              "lon": 2.1396
+            }
+          },
+          "to": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "start": 1796424480000,
+          "end": 1796424780000,
+          "distanceM": 318,
+          "geometry": "gkq|mAcxqaC[^??xGhMyK|L{N{Xt@{@w@yA??GD??R^\\r@u@x@vJbRaAjA??_CrC}A{C|@cAqHoNk@Ec@f@yAqCJMgBiDPQ??oAcC??We@??]^iDsG??yOiZ??bD{D??m@s@"
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "to": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "start": 1796424780000,
+          "end": 1796425260000,
+          "distanceM": 3879,
+          "geometry": "efs|mA{msaCgc@mdAiDeHoBkDcAiBwDaFmEeEm@g@cFoDsGgDoDsAeh@kQoDsAsGgD}AcAcBkA{EeEkCyC}AiBm{BaeDaaAawAmLkPsg@ar@iDyEkFyH{|BggDqcD{zEm|@{pAus@eeAiRmXiaA}uAyp@i`A}KsPeNmT}F}IiLwOgIoK_IwKmZec@_HeLiIgOoH_PsGsPaGiQgF{QcEkRiC{Ms@wEaXsdBoBsKcB}FqCsHsAyCmBwDwBgDoWy_@epHawK",
+          "line": "L5",
+          "headsign": "Vall d'Hebron",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Entença",
+              "location": {
+                "lat": 41.384468,
+                "lon": 2.145619
+              },
+              "realtimeId": "519",
+              "stationId": "TMB:6660519",
+              "at": 1796424900000
+            },
+            {
+              "name": "Hospital Clínic",
+              "location": {
+                "lat": 41.388607,
+                "lon": 2.151081
+              },
+              "realtimeId": "520",
+              "stationId": "TMB:6660520",
+              "at": 1796424960000
+            },
+            {
+              "name": "Diagonal",
+              "location": {
+                "lat": 41.394436,
+                "lon": 2.15883
+              },
+              "realtimeId": "521",
+              "stationId": "TMB:6660328",
+              "at": 1796425080000
+            },
+            {
+              "name": "Verdaguer",
+              "location": {
+                "lat": 41.398952,
+                "lon": 2.167089
+              },
+              "realtimeId": "522",
+              "stationId": "TMB:6660427",
+              "at": 1796425140000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660319:51802",
+            "stationId": "TMB:6660319",
+            "name": "Estació RENFE / Pl. Països Catalans",
+            "location": {
+              "lat": 41.37972,
+              "lon": 2.139923
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          },
+          "exit": {
+            "id": "TMB:6660216:52301",
+            "stationId": "TMB:6660216",
+            "name": "Provença / Avinguda Gaudí",
+            "location": {
+              "lat": 41.404497,
+              "lon": 2.174222
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.40363,
+              "lon": 2.17436
+            }
+          },
+          "start": 1796425260000,
+          "end": 1796425500000,
+          "distanceM": 185,
+          "geometry": "yza~mA_jtcCy\\eg@??uAwB??`@c@??HK??rBzCXBf@o@RW??]k@BiPfGoI|An@n@aB??HF??|@S??|BpB??rA~A??hDtA??"
+        }
+      ],
+      "summary": "L5",
+      "planner": "transitous"
+    },
+    {
+      "id": "it_265c8857cdb0",
+      "departure": 1796424900000,
+      "arrival": 1796425920000,
+      "durationS": 1020,
+      "walkDistanceM": 503,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.37905,
+              "lon": 2.1396
+            }
+          },
+          "to": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "start": 1796424900000,
+          "end": 1796425200000,
+          "distanceM": 318,
+          "geometry": "gkq|mAcxqaC[^??xGhMyK|L{N{Xt@{@w@yA??GD??R^\\r@u@x@vJbRaAjA??_CrC}A{C|@cAqHoNk@Ec@f@yAqCJMgBiDPQ??oAcC??We@??]^iDsG??yOiZ??bD{D??m@s@"
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Sants Estació",
+            "location": {
+              "lat": 41.379955,
+              "lon": 2.140398
+            },
+            "realtimeId": "518",
+            "stationId": "TMB:6660319"
+          },
+          "to": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "start": 1796425200000,
+          "end": 1796425680000,
+          "distanceM": 3879,
+          "geometry": "efs|mA{msaCgc@mdAiDeHoBkDcAiBwDaFmEeEm@g@cFoDsGgDoDsAeh@kQoDsAsGgD}AcAcBkA{EeEkCyC}AiBm{BaeDaaAawAmLkPsg@ar@iDyEkFyH{|BggDqcD{zEm|@{pAus@eeAiRmXiaA}uAyp@i`A}KsPeNmT}F}IiLwOgIoK_IwKmZec@_HeLiIgOoH_PsGsPaGiQgF{QcEkRiC{Ms@wEaXsdBoBsKcB}FqCsHsAyCmBwDwBgDoWy_@epHawK",
+          "line": "L5",
+          "headsign": "Vall d'Hebron",
+          "agency": "TMB",
+          "intermediateStops": [
+            {
+              "name": "Entença",
+              "location": {
+                "lat": 41.384468,
+                "lon": 2.145619
+              },
+              "realtimeId": "519",
+              "stationId": "TMB:6660519",
+              "at": 1796425260000
+            },
+            {
+              "name": "Hospital Clínic",
+              "location": {
+                "lat": 41.388607,
+                "lon": 2.151081
+              },
+              "realtimeId": "520",
+              "stationId": "TMB:6660520",
+              "at": 1796425380000
+            },
+            {
+              "name": "Diagonal",
+              "location": {
+                "lat": 41.394436,
+                "lon": 2.15883
+              },
+              "realtimeId": "521",
+              "stationId": "TMB:6660328",
+              "at": 1796425440000
+            },
+            {
+              "name": "Verdaguer",
+              "location": {
+                "lat": 41.398952,
+                "lon": 2.167089
+              },
+              "realtimeId": "522",
+              "stationId": "TMB:6660427",
+              "at": 1796425560000
+            }
+          ],
+          "entrance": {
+            "id": "TMB:6660319:51802",
+            "stationId": "TMB:6660319",
+            "name": "Estació RENFE / Pl. Països Catalans",
+            "location": {
+              "lat": 41.37972,
+              "lon": 2.139923
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          },
+          "exit": {
+            "id": "TMB:6660216:52301",
+            "stationId": "TMB:6660216",
+            "name": "Provença / Avinguda Gaudí",
+            "location": {
+              "lat": 41.404497,
+              "lon": 2.174222
+            },
+            "kind": "mixed",
+            "accessible": true,
+            "source": "TMB"
+          }
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sagrada Família",
+            "location": {
+              "lat": 41.403835,
+              "lon": 2.173618
+            },
+            "realtimeId": "523",
+            "stationId": "TMB:6660216"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.40363,
+              "lon": 2.17436
+            }
+          },
+          "start": 1796425680000,
+          "end": 1796425920000,
+          "distanceM": 185,
+          "geometry": "yza~mA_jtcCy\\eg@??uAwB??`@c@??HK??rBzCXBf@o@RW??]k@BiPfGoI|An@n@aB??HF??|@S??|BpB??rA~A??hDtA??"
+        }
+      ],
+      "summary": "L5",
+      "planner": "transitous"
+    }
+  ],
+  "source": "transitous",
+  "fetchedAt": 1796424046000
+}

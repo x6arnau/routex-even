@@ -1,0 +1,414 @@
+{
+  "data": [
+    {
+      "id": "it_8ebcf0632b05",
+      "departure": 1796424480000,
+      "arrival": 1796425740000,
+      "durationS": 1260,
+      "walkDistanceM": 780,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.4016,
+              "lon": 2.154
+            }
+          },
+          "to": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399097,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "start": 1796424480000,
+          "end": 1796424960000,
+          "distanceM": 460,
+          "geometry": "}n}}mA}_nbC\\[??~G`Ph@pA??`@_@??h@o@??f@q@??dAnB??t@pA??eAhB??fNlVlO~WQTNn@??dI~NnHrM??bDbF`OxT??^j@??pDk@pIcIzDsD??g@iA??\\v@??DHdB_B??bBaB??f@jA^]??jBqB??e@aAf@i@hWgX??bAnBfI_I~B{AVl@iHlH"
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399097,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "to": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.3985,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR1",
+            "stationId": "FGC:SR",
+            "track": "1"
+          },
+          "start": 1796424960000,
+          "end": 1796425440000,
+          "distanceM": 2704,
+          "geometry": "qrx}mAklkbCxp@oq@wuBjvB{OnUkMfY{Oni@wGja@_Drb@g@vmAj@vPbAfMbFt^hDlN~HlQhaAriB~o@rmAnE`HjX~y@jRbu@jIzv@bApIbA`Nr@|m@MbY`@ntABhkA?rs@^riC?bo@Of`CF|_DkAb[cBxRgFrVsD|KoUto@?A",
+          "line": "L6",
+          "headsign": "Sarrià",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Sant Gervasi",
+              "location": {
+                "lat": 41.401066,
+                "lon": 2.147134
+              },
+              "realtimeId": "SG1",
+              "stationId": "FGC:SG",
+              "track": "1",
+              "at": 1796425020000
+            },
+            {
+              "name": "Muntaner",
+              "location": {
+                "lat": 41.398525,
+                "lon": 2.142346
+              },
+              "realtimeId": "MN1",
+              "stationId": "FGC:MN",
+              "track": "1",
+              "at": 1796425140000
+            },
+            {
+              "name": "La Bonanova",
+              "location": {
+                "lat": 41.397816,
+                "lon": 2.136434
+              },
+              "realtimeId": "BN1",
+              "stationId": "FGC:BN",
+              "track": "1",
+              "at": 1796425200000
+            },
+            {
+              "name": "Les Tres Torres",
+              "location": {
+                "lat": 41.3978,
+                "lon": 2.130812
+              },
+              "realtimeId": "TT1",
+              "stationId": "FGC:TT",
+              "track": "1",
+              "at": 1796425320000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.3985,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR1",
+            "stationId": "FGC:SR",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.399,
+              "lon": 2.1225
+            }
+          },
+          "start": 1796425440000,
+          "end": 1796425740000,
+          "distanceM": 320,
+          "geometry": "_mw}mA}ov`Cj@f@??t@n@??l@f@??iJpOeKpPgBdCaQ`XaIbL??yF`Ja@hBFxA??Rt@??^fA??Xl@??Zt@??dBhOb@rCh@jA??_@b@??dLpTjIfP??_@X??h@vAnDnM"
+        }
+      ],
+      "summary": "L6",
+      "planner": "transitous"
+    },
+    {
+      "id": "it_49218dbf3e5b",
+      "departure": 1796425380000,
+      "arrival": 1796426640000,
+      "durationS": 1260,
+      "walkDistanceM": 780,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.4016,
+              "lon": 2.154
+            }
+          },
+          "to": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399097,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "start": 1796425380000,
+          "end": 1796425860000,
+          "distanceM": 460,
+          "geometry": "}n}}mA}_nbC\\[??~G`Ph@pA??`@_@??h@o@??f@q@??dAnB??t@pA??eAhB??fNlVlO~WQTNn@??dI~NnHrM??bDbF`OxT??^j@??pDk@pIcIzDsD??g@iA??\\v@??DHdB_B??bBaB??f@jA^]??jBqB??e@aAf@i@hWgX??bAnBfI_I~B{AVl@iHlH"
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399097,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "to": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.3985,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR1",
+            "stationId": "FGC:SR",
+            "track": "1"
+          },
+          "start": 1796425860000,
+          "end": 1796426340000,
+          "distanceM": 2704,
+          "geometry": "qrx}mAklkbCxp@oq@wuBjvB{OnUkMfY{Oni@wGja@_Drb@g@vmAj@vPbAfMbFt^hDlN~HlQhaAriB~o@rmAnE`HjX~y@jRbu@jIzv@bApIbA`Nr@|m@MbY`@ntABhkA?rs@^riC?bo@Of`CF|_DkAb[cBxRgFrVsD|KoUto@?A",
+          "line": "L6",
+          "headsign": "Sarrià",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Sant Gervasi",
+              "location": {
+                "lat": 41.401066,
+                "lon": 2.147134
+              },
+              "realtimeId": "SG1",
+              "stationId": "FGC:SG",
+              "track": "1",
+              "at": 1796425920000
+            },
+            {
+              "name": "Muntaner",
+              "location": {
+                "lat": 41.398525,
+                "lon": 2.142346
+              },
+              "realtimeId": "MN1",
+              "stationId": "FGC:MN",
+              "track": "1",
+              "at": 1796426040000
+            },
+            {
+              "name": "La Bonanova",
+              "location": {
+                "lat": 41.397816,
+                "lon": 2.136434
+              },
+              "realtimeId": "BN1",
+              "stationId": "FGC:BN",
+              "track": "1",
+              "at": 1796426100000
+            },
+            {
+              "name": "Les Tres Torres",
+              "location": {
+                "lat": 41.3978,
+                "lon": 2.130812
+              },
+              "realtimeId": "TT1",
+              "stationId": "FGC:TT",
+              "track": "1",
+              "at": 1796426220000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.3985,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR1",
+            "stationId": "FGC:SR",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.399,
+              "lon": 2.1225
+            }
+          },
+          "start": 1796426340000,
+          "end": 1796426640000,
+          "distanceM": 320,
+          "geometry": "_mw}mA}ov`Cj@f@??t@n@??l@f@??iJpOeKpPgBdCaQ`XaIbL??yF`Ja@hBFxA??Rt@??^fA??Xl@??Zt@??dBhOb@rCh@jA??_@b@??dLpTjIfP??_@X??h@vAnDnM"
+        }
+      ],
+      "summary": "L6",
+      "planner": "transitous"
+    },
+    {
+      "id": "it_6013c62c706a",
+      "departure": 1796426280000,
+      "arrival": 1796427540000,
+      "durationS": 1260,
+      "walkDistanceM": 780,
+      "transfers": 0,
+      "legs": [
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "",
+            "location": {
+              "lat": 41.4016,
+              "lon": 2.154
+            }
+          },
+          "to": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399097,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "start": 1796426280000,
+          "end": 1796426760000,
+          "distanceM": 460,
+          "geometry": "}n}}mA}_nbC\\[??~G`Ph@pA??`@_@??h@o@??f@q@??dAnB??t@pA??eAhB??fNlVlO~WQTNn@??dI~NnHrM??bDbF`OxT??^j@??pDk@pIcIzDsD??g@iA??\\v@??DHdB_B??bBaB??f@jA^]??jBqB??e@aAf@i@hWgX??bAnBfI_I~B{AVl@iHlH"
+        },
+        {
+          "mode": "SUBWAY",
+          "from": {
+            "name": "Gràcia",
+            "location": {
+              "lat": 41.399097,
+              "lon": 2.152662
+            },
+            "realtimeId": "GR1",
+            "stationId": "FGC:GR",
+            "track": "1"
+          },
+          "to": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.3985,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR1",
+            "stationId": "FGC:SR",
+            "track": "1"
+          },
+          "start": 1796426760000,
+          "end": 1796427240000,
+          "distanceM": 2704,
+          "geometry": "qrx}mAklkbCxp@oq@wuBjvB{OnUkMfY{Oni@wGja@_Drb@g@vmAj@vPbAfMbFt^hDlN~HlQhaAriB~o@rmAnE`HjX~y@jRbu@jIzv@bApIbA`Nr@|m@MbY`@ntABhkA?rs@^riC?bo@Of`CF|_DkAb[cBxRgFrVsD|KoUto@?A",
+          "line": "L6",
+          "headsign": "Sarrià",
+          "agency": "FGC",
+          "intermediateStops": [
+            {
+              "name": "Sant Gervasi",
+              "location": {
+                "lat": 41.401066,
+                "lon": 2.147134
+              },
+              "realtimeId": "SG1",
+              "stationId": "FGC:SG",
+              "track": "1",
+              "at": 1796426820000
+            },
+            {
+              "name": "Muntaner",
+              "location": {
+                "lat": 41.398525,
+                "lon": 2.142346
+              },
+              "realtimeId": "MN1",
+              "stationId": "FGC:MN",
+              "track": "1",
+              "at": 1796426940000
+            },
+            {
+              "name": "La Bonanova",
+              "location": {
+                "lat": 41.397816,
+                "lon": 2.136434
+              },
+              "realtimeId": "BN1",
+              "stationId": "FGC:BN",
+              "track": "1",
+              "at": 1796427000000
+            },
+            {
+              "name": "Les Tres Torres",
+              "location": {
+                "lat": 41.3978,
+                "lon": 2.130812
+              },
+              "realtimeId": "TT1",
+              "stationId": "FGC:TT",
+              "track": "1",
+              "at": 1796427120000
+            }
+          ]
+        },
+        {
+          "mode": "WALK",
+          "from": {
+            "name": "Sarrià",
+            "location": {
+              "lat": 41.3985,
+              "lon": 2.125575
+            },
+            "realtimeId": "SR1",
+            "stationId": "FGC:SR",
+            "track": "1"
+          },
+          "to": {
+            "name": "",
+            "location": {
+              "lat": 41.399,
+              "lon": 2.1225
+            }
+          },
+          "start": 1796427240000,
+          "end": 1796427540000,
+          "distanceM": 320,
+          "geometry": "_mw}mA}ov`Cj@f@??t@n@??l@f@??iJpOeKpPgBdCaQ`XaIbL??yF`Ja@hBFxA??Rt@??^fA??Xl@??Zt@??dBhOb@rCh@jA??_@b@??dLpTjIfP??_@X??h@vAnDnM"
+        }
+      ],
+      "summary": "L6",
+      "planner": "transitous"
+    }
+  ],
+  "source": "transitous",
+  "fetchedAt": 1796424048000
+}

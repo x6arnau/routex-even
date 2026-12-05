@@ -17,7 +17,7 @@
 //     (KV's 60 s minimum expiry, 1 write/s per key and the free plan's 1,000 writes/day).
 // A backend failure (Cache API 413, KV quota) never fails the request: it is logged as a note.
 import type { ApiEnvelope, ApiErrorCode, DataSource } from '../../shared/types';
-import { HttpError, toHttpError } from './errors';
+import { HttpError, isLocalThrottle, toHttpError } from './errors';
 import type { CacheStatus } from './envelope';
 
 const ORIGIN = 'https://cache.routex.internal/';
@@ -30,6 +30,7 @@ const DAY = 86_400;
 /** Seconds. Route TTL, last-good TTL and negative TTL per route (api-contract §2.10). */
 export const TTL = {
   plan: { fresh: 60, negative: 60 },
+  walk: { fresh: 10 * MIN, lastGood: DAY },
   exits: { fresh: 7 * DAY, lastGood: 30 * DAY, negative: HOUR },
   transfers: { fresh: 7 * DAY, lastGood: 30 * DAY, negative: HOUR },
   upstreamError: 30,
@@ -281,7 +282,9 @@ export async function cached<T>(opts: CachedOptions<T>): Promise<CachedResult<T>
   } catch (error) {
     const http = toHttpError(error);
     if (http.status >= 500) {
-      await store.put<ErrorMarker>(errKey, { status: http.status, code: http.code, message: http.message }, TTL.upstreamError);
+      // A local throttle (our own 1 req/s spacing) is not an upstream failure: no 30 s marker,
+      // so the client's retry a second later gets a real attempt.
+      if (!isLocalThrottle(error)) await store.put<ErrorMarker>(errKey, { status: http.status, code: http.code, message: http.message }, TTL.upstreamError);
       const s = await stale();
       if (s) return s;
     }
