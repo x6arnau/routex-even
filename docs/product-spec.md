@@ -188,6 +188,7 @@ Thresholds are the engine defaults; they are tunables documented in [navigation-
 - Given I am walking, when my distance to the route exceeds max(25 m, GPS accuracy) for ≥ 4 s, then a new walking route is requested and S4 shows "Rerouting…".
 - Given a reroute just happened, then no new reroute is requested for 15 s.
 - Given the new walk makes me miss the planned train, then the trip is re-planned and the new departure is shown.
+- *Implemented (slice 10, F02 re-plan):* when the departure is lost with no train within 20 min (or one that delays the trip by > 10 min), or a line ahead is suspended, Routex asks `/plan` from the current position in the background (at most once a minute, 5 times per journey) and shows `Otra ruta disponible · Menú: Recalcular`; the options open from menu item 2. A reroute whose new walk to the station is more than 5 min longer than the planned one asks too (walk-growth trigger).
 - Given I pick "Reroute" (menu item 2), then a reroute runs immediately (at most once per 5 s, `REROUTE_MANUAL_MIN_S`).
 
 **F07 — Resume after cold start**
@@ -239,6 +240,7 @@ Thresholds are the engine defaults; they are tunables documented in [navigation-
 - Given an active alert affects a line in an option, then S3 marks that option and the alert header is readable via menu item 4 "Alerts".
 - Given an alert for my route appears during the trip, then an S12 banner shows it once; it is not repeated unless it changes.
 - Given the alerts source is unavailable, then no banner is shown and the phone notes "Alerts unavailable".
+- *Implemented (slice 10):* `/v1/alerts` merges TMB metro alerts (ATM / T-mobilitat) and FGC alerts; the HUD polls it every 60 s for the lines of the options (S3), of the legs still ahead (journey) or every v1 line (S1). S3 marks options `[!]` and names the most severe alert; during the trip a severe alert on a line ahead is a P2 banner `[!] L5: … · Menú: Recalcular` and proposes another route, a minor one a P6 banner; each once per alert (again only if it becomes more severe), then `[!]` stays in the header. Menu item 4 opens the alert detail (paged with swipes; the description is hidden while walking). A failed poll shows no banner and the route preview notes "Alerts unavailable".
 
 **F14 — "Only just / run"**
 *As Marta, I want to know if I can still catch the train, so that I either hurry or relax.*
@@ -256,6 +258,7 @@ Thresholds are the engine defaults; they are tunables documented in [navigation-
 
 - Given I am on S4–S10, when I open the system contextual menu, then I see Overview, Reroute, Next train, Alerts, End route (itemIDs 1–5).
 - Given I pick "End route", then the journey ends and S1 is shown; the saved journey is cleared.
+- *Implemented (slice 10):* item 2 "Reroute" on S6–S10 (and on S4 while a `Menú: Recalcular` banner is up or re-plan options exist) re-plans from the current position (the station on S7/S9, the next stop on S8) and shows the S3 re-plan list; a click continues on the chosen route (the old one is cancelled cleanly), double-tap keeps the current one. Item 4 "Alerts" opens the alert detail.
 
 **F17 — Phone compass (opt-in)**
 

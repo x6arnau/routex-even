@@ -461,7 +461,7 @@ Totals: 0 image + 3 text/list = 3 containers (`containerTotalNum: 3`); no `zOrde
 | Click | Item action (table above) |
 | Double-tap | `shutDownPageContainer(1)` |
 | Swipe | Firmware moves the highlight |
-| Long press | Refresh GPS and alert status in `info` (`Actualizando...`) |
+| Long press | Refresh GPS and alert status in `info` (`Actualizando...`). *Implemented (slice 10):* the every-line `/alerts` poll goes out at once and, without a journey (no location stream running), one fix is asked (log `home refresh`) |
 
 **Menu:** none (rebuild without `menuObject`).
 
@@ -576,6 +576,8 @@ Totals: 0 image + 4 text/list = 4 containers (`containerTotalNum: 4`); no `zOrde
 **Loading variant (`PLANNING`).** While `/plan` is in flight, S3 is a card-family page (a list needs real items): `evt` (1, z1), `hdr` (2, z2) `Rutas a Sagrada Família`, `title` (4, z3) `Buscando rutas...` at `textColor` 4, `foot` (7, z4) `Doble: cancelar` at `textColor` 1, using the card-family geometry of [S12](#s12-system-system-states). 4 containers, 0 images, capture = `evt`. Double-tap cancels (`back` → `IDLE`) and returns to S2. The result rebuilds into the list layout above.
 
 **Re-plan variant (mid-journey).** When the engine re-plans during a journey ([navigation engine §8.3](./navigation-engine.md#83-re-plan-plan-only-when-the-departure-is-lost)) or the user picks menu item 2 on S6–S10, results appear in the same list layout with `hdr` `Otra ruta a {place}` and `foot` `Clic: cambiar · Doble: seguir igual`. Guidance on the old itinerary keeps running underneath. Click switches to the chosen option (rebuild into its state's screen); double-tap keeps the current route and returns to the navigation screen. Automatic re-plan results are announced first by the P2 banner `Otra ruta disponible · Menú: Recalcular` ([§11](#11-alert-presentation-and-priority)); S3 opens only when the user then picks menu item 2, so a re-plan never steals the screen mid-walk. Menu item 2 on S6–S10 opens it directly (after S3 loading).
+
+*Implemented (slice 10):* the flags and the `detail` alert line come from the engine's §16 matching per option (`optionAlerts` in `glasses/view.ts`; log `route-options options|replan flags=1,1,0`). The re-plan variant is the engine's `replan` sub-state shown over the navigation screen while `replan.show`: its loading card is the S3 loading layout with the re-plan title (`Otra ruta a {place}`, view flag `replan`), then the list (`routeOptions:replan`). Click switches (the menu tap guard applies, as on S4–S10; log `replan chosen=<id> lines= state=`), swipes track the highlight (on the loading card they only give the click feedback, and the list starts with the highlight and the tracked cursor on row 0), double-tap keeps the route (the options stay for menu item 2 for 2 min). A re-plan that finds nothing closes the list with the P4 banner `Sin otra ruta · sigue la actual` (5 s). No menu on either variant. Results the user is not looking at (an automatic re-plan, or a list closed while loading) raise the P2 `Otra ruta disponible · Menú: Recalcular` (log `alert=other_route replan=1 shown=1`), except while a P2 `… · Menú: Recalcular` is already up or waiting (`shown=0`); opening the list clears it. Like S5, the list over the journey closes (options kept) when the engine state changes or the S8 get-off P1 fires (engine `closeReplanList`), so time-critical screens and banners are never hidden behind it.
 
 ---
 
@@ -1277,6 +1279,8 @@ Totals: 0 image + 5 text/list = 5 containers (`containerTotalNum: 5`); `zOrderIn
 
 `alertDetail`: one alert per card (`ServiceAlert.header`, `description`, `lines`), severe first, swipe for next/previous, `Avisos {i}/{n}` in `hdr`; `Sin avisos en tu ruta` when empty. Header and description are shown in the language the Worker returns (no machine translation). While the user moves at ≥ 1 m/s the description is replaced by `Detente para leer el detalle` (no long reading while walking).
 
+*Implemented (slice 10):* a HUD page (`alertDetail`) over the journey, opened by menu item 4 on any navigation screen: the alerts on the lines of the legs still ahead (engine §16 match), severe first; swipes page and wrap around (log `alert-detail i= n=`); click gives feedback; double-tap returns to the navigation screen. `main` is the description wrapped to the lines above the last one (cut with `...`), and the credit line `Fuente: ATM · act. hh:mm` (`FGC` for FGC alerts; the time is the Worker's `fetchedAt`) always on its own last line, as the TMB / ATM terms require. Card pages show no banners, so like S5 it returns to the navigation screen (log `alert-detail auto-return reason=<state|getOff|alert>`) when the engine state changes (S7 → S8, S8 → S9 / S10, ARRIVED; `PAUSED` and S4 `WALK` ↔ `REROUTING` are not changes), the S8 get-off P1 fires, or a P1–P4 banner comes up while it is open. "Moving" = a walking state with pace or GPS speed ≥ 1 m/s. Byte budgets are covered by `tests/unit/glasses/page-budget.test.ts` and `tests/unit/runtime/alerts.test.ts`.
+
 The planning state is not an S12 card: it is the [S3 loading variant](#s3-routeoptions-route-options). The other docs' "S12 planning / waiting for GPS" wording maps to S3 loading and `gpsWait`.
 
 **Menu:** none on S12 cards (the navigation screen re-sends it when rebuilt on return).
@@ -1305,7 +1309,7 @@ The language of the labels follows the HUD language at rebuild time.
 | 4 Alerts | S12 alert detail (lines of the remaining legs) | same | same | same | same | same |
 | 5 End route | S12 end-route confirm | same | same | same | same | same |
 
-`/plan` from the menu is rate-limited like automatic re-plans (`REPLAN_MIN_INTERVAL_S`, 60 s); inside the limit the banner says `Recalculando en 40s`. Selections arrive on `event.menuItemClickEvent.itemID` regardless of `isEventCapture`. Opening/closing the menu fires `FOREGROUND_ENTER/EXIT`: navigation keeps running and no state is torn down.
+`/plan` from the menu is rate-limited like automatic re-plans (`REPLAN_MIN_INTERVAL_S`, 60 s); inside the limit the banner says `Recalculando en 40s`. *Implemented (slice 10):* re-plan options already on their way or ready (≤ 2 min, e.g. the automatic re-plan a severe alert asked for) open at once without a new `/plan`; on S4 the re-plan replaces the walk reroute while a P2 `… Menú: Recalcular` banner (`alert.serviceReroute`, `alert.otherRoute`) is up or such options exist; menu item 2 closes S5 first. Item 4 opens `alertDetail` (needs a journey; feedback otherwise). Selections arrive on `event.menuItemClickEvent.itemID` regardless of `isEventCapture`. Opening/closing the menu fires `FOREGROUND_ENTER/EXIT`: navigation keeps running and no state is torn down.
 
 ---
 
@@ -1332,6 +1336,7 @@ Rules:
 - Banners are one line (≤ 544 px), measured with `getTextWidth` and cut with `pxTruncate`; never two-line alerts while walking.
 - Only P1 changes the border (rebuild). All others are `textContainerUpgrade` with `textColor`.
 - Alerts work only while the app is open (no push notifications). Locked-phone delivery must be checked with a beta build (open check 6).
+- *Implemented (slice 10):* a severe service alert on a line ahead is the P2 `[!] {lines}: {header} · Menú: Recalcular` (30 s, `textColor` 4), a warning / info one the P6 `[!] {lines}: {header}` (8 s, `textColor` 3 / 2); `{lines}` are the alert's lines on the legs ahead. The header is cut (`...`) so the `· Menú: Recalcular` action always fits the 544 px line. `[!]` stays in `hdr` (S4–S10, S5) while an announced alert still touches a line ahead. Runtime log `banner=<id> p=<n>` when the slot changes. S1 `info` counts the alerts active now on every v1 line (polled while S1 is up, with or without a journey; long press polls again). *Deviation:* the P6 for a `severe` alert on a line **not** on the remaining route is not raised: during navigation only the lines ahead (and ready re-plan options) are polled, so such alerts are not known reliably and would add banner noise for lines the user does not ride. They show in S1 `info` (every line) and, if the user re-plans onto that line, as the S3 `[!]` flag.
 
 **When several fire at once (examples).**
 
@@ -1641,6 +1646,7 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `alert.run` | Corre para llegar · tren en {n}min | Run to make it · train in {n}min |
 | `alert.runLine` | Corre para llegar · {badge} en {n}min | Run to make it · {badge} in {n}min |
 | `alert.otherRoute` | Otra ruta disponible · Menú: Recalcular | Other route available · Menu: Reroute |
+| `alert.replanFailed` | Sin otra ruta · sigue la actual | No other route · keep this one |
 | `alert.missed` | Lo pierdes · siguiente {hh:mm} | You'll miss it · next {hh:mm} |
 | `alert.nextChosen` | Siguiente: {badge} {hh:mm} ({n}min) | Next: {badge} {hh:mm} ({n}min) |
 | `alert.missedNoNext` | Lo pierdes · sin más trenes conocidos | You'll miss it · no later train known |

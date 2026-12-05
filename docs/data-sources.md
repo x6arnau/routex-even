@@ -245,8 +245,10 @@ With the key, the S1/S2 trips on the Gràcia → Pl. Catalunya trunk are recogni
 | Use | Worker route | Upstream cadence | Route TTL |
 |---|---|---|---|
 | FGC metro arrivals (S6, S7, S9) | `GET /realtime/fgc/:stopId` | One global trip-updates snapshot, refreshed at most every 60 s and only while someone asks; resolved file URL cached 60 s (re-resolve on 404) | 15 s |
-| FGC alerts | `GET /alerts?lines=L6,…` | Global alerts snapshot at most every 5 min | 60 s |
+| FGC alerts | `GET /alerts?lines=L6,…` | Global alerts snapshot at most every 5 min (30 min last-good), same snapshot / sanitizer / quota pipeline as trip updates (`server/providers/fgc-alerts.ts`, slice 10) | 60 s |
 | Station index (stop ids, names, coordinates) for every FGC station, plus ordered stop sequences per route (S/R lines included, for GTFS-RT line inference) | `server/data/stations.json`, `server/data/fgc-patterns.json` | Build-time from the static GTFS (`npm run data:fgc`, <https://www.fgc.cat/google/google_transit.zip>; 100 stations, 47 patterns, 20 lines on 2026-12-04) | bundled |
+
+**FGC alerts (slice 10, recorded 2026-12-05):** the feed (6.7 KB, 45 entities, no PHP prefix) carried only per-train `OBSERVATIONS_*` notes ("Enllaç amb autobús…", "Els tres primers cotxes"), each with a `stop_id` selector and no `route_id`, in Catalan only, `effect` UNKNOWN_EFFECT. Lines: `route_id` → `routeIdToLine` (L6, L7, L8, L12 kept); a `stop_id` alone only names the lines of a station served by v1 lines alone (L7 Pàdua, El Putxet, Pl. Molina, Av. Tibidabo; L12 Reina Elisenda), else it is dropped (an S/R station cannot say which line a note is for); an `agency_id` alone → every FGC v1 line. None of the recorded notes reaches a v1 line. Fixture: `tests/fixtures/fgc/gtfs-rt/alerts-sample.pb` (unmodified) plus synthetic feeds built in `tests/worker/pbf-writer.ts`.
 
 The 60 s upstream interval is set in [architecture §9.5](./architecture.md#95-fgc-gtfs-rt-fetch-sanitize-decode): the feed is ~1.5–2 min old anyway, and continuous worst-case use is ~3,456 requests/day (see architecture §9.5), under the 5,000 quota. Phones behind carrier NAT would share an IP quota, which is a further reason to keep FGC behind the Worker.
 
@@ -272,7 +274,9 @@ Autoritat del Transport Metropolità, integrated feeds (CGIM) at t-mobilitat.cat
 | Called from | Worker, `GET /alerts?lines=L1,L6` (merged with FGC alerts) | Design | — |
 | Cache TTL | 60 s | Design | — |
 
-Mapping to `ServiceAlert` uses standard GTFS-RT alert fields (header text, description text, active period, informed entities; <https://gtfs.org/documentation/realtime/reference/>, Unverified against this feed). If Open check 4 shows no TMB metro alerts, v1 shows FGC alerts only and the S12 service-alert banner never appears for TMB lines; this limit must be stated on the phone's Licences/About screen.
+Mapping to `ServiceAlert` uses standard GTFS-RT alert fields (header text, description text, active period, informed entities; <https://gtfs.org/documentation/realtime/reference/>, checked against this feed 2026-12-05). If Open check 4 shows no TMB metro alerts, v1 shows FGC alerts only and the S12 service-alert banner never appears for TMB lines; this limit must be stated on the phone's Licences/About screen.
+
+**Implemented (slice 10, `server/providers/atm-alerts.ts`):** the Worker reads the **JSON** variant (`…/alerts/json/user/token/open`: the same fields with enum names, no protobuf decoding needed; ~230 KB, 123 entities on 2026-12-05), with the `User-Agent`, a 4 s timeout, a 60 s cache and a 30 min last-good copy. `route_id` `TMB_1.<CODI_LINIA>.<n>` → the v1 line with that TMB line code (L1–L5, L11; 91 / 94 → L9S / L9N, 101 / 104 → L10S / L10N, the Transit codes of `server/data/stations.json`); a metro `stop_id` alone (`TMB_1.<CODI_ESTACIO>`) → the line of that code. Everything else (bus `TMB_2.*`, tram `TBX_*` / `TBS_*`, `ROD_*`, `AMB_*`) is dropped. The feed has no `severity_level`: severity comes from `effect` (`NO_SERVICE` → severe; reduced service, delays, detour, modified service → warning; else info). Texts in `en`, `es`, `cat`. Fixture: `tests/fixtures/atm/alerts-sample.json` (5 of the 123 entities, unmodified text).
 
 ---
 
