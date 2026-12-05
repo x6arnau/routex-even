@@ -13,6 +13,8 @@ export interface ScenarioContext {
   outDir: string;
   /** Saves raw + flattened screenshots; returns the raw RGBA buffer. */
   shot(name: string): Promise<Buffer>;
+  /** Saves the phone WebView screenshot (`/api/screenshot/webview`) as `NN-web-<name>.png`. */
+  webShot(name: string): Promise<Buffer>;
 }
 
 export interface Scenario {
@@ -47,6 +49,11 @@ async function runOne(scenario: Scenario, lang: 'es' | 'en'): Promise<boolean> {
       writeFileSync(path.join(outDir, `${file}.raw.png`), raw);
       writeFileSync(path.join(outDir, `${file}.png`), flattenOnBlack(raw));
       return raw;
+    },
+    async webShot(name) {
+      const png = await sim.webviewScreenshot();
+      writeFileSync(path.join(outDir, `${String(++n).padStart(2, '0')}-web-${name}.png`), png);
+      return png;
     },
   };
   try {
