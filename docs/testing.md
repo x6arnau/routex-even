@@ -1,10 +1,10 @@
 # Routex – Test strategy
 
-**Status:** Draft v0.1 — 2026-12-04 (design only; no feature or test code exists yet)
+**Status:** v1.0 — 2026-12-05. Layers 1–3 are implemented and green; layers 4–5 are the [beta checklist](./beta-checklist.md).
 
 How Routex is tested, from fast unit tests on the navigation engine up to walking real Barcelona routes with G2 glasses. Read with [architecture](./architecture.md) (state machine, code layout), [data sources](./data-sources.md) (provider status and open checks), [decisions](./decisions.md) and the monorepo platform docs: [simulator](../../../docs/simulator.md), [submission](../../../docs/submission.md), [background lifecycle](../../../docs/background-lifecycle.md), [display](../../../docs/display.md).
 
-> Everything below is a **plan**. File names, npm scripts, URL parameters and fixture names are proposals for the implementation and may change when the code is written. Tools named here (Vitest, `@cloudflare/vitest-pool-workers`) are not installed yet.
+> Sections 1–4 and 8 describe what is implemented (Vitest 5, the simulator runner `tests/hud/run-hud.ts`). Sections 5–7 are run by hand on hardware: [beta-checklist.md](./beta-checklist.md) is the step-by-step version with a results log.
 
 ---
 
@@ -21,39 +21,42 @@ How Routex is tested, from fast unit tests on the navigation engine up to walkin
 
 Rule of thumb: logic bugs must be caught at layers 1–2; layer 3 proves the screens and gestures; layers 4–5 prove what the simulator cannot (BLE timing, fonts, LZ4 images, GPS, locked phone, Android process death).
 
-### Planned layout and scripts
+### Layout and scripts
+
+Counts at v1 (2026-12-05): **1,314** unit + phone tests in 61 files (`npm test`), **371** Worker tests in 20 files (`npm run test:worker`), **44** HUD scenarios × 2 languages (`npm run test:hud -- --scenario all --lang es,en`) plus `smoke` and the README capture `readme-screens`.
 
 ```
 tests/
-  unit/
-    engine/        journey.test.ts progress.test.ts offroute.test.ts heading.test.ts timing.test.ts
-                   resume.test.ts (slice 7: J4–J10, §18.3 per state, #28)
-                   alerts-replan.test.ts (slice 10: #33 service alerts, #8b / #11 re-plan)
-    store/         journey-store.test.ts places.test.ts storage.test.ts
-    runtime/       lifecycle.test.ts location-mode.test.ts resume.test.ts (slice 7: hints, watchdog, keep-alive, serialized location calls, cold restore through RoutexApp)
-    map/           tiles.test.ts render.test.ts thresholds.test.ts (slice 9: decode, LRU, loader fallback, raster + PNG determinism, redraw thresholds, tile diff, pin)
-    runtime/       map-frames.test.ts (slice 9) alerts.test.ts (slice 10: alerts poll set, banners, alertDetail, re-plan list)
-    data/          worker-client.test.ts (incl. `/alerts?lines&lang`)
-    glasses/       page-budget.test.ts menu.test.ts input.test.ts
-    i18n/          parity.test.ts
-  worker/
-    providers/     tmb-planner.test.ts tmb-imetro.test.ts tmb-transit.test.ts fgc-gtfsrt.test.ts
-                   alerts.test.ts (slice 10: ATM + FGC alerts) transitous.test.ts valhalla.test.ts osrm.test.ts photon.test.ts
-    routes/        plan.test.ts walk.test.ts realtime.test.ts stations.test.ts alerts.test.ts geocode.test.ts
-    lib/           cache.test.ts cors.test.ts
-    pbf-writer.ts  synthetic GTFS-RT feeds for the FGC alert decoder tests (slice 10)
+  unit/            Vitest project `unit` (node)
+    engine/        journey, guards, progress, offroute, reroute, heading, guidance, timing, realtime,
+                   stations, resume, alerts-replan, walk-carry-over, purity (+ helpers)
+    runtime/       app, ticker, pollers, location-mode, lifecycle, resume, reroute, stations,
+                   map-frames, overview, alerts, phone-link
+    glasses/       page-budget, session, input, menu-banners, maneuver-copy, image-health, utils
+    map/           tiles, render, thresholds
+    store/         journey-store, places, phone-store      data/  worker-client, geocode, data-dates
+    dev/           params, mock-gps, seed-journey, fixture-realtime, fixture-walk, recorded-scenarios
+    i18n/ location/ shared/ gallery/ fixtures/ (no-secrets) scripts/ (check-app-json, release-scripts)
+  phone/           Vitest project `phone` (jsdom + @testing-library/react): search, places,
+                   route-preview, settings, licences
+  worker/          Vitest project `worker`: providers/, routes/, lib/ (+ setup.ts, golden.ts, pbf-writer.ts)
   hud/
-    run-hud.ts     boots the Vite dev server + simulator, runs scenarios (fixtures come from the client)
-    scenarios/     home.mjs route-options.mjs walk.mjs metro-trip.mjs transfer.mjs resume.ts (slice 7)
-                   alerts.ts (slice 10: alerts-s3, alerts-demo, alert-detail, replan, replan-s7)
+    run-hud.ts     starts Vite if needed + the simulator per scenario × language (`reset=1`), drives
+                   the automation API, fails on console errors; screenshots in tests/hud/out/<id>/<lang>/
+    screens.ts     `npm run screens`: the full gallery, or with --out the README set (readme-screens.ts)
+    lib/           automation.ts (API client) sim.ts (process control) png.ts (lit pixels, flatten)
+    scenarios/     smoke, gallery + readme-screens, root-exit, happy-path, checkpoint, recorded,
+                   realtime, walk-guidance, stations, resume, phone, maps, alerts
   fixtures/        (see §8)
 ```
 
-| Script (planned) | Command |
+| Script | Command |
 |---|---|
-| `test` | `vitest run --project unit --project phone` (implemented; `test:unit`, `test:phone` run one project) |
-| `test:worker` | `vitest run --project worker` (implemented: `tests/worker/{lib,providers,routes}`, `setup.ts` mocks `caches.default` and resets the per-isolate memory tier; KV is a fake `ROUTEX_CACHE` in the cache/route tests) |
-| `test:hud` | `node tests/hud/run-hud.mjs` |
+| `test` | `vitest run --project unit --project phone` (`test:unit`, `test:phone` run one project) |
+| `test:worker` | `vitest run --project worker` (`setup.ts` mocks `caches.default` and resets the per-isolate memory tier; KV is a fake `ROUTEX_CACHE` in the cache/route tests) |
+| `test:hud` | `tsx tests/hud/run-hud.ts --scenario <id[,id…]\|all> --lang es,en` |
+| `sim:smoke` | `test:hud --scenario smoke` (the slice 0 simulator probe, §4.0) |
+| `screens` | `tsx tests/hud/screens.ts`: the full gallery (review), or `-- --lang en,es --out docs/screenshots --flatten` for the README set; `readme:screens` then rewrites the README table |
 | `fixtures:record` | `tsx scripts/record-fixtures.ts` (needs `.dev.vars` with TMB keys; see §8.2) |
 | `fixtures:tiles` | `tsx scripts/record-tiles.ts` (map tile fixtures, slice 9; no keys) |
 
@@ -368,13 +371,15 @@ Slice 9 adds (dev only):
 | `imageProbeS` | `6` | First recovery-probe wait (s; default 60, doubles per failed probe) |
 | `overviewReturn` | `off` | S5 never auto-returns to S4/S6 (`map-overview`, `map-fallback` hold S5 while walking) |
 
-The same parameters work in the QR sideload through the **Settings dev panel** (dev builds only): it saves them under `routex.devParams` and they apply, under the URL's, at the next launch (`reset`, `smoke`, `gallery`, `phoneScript` are never taken from storage). The panel has one field per setting-like parameter `parseDevParams` reads (a unit test keeps the list complete) plus an "Other params" field; stored keys without a field of their own show there and survive a save.
+Slice 11 adds `items=<screen:variant>,…` (with `gallery=1`): the gallery shows only those items, in that order (the README set, `tests/hud/readme-screens.ts`); a one-shot like `gallery` and `item`. It also adds `storeShot=1`: the phone Settings page renders as in a production build (no dev panel, no `Routex server: local dev proxy` line), for the README / store phone screenshots; `npm run screens -- --out` appends it to the phone scenarios (`runScenarios(…, 'storeShot=1')`). One-shot as well.
+
+The same parameters work in the QR sideload through the **Settings dev panel** (dev builds only): it saves them under `routex.devParams` and they apply, under the URL's, at the next launch (`reset`, `smoke`, `gallery`, `phoneScript`, `storeShot` are never taken from storage). The panel has one field per setting-like parameter `parseDevParams` reads (a unit test keeps the list complete) plus an "Other params" field; stored keys without a field of their own show there and survive a save.
 
 ### 4.2 Running
 
 ```bash
 # One command: starts Vite if needed, launches the simulator per scenario and language,
-# drives it through the automation API and saves screenshots to tests/hud/out/<id>/<lang>/
+# drives it through the automation API and saves screenshots to tests/hud/out/<id>/<lang>/ (emptied at the start of each run)
 npm run test:hud -- --scenario happy-path --lang es,en
 
 # By hand – app (fixtures come from the client, no Worker needed in slice 2)
@@ -410,6 +415,7 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | **S10 lift** (`s10-lift`, slice 6) | `checkpoint=exit&preferLift=1` | `exit name=Provença kind=elevator lift=1 source=TMB pref=1`: S10 `Sal por: Provença (ascensor)` |
 | **FGC exit from OSM** (`fgc-ft3-exit`, slice 6) | `scenario=ft3-gracia&mockGps=route&speed=12`: start the journey, `click` on S6 and S7 | A live FT3 journey on L6: `entrance … source=OSM` at Gràcia (S6), `exit … source=OSM` at Les Tres Torres (S10 `Fuente: © OSM`), then the final walk (S4) reached **by itself**: the mock GPS surfaces at the chosen OSM exit and `surfaced by=fix` (#25) must appear within 15 s, with no click (a click or the 180 s `EXIT_TIMEOUT_S` fails the scenario) |
 | **Recorded plans** (`rec-<set>-<state>`, implemented in slice 3) | `scenario=<set>&checkpoint=<STATE>` for the recorded TMB goldens (`espanya-sagrada-rec` READY / WALK / AT_STATION / TRANSFER / EXITING, `ft3` READY, `l8-probe` ON_BOARD); fixture client, no Worker | The engine reaches the state on real planner data and the screen renders lit with real station, exit and line names (ES and EN) |
+| **README screens** (`readme-screens`, slice 11; not in `all`) | `gallery=1&items=<ids>` (the list in `tests/hud/readme-screens.ts`), `click` per item, `context_menu` for the menu row | The 34 README rows in order, each lit; writes `readme.json`. `npm run screens -- --lang en,es --out docs/screenshots --flatten` runs it, then `phone-search`, `phone-places` and `phone-settings` with `storeShot=1`, checks every capture in memory (sizes, lit pixels, the row order against `tests/hud/readme-screens.ts`, exactly one capture per phone shot), and only then exports `docs/screenshots/{en,es}/NN-<slug>.png` (576×288, green on black, 8-bit RGB), 4 phone shots and `manifest.json`; `npm run readme:screens` rewrites the README block between `<!-- screens:start -->` / `<!-- screens:end -->` (idempotent) |
 | **Gallery** (`gallery`, implemented) | `gallery=1`, `click` per item | Every builder variant plus the engine-produced `<checkpoint>:engine` views (`tests/fixtures/screens/*.json`) render lit; since slice 9 the S4 / S6 minimaps and S5 tiles are real frames from the espanya-sagrada plan and the recorded tiles (`src/dev/gallery-maps.ts`) |
 | Boot | — | No console errors; something lit; `screen=S1`; first-run copy on S12 if no Home saved |
 | Root exit | `double_click` on S1 | `shutDownPageContainer(1)` called (console). Simulator 0.9.5 delivers no input after it (checked in slice 9), so the cancelled-dialog trigger (`exit-dialog cancelled`, `image channel healthy=false reason=suspect`) is covered by `tests/unit/runtime/overview.test.ts` and hardware only |
@@ -436,7 +442,7 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | **Phone search** (`phone-search`, slice 8) | `scenario=espanya-sagrada&mockGps=route&speed=1&phoneScript=search`: the script types `sagr`, then `sagrada familia`, picks the basilica, waits for the preview and taps "Start on glasses" | Exactly one `search seq= n=` (the partial query was debounced away), ≥ 3 results; `phone cmd=plan ok=1` → `state=READY`, S3 options lit; `phone cmd=choose ok=1` → `state=WALK`, S4 lit; WebView captures `search-empty`, `search`, `route-preview`, `route-active` |
 | **Phone places** (`phone-places`, slice 8) | `mockGps=static&geocode=fixtures&phoneScript=places` (nothing seeded): Home, Work and a favourite through the Places picker; then `click`s on the glasses | `phone places home=1 work=1 fav=1`, a `phone cmd=placesChanged ok=1` per write; S1 → Saved places → S2 lists Casa / Trabajo / ★ favourite (Home / Work in EN); WebView `places-empty`, `places` |
 | **Phone settings** (`phone-settings`, slice 8) | `seedPlaces=demo&phoneScript=settings`: language switched to the other one, lift and compass switched on, then a reload without `reset` / `lang` | `phone settings lang=<other> lift=1 compass=1`; the HUD logs `lang=<other>` and re-renders S1 in it; `compass=on`; after the reload `ready … lang=<other>` and `phone verify lang=<other> lift=1 compass=1 ui=<other>,1,1`; WebView `settings-before`, `settings`, `settings-reloaded` |
-| **Phone licences** (`phone-licences`, slice 8) | `speed=0&seedPlaces=demo&phoneScript=licences` | `phone licences entries=9`; WebView `licences` (top) and `licences-end` (scrolled to the bottom) |
+| **Phone licences** (`phone-licences`, slice 8; 10 entries since slice 9 added OpenFreeMap) | `speed=0&seedPlaces=demo&phoneScript=licences` | `phone licences entries=10`; WebView `licences` (top) and `licences-end` (scrolled to the bottom) |
 | **Resume on board** (`resume-onboard`, slice 7) | `scenario=espanya-sagrada&seedJourney=onboard-l5&mockGps=route&speed=1&seedPlaces=demo` (saved on the L5 40 s before), then `click` | `journey found state=ON_BOARD`, the boot card (`screen=system:boot`, the 5 s attribution splash), then S12 `screen=system:resuming`; 10 s later (the mock is silent underground) `resume from=ON_BOARD to=ON_BOARD cold=1 fix=0 check=1` and S8 with `Ruta reanudada · comprueba la parada`, `~` values and `¿Próxima correcta? Clic: sí`; the click logs `resume-check=confirmed` and restores `Clic: siguiente parada` |
 | **Resume transfer** (`resume-transfer`, slice 7) | `seedJourney=transfer-diagonal` (L3 → L5 at Diagonal, saved 20 s before) | S12 resuming → `resume from=TRANSFER to=TRANSFER … check=0` → S9 with a fresh L5 poll (`realtime fetch key=3:…:L5`) |
 | **Resume expired** (`resume-expired`, slice 7) | `seedJourney=expired-4h` (saved 4 h 01 min before), `click` the boot card | `journey discarded reason=expired detail=age ageMin=241`; never `state=PAUSED`; S1 (not first run) with `Ruta terminada` (`home-note=ended`) |
@@ -449,6 +455,26 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 Also run every scenario once with `lang=es` and once with `lang=en` (or the app setting), and save glasses screenshots per screen as store-screenshot candidates.
 
 Simulator limits to remember: clicks arrive as `sysEvent` (hardware sends `textEvent`/`listEvent`, covered by unit tests); LZ4 images are not decompressed and image timing is not realistic; fonts differ, so text fit is confirmed on hardware.
+
+
+### 4.4 Final scenario list (v1, 2026-12-05)
+
+The rows above without a scenario id (Boot, Destinations, Route options, Approach, Platform → on board, Transfer, Exit + arrive, Contextual menu, Back, Offline) were the slice-0 plan; their checks run inside `happy-path`, the `checkpoint-*` / `rec-*` scenarios, `alerts-*` and the unit tests. The suite `npm run test:hud -- --scenario all --lang es,en` runs these **44** scenarios (88 runs):
+
+| Group (file) | Scenarios | n |
+|---|---|---|
+| Shell (`gallery.ts`, `root-exit.ts`, `happy-path.ts`) | `gallery`, `root-exit`, `happy-path` | 3 |
+| Checkpoints (`checkpoint.ts`) | `checkpoint-approach`, `checkpoint-onboard-getoff`, `checkpoint-transfer` | 3 |
+| Recorded plans (`recorded.ts`) | `rec-espanya-sagrada-rec-{ready,walk,at_station,transfer,exiting}`, `rec-ft3-ready`, `rec-l8-probe-on_board` | 7 |
+| Real time (`realtime.ts`) | `approach-tight`, `fgc-l6`, `l9-scheduled` | 3 |
+| Walking (`walk-guidance.ts`) | `offroute`, `offroute-fail`, `turn-around`, `walk-swipe` | 4 |
+| Stations (`stations.ts`) | `s8-getoff`, `s8-assumed`, `s9-transfer`, `s10-lift`, `fgc-ft3-exit` | 5 |
+| Resume (`resume.ts`) | `resume-onboard`, `resume-transfer`, `resume-expired`, `resume-corrupt`, `lifecycle` | 5 |
+| Phone (`phone.ts`) | `phone-search`, `phone-places`, `phone-settings`, `phone-licences` | 4 |
+| Maps (`maps.ts`) | `map-minimap`, `map-still`, `map-overview`, `map-overview-return`, `map-fallback` | 5 |
+| Alerts (`alerts.ts`) | `alerts-s3`, `alerts-demo`, `alert-detail`, `replan`, `replan-s7` | 5 |
+
+Not in `all`: `smoke` (`npm run sim:smoke`) and `readme-screens` (`npm run screens -- --out …`). A full run takes about an hour on a laptop; a run that fails only from machine load (a timeout while the simulator is slow) passes when rerun on its own.
 
 ---
 
@@ -471,7 +497,7 @@ Checklist per session: every screen readable at a glance; nothing clipped (longe
 
 ## 6. Beta build tests (review checklist)
 
-Field tests and pre-submission checks use a packaged build pointing at a deployed staging Worker (`VITE_WORKER_URL`). Only a beta build validates locked-phone behaviour.
+Field tests and pre-submission checks use a packaged build pointing at a deployed staging Worker (`VITE_WORKER_URL`). Only a beta build validates locked-phone behaviour. The step-by-step version (deploy, pack, upload, promote, then every hardware check with a results log) is [beta-checklist.md](./beta-checklist.md).
 
 ```bash
 npm run pack                                   # build + evenhub pack (--sdk-ver 0.0.16)
@@ -520,6 +546,8 @@ Run with a beta (or private) build, real GPS, glasses on. Fares and accessible r
 | FT8 (optional) | Short ride on L10 or L11 | — | iMetro coverage probe (Open check 3) | Record raw responses |
 
 ### 7.1 What to record
+
+> v1 does not implement the trace recorder, the event-log export or the Worker record mode below (design for later); record results in the [beta checklist](./beta-checklist.md#results-log).
 
 | Item | How | Use |
 |---|---|---|
@@ -610,6 +638,8 @@ tests/fixtures/
 
 ## 9. Open items
 
-- Final names of readiness/screen log lines and dev URL parameters (to be fixed in the HUD code).
+- Hardware-only checks (locked phone, location while locked, heading and the compass prompt, LZ4 image rendering and timings, `distanceFilter 0` at stations, keep-alive audio, Android cold restart, the real-GPS underground heuristic, the exit dialog, whitelist enforcement, FGC line inference and L9/L10 alert codes against live data): [beta-checklist.md](./beta-checklist.md), with its results log.
+- Field-test tooling in §7.1 (in-app trace recording, event-log export, a staging Worker "record" mode) is not implemented in v1: use a QR session with the inspector, the HUD and notes.
+- ~~Final names of readiness/screen log lines and dev URL parameters~~: fixed in the code (§4.1, §4.3; `src/dev/params.ts`).
 - ~~How S-line trains on the FGC trunk are handled in v1 (FT3)~~: told apart by the trip-id key and dropped (S-lines are v2), slice 4 ([ADR-010](./decisions.md#adr-010-fgc-line-of-a-gtfs-rt-trip-from-its-static-trip-id-key)).
 - ~~TMB fixtures for `accessos`/`fisics`/`corresp` and planner `steps`~~ recorded on 2026-12-04 (slice 3).

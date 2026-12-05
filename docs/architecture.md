@@ -1,6 +1,6 @@
 # Routex: architecture
 
-> **Status:** Draft v0.1 — 2026-12-04. Design only; no feature code exists yet. The scaffold in `src/` is the unchanged output of `scripts/create-app.js`.
+> **Status:** v1.0 — 2026-12-05 (Routex 0.1.0). Implemented as described; validated in the simulator with mocked data and GPS. Hardware-only behaviour is listed in [beta-checklist.md](./beta-checklist.md).
 
 This document describes how Routex is built: the runtime pieces, how they talk to each other, where state lives, and how the Cloudflare Worker sits between the app and the public transit APIs. It is the reference for anyone implementing v1 (walking + metro in Catalunya).
 
@@ -137,7 +137,7 @@ These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is 
 
 ---
 
-## 3. Source layout (canonical; slices 0–9 implemented, the rest planned)
+## 3. Source layout (canonical; v1 implemented)
 
 File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
 
@@ -314,11 +314,15 @@ apps/routex/
 │       └── arrivals.ts           real-time post-processing (≥ now − 30 s, ≤ 3 per line+headsign, ≤ 12, sorted)
 ├── scripts/
 │   ├── check-bundle.ts, check-prod-bundle.ts, check-app-json.ts   build guards (dev code / secrets / local Worker URL in dist; manifest rules, Worker placeholder, workers.dev cache warning)
+│   ├── deploy-worker.ts          `deploy:worker`: required-secret check (names only), then `wrangler deploy --var BUILD:<version>+<sha>`
+│   ├── readme-screens.ts         `readme:screens`: README screens table from docs/screenshots/manifest.json
+│   ├── make-icon.ts, make-synthetic-journey.ts   public/icon.png; the synthetic espanya-sagrada fixtures
 │   ├── record-tiles.ts           records the map tile fixtures (tests/fixtures/tiles: ICGC z15/z16 around the HUD scenario walks + one OpenFreeMap z14 tile; transportation layer only; prunes unwanted tiles)
 │   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios; `--realtime` records iMetro, the FGC feed and the `rt` plan sets; `--walk` / `--transitous` record the FOSSGIS routers and Transitous (≥ 1.1 s apart, Routex User-Agent, no keys)
 │   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts, fgc-coverage.ts (manual live probe of FGC line coverage), build-osm-exits.ts (one Overpass query → osm-exits.json)
 │   └── lib/                      dev-vars.ts (reads .dev.vars, redacts), scrub.ts
-└── tests/                        unit/ (engine, HUD, client), phone/ (phone UI, jsdom), worker/ (adapters, routes, cache; recorded fixtures), hud/ (simulator), fixtures/
+├── tests/                        unit/ (engine, HUD, client), phone/ (phone UI, jsdom), worker/ (adapters, routes, cache; recorded fixtures), hud/ (simulator runner, scenarios, screens.ts + readme-screens.ts), fixtures/
+└── docs/                         design docs, beta-checklist.md, screenshots/{en,es}/ + manifest.json (README set)
 ```
 
 Notes:
@@ -843,7 +847,7 @@ redact_query_string = true   # plan queries carry coordinates
 
 [vars]
 ALLOWED_ORIGIN = "*"
-BUILD = "dev"
+BUILD = "dev"               # npm run deploy:worker overrides it: --var BUILD:<version>+<git sha>
 UPSTREAM_USER_AGENT = "Routex/0.1 (+https://github.com/x6arnau/routex-even)"
 
 # TMB_APP_ID and TMB_APP_KEY are secrets: .dev.vars locally, `wrangler secret put` in production.
@@ -860,7 +864,7 @@ export interface Env {
   TMB_APP_ID?: string;          // secret
   TMB_APP_KEY?: string;         // secret
   ALLOWED_ORIGIN?: string;      // [vars]
-  BUILD?: string;               // [vars] build label reported by /v1/health ('dev' locally)
+  BUILD?: string;               // [vars] build label reported by /v1/health ('dev' locally; '<app.json version>+<git short sha>' from npm run deploy:worker)
   UPSTREAM_USER_AGENT?: string; // [vars] identifies Routex to FOSSGIS, Photon, Transitous, FGC
   WALK_ROUTERS?: string;        // [vars, optional] /walk chain, default 'valhalla,osrm-foot' (`--var WALK_ROUTERS:osrm-foot` forces the fallback locally)
   PLAN_PROVIDERS?: string;      // [vars, optional] /plan chain, default 'tmb-planner,transitous' (`--var PLAN_PROVIDERS:transitous`)
@@ -1019,30 +1023,20 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified; the header was 11
 | `build` / `build:prod` | typecheck + `vite build [--mode prod]` + `check-bundle` (prod also runs `check-app-json` first). `build` also runs `check-prod-bundle`: a `--mode prod` build with a dummy Worker URL into `.cache/` checked with `check-bundle --prod`, so a local Worker address in client code fails before deploy | Bundle guards |
 | `pack` | `npm run build:prod && evenhub pack app.json dist -o routex.ehpk --sdk-ver 0.0.16` | Keeps `--sdk-ver` matched to the pinned SDK |
 | `test` / `test:unit` / `test:phone` / `test:worker` | `vitest run --project unit --project phone` / `--project unit` / `--project phone` / `--project worker` | Unit (node), phone UI components (jsdom + Testing Library) and Worker suites |
-| `test:hud`, `sim:smoke`, `screens` | `tsx tests/hud/run-hud.ts …` | Simulator scenarios |
+| `test:hud`, `sim:smoke` | `tsx tests/hud/run-hud.ts …` | Simulator scenarios |
+| `screens` / `readme:screens` | `tsx tests/hud/screens.ts` / `tsx scripts/readme-screens.ts` | Full gallery capture, or (`--out docs/screenshots --flatten`, needs `--lang en,es`) the README set + `manifest.json` (file names from `buildManifest` in `tests/hud/readme-screens.ts`, simulator version read from the installed package; every capture is checked before the old set is replaced); then rewrite the README table between its markers |
 | `fixtures:record` | `tsx scripts/record-fixtures.ts` (`-- --realtime`: iMetro + FGC GTFS-RT + the `rt` plan sets only; `-- --goldens-only`) | Re-record TMB fixtures and goldens (needs `.dev.vars`) |
 | `data:tmb` / `data:fgc` | `tsx scripts/data/build-tmb-stations.ts` / `build-fgc-index.ts` | Rebuild `server/data/*.json` |
 | `data:fgc-coverage` | `tsx scripts/data/fgc-coverage.ts` | Manual live probe of FGC GTFS-RT line coverage (2 ODS requests; refuses below 20 % quota without `--force`) |
 | `data:osm` | `tsx scripts/data/build-osm-exits.ts` | Rebuild `server/data/osm-exits.json` with ONE Overpass query (`--offline` from `.cache/osm/overpass.json`, `--print-query`); prints the FGC exit coverage |
 | `check:app-json` | `tsx scripts/check-app-json.ts` | Manifest rules; fails while the Worker origin is `REPLACE_ME` |
 | `fixtures:tiles` | `tsx scripts/record-tiles.ts` | Record (once) / prune the map tile fixtures in `tests/fixtures/tiles` (ICGC + one OpenFreeMap tile, 250 ms apart, identifying User-Agent) |
-| `deploy:worker` | `wrangler deploy` | Production Worker (secrets via `wrangler secret put`) |
+| `deploy:worker` | `tsx scripts/deploy-worker.ts` | Checks `TMB_APP_ID` / `TMB_APP_KEY` exist (`wrangler secret list`, names only), then `wrangler deploy --var BUILD:<app.json version>+<git short sha>` (the `/v1/health` build label); `-- --check` stops after the check |
+| `check:prod-bundle` / `make:icon` / `fixtures:synthetic` | `tsx scripts/…` | Prod-bundle regression check; `public/icon.png`; the synthetic scenario fixtures |
 
 - **Dependencies added in slice 3:** `hono`; dev: `wrangler`, `@cloudflare/workers-types`, `concurrently`, `fflate` (FGC GTFS unzip at build time). Slice 8 dev (exact pins): `jsdom@31.0.1`, `@testing-library/react@16.3.3`, `@testing-library/dom@10.4.2`. Map rendering (slice 9, exact pins): `@mapbox/vector-tile@3.0.0`, `pbf@5.2.1`, and `fflate@0.8.3` moves to `dependencies` (the map PNG encoder's zlib).
 - Check current versions with `npm view` before pinning. The SDK stays an exact pin (`0.0.16`).
 
----|---|---|
-| `server` | `wrangler dev --port 3001 --ip 0.0.0.0` | Local Worker |
-| `dev` | `concurrently -n QR,VITE,SERVER -c cyan,green,yellow "npm run qr" "vite --host 0.0.0.0 --port 5173" "npm run server"` | One command for sideload dev |
-| `build:prod` | `tsc && vite build --mode prod` | Production bundle with `.env.prod` |
-| `pack` | `npm run build:prod && evenhub pack app.json dist -o routex.ehpk --sdk-ver 0.0.16` | Keeps `--sdk-ver` matched to the pinned SDK |
-| `deploy:worker` | `wrangler deploy` | *Proposed* |
-| `typecheck` | `tsc --noEmit && tsc -p server --noEmit` | Client + Worker |
-| `test` | `vitest run` | *Proposed* (this-day pattern) |
-
-- **Dependencies to add:** `hono`, `@mapbox/vector-tile@3`, `pbf@5`.
-- **Dev dependencies to add:** `wrangler`, `@cloudflare/workers-types`, `concurrently`, `vitest`.
-- Check current versions with `npm view` before pinning. The SDK stays an exact pin (`0.0.16`).
 
 ---
 
@@ -1075,6 +1069,7 @@ Active only when `import.meta.env.DEV` is true: `glasses-main.ts` reaches `src/d
 | `geocode` | Phone search answers: `fixtures` (recorded ICGC + Photon answers in `tests/fixtures/{icgc,photon}`, `src/dev/fixture-geocode.ts`; default with `fixtures=client` or a scenario) or `live`. `fail=icgc:<CODE>` / `poi:<CODE>` / `geocode:<CODE>` fail one side or both |
 | `phoneRoute` | Open a phone screen at launch: `search`, `places`, `route`, `settings`, `licences` (`src/dev/phone-dev.ts`) |
 | `phoneScript` | Drive the phone UI through the DOM for the HUD scenarios (`src/dev/phone-script.ts`: `search`, `places`, `settings`, `licences`, `tour`); logs `phone shot=<name>` before each WebView capture |
+| `storeShot` | `1`: phone Settings without the dev panel and the dev server line, as a production build shows it (README / store screenshots, slice 11; one-shot) |
 | `tiles` | Map tiles (slice 9): `fixtures` = `tests/fixtures/tiles` (`src/dev/fixture-tiles.ts`; a tile not recorded is "no tile", never a network call; the default with `fixtures=client` or a scenario, so HUD runs never hit ICGC or OpenFreeMap) or `live` |
 | `images` | `off` = text-only layouts from the start, no probes; `fail` = image sends fail with `imageException` without reaching the bridge (`src/dev/image-fail.ts`, logs `dev image fail n=`), so the real health machine runs |
 | `imagesFailN` | With `images=fail`: only the first N sends fail (the `map-fallback` scenario uses 4: three to go text-only, one failed probe) |
@@ -1085,7 +1080,7 @@ The same set is listed in [testing §4.1](./testing.md#41-mock-gps-replay-dev-on
 
 - Determinism: the mock GPS is **pull-based**. The ticker (`src/runtime/ticker.ts`) emits one engine tick per fake second on the second boundary and pumps the mock at that instant, so a run replays identically whatever the timer jitter or `speed`. Date and timers are never patched (the SDK wraps timers).
 - Example: `evenhub-simulator "http://localhost:5173/?scenario=espanya-sagrada&mockGps=route&speed=12&seedPlaces=demo" --automation-port 9898`.
-- `scripts/qr.mjs` builds a bare `http://<lan-ip>:5173` URL, so for QR sideload the same params come from the **dev panel in Settings** (slice 8, dev builds only): saved under `routex.devParams` and merged under the URL's at the next launch (`src/dev/param-store.ts`, `effectiveDevSearch`; `reset`, `smoke`, `gallery` and `phoneScript` are never taken from storage).
+- `scripts/qr.mjs` builds a bare `http://<lan-ip>:5173` URL, so for QR sideload the same params come from the **dev panel in Settings** (slice 8, dev builds only): saved under `routex.devParams` and merged under the URL's at the next launch (`src/dev/param-store.ts`, `effectiveDevSearch`; `reset`, `smoke`, `gallery`, `phoneScript` and `storeShot` are never taken from storage).
 - Both `location.ts` and `mock-gps.ts` implement one `LocationSource` interface (`start`, `stop`, `once`, `onFix`, plus `pump` for pull-based sources). The engine cannot tell them apart.
 
 ### 11.2 Simulator automation
@@ -1100,11 +1095,14 @@ Following the [simulator](../../../docs/simulator.md) doc:
 - The simulator has no GPS, no permissions and no background lifecycle. It does send `FOREGROUND_ENTER` / `FOREGROUND_EXIT` when the contextual menu opens / closes; it never sends `SYSTEM_EXIT` / `ABNORMAL_EXIT` (dev `sysExitAfter=`) and its localStorage may survive a relaunch (slice 7 observation; the HUD runner resets it).
 - Simulator 0.9.5 **does render image containers** (smoke test 2026-12-04, [testing §4.0](./testing.md#40-simulator-095-verified-behaviour-smoke-test-2026-12-04)); `getAppLocation` throws there. **Image timings, locked-phone behaviour and heading must still be validated on hardware** (QR sideload, then a beta build).
 
-### 11.3 Tests (proposed)
+### 11.3 Tests
 
-- **Engine:** table-driven vitest tests feeding recorded `/plan` and `/walk` fixtures and GPS tracks through the reducer with a fake clock. Assert state transitions, maneuver announce points, off-route and reroute timing, underground stop estimates and restore reconciliation.
-- **Map:** projection/tile math and the redraw-threshold logic (pure functions).
-- **Worker:** adapters against recorded upstream fixtures, including an FGC `.pb` with the PHP prefix. Also envelope, error and cache-key normalization.
+Implemented as planned and grown since: see [testing §1](./testing.md#layout-and-scripts) for the layout and counts and [testing §4.4](./testing.md#44-final-scenario-list-v1-2026-12-05) for the simulator scenarios.
+
+- **Engine:** table-driven Vitest tests feeding recorded `/plan` and `/walk` fixtures and GPS tracks through the reducer with a fake clock: state transitions, maneuver announce points, off-route and reroute timing, underground stop estimates and restore reconciliation.
+- **Map:** projection / tile math, the deterministic rasteriser and PNG, and the redraw-threshold logic (pure functions).
+- **Worker:** adapters against recorded upstream fixtures (including an FGC `.pb` with the PHP prefix), envelope, error and cache-key normalization, routes with a fake KV.
+- **Release scripts:** `check-app-json`, the README screens block, the deploy secret check and the icon rules (`tests/unit/scripts/`).
 
 ---
 
@@ -1159,7 +1157,7 @@ Explicitly out of v1 (later or considered): step-free/accessible routing, best c
 
 ## 14. Open checks that affect this architecture
 
-Repeated from the brief. Checks 1–5 were answered on 2026-12-04 ([data-sources results](./data-sources.md#results-2026-12-04)); the module boundaries below held. 6–7 remain open (hardware):
+Repeated from the brief. Checks 1–5 were answered on 2026-12-04 ([data-sources results](./data-sources.md#results-2026-12-04)); the module boundaries below held. 6–7 remain open: hardware only, in the [beta checklist](./beta-checklist.md) (B2 #1–#3):
 
 | # | Check | Affects |
 |---|---|---|

@@ -1,6 +1,6 @@
 # Routex – Data sources
 
-Status: **Draft v0.1 — 2026-12-04**
+Status: **v1.0 — 2026-12-05** (every provider below that v1 uses is implemented; probes dated where they were made)
 
 This file lists every external service Routex v1 (walking + metro) uses, which role each one plays, how it is called, and what its licence asks of us. It also lists the providers planned for later modes. Related docs: [architecture](./architecture.md), [decisions](./decisions.md). Platform rules: [networking](../../../docs/networking.md), [submission](../../../docs/submission.md).
 
@@ -612,12 +612,12 @@ Checks 1–5 were run on 2026-12-04 (~17:00, Friday) with the project's TMB keys
 
 | # | Check | Result | Design impact |
 |---|---|---|---|
-| 1 | Planner: FGC legs and WALK `steps` | FGC L6/L7 returned **only with `mode=SUBWAY,WALK`** (with `TRANSIT,WALK` it chose TMB bus / Renfe). WALK legs carry full OTP `steps` with `relativeDirection` (`DEPART, CONTINUE, LEFT, RIGHT, SLIGHTLY_LEFT, SLIGHTLY_RIGHT, HARD_RIGHT, UTURN_LEFT, ENTER_STATION, TRANSFER_STATION, EXIT_STATION`), `streetName`, `absoluteDirection`, `distance`, `lat`/`lon`, `bogusName`. `EXIT_STATION` names the exit; lifts appear as `Ascensor - <exit>`. All legs `realTime: false` | Send `mode=SUBWAY,WALK`. TMB `steps` become the **primary** source of walking maneuvers and of the exit/transfer to use; Valhalla/OSRM drop to fallback (ADR-008 updated). `bogusName` street names are never shown: the Worker omits `street` and the HUD uses its generic wording. **Follow-up (slice 3):** L8 (Espanya → Molí Nou) and L12 (Catalunya → Reina Elisenda, via L3 + L6 + L12) both come back; set `TMB_PLANNER_HAS_FGC=true` when the Transitous fallback lands |
+| 1 | Planner: FGC legs and WALK `steps` | FGC L6/L7 returned **only with `mode=SUBWAY,WALK`** (with `TRANSIT,WALK` it chose TMB bus / Renfe). WALK legs carry full OTP `steps` with `relativeDirection` (`DEPART, CONTINUE, LEFT, RIGHT, SLIGHTLY_LEFT, SLIGHTLY_RIGHT, HARD_RIGHT, UTURN_LEFT, ENTER_STATION, TRANSFER_STATION, EXIT_STATION`), `streetName`, `absoluteDirection`, `distance`, `lat`/`lon`, `bogusName`. `EXIT_STATION` names the exit; lifts appear as `Ascensor - <exit>`. All legs `realTime: false` | Send `mode=SUBWAY,WALK`. TMB `steps` become the **primary** source of walking maneuvers and of the exit/transfer to use; Valhalla/OSRM drop to fallback (ADR-008 updated). `bogusName` street names are never shown: the Worker omits `street` and the HUD uses its generic wording. **Follow-up (slice 3):** L8 (Espanya → Molí Nou) and L12 (Catalunya → Reina Elisenda, via L3 + L6 + L12) both come back. The Transitous FGC merge of api-contract §4.6 was therefore never built (Transitous is only the failure fallback, slice 5) |
 | 2 | `accessos` / `fisics` / `corresp` | Access name, point, accessibility, lift count, update date; physical elements (lift, stairs); `corresp` lists connecting lines. Planner `stopCode` = `CODI_ESTACIO`; `EXIT_STATION` name = `NOM_ACCES` | Exit matching works by station + name. Static GTFS entrance count not yet checked |
 | 3 | iMetro line coverage | Trains for L1–L5, L11; none for L9N/L9S/L10N/L10S/FM | L9/L10 show scheduled times, marked "not live". Re-check off-peak / weekend |
 | 4 | TMB metro alerts in ATM feed | Present as `TMB_1.<line>.1` routes and `TMB_1.<station>` stops, ES/EN/CA text | v1 shows TMB metro alerts from ATM and FGC alerts from FGC |
 | 5 | FGC GTFS-RT lines, PHP prefix | Covers both FGC networks; no `route_id`; stops `XX<digit>`; prefix seen at 13:33 (1,367 bytes), absent at ~20:50, 21:04, 21:10, 22:05 | Worker joins trip updates to static GTFS by stop sequence + trip-id key (slice 4: 100 % of L-line trips attributed in three snapshots; see the follow-ups above); keep the prefix guard |
-| 6, 7 | Locked phone, heading | Not run (needs a beta build on hardware) | Still open |
+| 6, 7 | Locked phone, heading | Not run: needs a beta build on hardware (the simulator has no location API) | Open: [beta checklist](./beta-checklist.md) B2 #1–#3; record the answers here |
 
 From the shared brief. Checks 1–3 need TMB keys (the user registers them; see [Registration](#registration-done-by-the-user)). Load keys from `.dev.vars` into the shell; never paste real keys into docs, issues or commits. Coordinates below are approximate. Save outputs under a scratch folder, not in the repo.
 

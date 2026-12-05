@@ -7,6 +7,11 @@ Routex uses third-party data and services that carry their own terms. Data shipp
 repository (server/data/*.json, tests/fixtures/**) or fetched at runtime keeps the licence of its
 source. Details and on-screen credits: docs/data-sources.md ("Attribution and licences").
 
+docs/screenshots/** are simulator captures of the Routex HUD and phone UI with mocked data. The
+map images in them are drawn from the recorded ICGC ContextMaps tiles (tests/fixtures/tiles;
+credit on the overview image: "ICGC · © OSM"), so they carry the ICGC (CC BY 4.0) and OpenStreetMap
+(ODbL) credits below.
+
 Transports Metropolitans de Barcelona (TMB)
   Planner, iMetro and Transit APIs, static GTFS. https://developer.tmb.cat
   Terms: https://developer.tmb.cat/docs/terms-conditions (free, non-exclusive licence; cite the
