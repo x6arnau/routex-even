@@ -3,6 +3,9 @@
 // (src/data/worker-client.ts; '/v1' through the Vite proxy in dev). Dev builds may swap in the
 // fake clock, mock GPS and fixture providers (src/dev/harness.ts, DEV-gated dynamic import).
 // Never a black screen: the S12 boot card is the startup page; root double-tap → exit dialog.
+// Phone UI link (slice 8): the store is the page's shared one (store/app-store.ts), the language
+// comes from the phone Settings (store/settings.ts), and runtime/phone-link.ts connects the app
+// to the phone bus (commands in, journey snapshot out, compass opt-in).
 import { waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { workerConfig } from './config';
 import { createUnavailableProviders, type Providers } from './data/providers';
@@ -11,25 +14,33 @@ import { InputMapper, type HudCommand } from './glasses/input';
 import { rlog, rwarn } from './glasses/log';
 import { HudSession } from './glasses/session';
 import type { HudScreenView } from './glasses/types';
-import { resolveLang, type Lang } from './i18n';
+import type { Lang } from './i18n';
+import { createPhoneCompass } from './location/compass';
 import { SdkLocationSource } from './location/location';
 import type { LocationSource } from './location/types';
 import { preloadArrowSprites } from './map/arrows';
 import { RoutexApp } from './runtime/app';
 import { systemClock, type Clock } from './runtime/clock';
 import { toolkitKeepAlive } from './runtime/lifecycle';
-import { createStore } from './store/storage';
+import { PhoneLink } from './runtime/phone-link';
+import { appStore } from './store/app-store';
+import { phoneBus } from './store/phone-bus';
+import { settingsLang } from './store/settings';
+
+const navigatorLanguage = () => (typeof navigator === 'undefined' ? undefined : navigator.language);
 
 async function boot(): Promise<void> {
+  const store = appStore((line) => rwarn(line));
+  const link = new PhoneLink({ bus: phoneBus, store, compass: createPhoneCompass(), navigatorLanguage, log: rlog });
   let bridge: EvenAppBridge;
   try {
     bridge = await waitForEvenAppBridge();
   } catch (error) {
     rwarn('bridge unavailable; web-only mode', error);
+    link.detach('unavailable');
     return;
   }
-  let lang: Lang = resolveLang(null, typeof navigator === 'undefined' ? undefined : navigator.language);
-  const store = createStore(undefined, (line) => rwarn(line));
+  let lang: Lang = settingsLang(store, navigatorLanguage());
 
   let clock: Clock = systemClock;
   // The Worker client reads the clock through this closure, so a dev fake clock applies too.
@@ -88,7 +99,9 @@ async function boot(): Promise<void> {
     onExit: () => {
       unsubscribe?.();
       unsubscribe = null;
+      link.detach('exit');
     },
+    onJourney: (state, info) => link.publish(state, info),
   });
 
   const input = new InputMapper();
@@ -99,6 +112,15 @@ async function boot(): Promise<void> {
   };
   unsubscribe = bridge.onEvenHubEvent(onEvent);
   await app.start();
+  // The language setting also drives the Worker client's `/walk?lang=` (closure over `lang`).
+  link.attach({
+    handlePhone: (command) => app.handlePhone(command),
+    setLang: (next) => {
+      lang = next;
+      app.setLang(next);
+    },
+    onCompass: (deg, acc) => app.onCompass(deg, acc),
+  });
   rlog(`ready mode=normal lang=${lang} providers=${providers.name} location=${location.name}`);
   afterStart?.(app, onEvent);
 }

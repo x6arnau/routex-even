@@ -3,10 +3,11 @@
 //   and the Worker agree on "now".
 // - Timeouts: 12 s for /plan, 6 s for the rest (§2.12).
 // - Retries: one, after a network error or a 5xx (1 s backoff), or after a 429 that asks for
-//   ≤ 10 s; never after any other 4xx.
+//   ≤ 10 s; never after any other 4xx. The phone POI search (`poi`) never retries.
 // - Supersede: a newer /plan or /walk aborts the previous one of the same kind.
 // - Failures become ProviderError with the ApiError code (or OFFLINE / TIMEOUT / ABORTED).
-import { isApiError, type ApiEnvelope, type Arrival, type Itinerary, type LatLon, type ServiceAlert, type StationExit, type TransferInfo, type WalkRoute } from '../../shared/types';
+import { inCatalunya } from '../../shared/geo';
+import { isApiError, type ApiEnvelope, type Arrival, type Itinerary, type LatLon, type Place, type ServiceAlert, type StationExit, type TransferInfo, type WalkRoute } from '../../shared/types';
 import { ProviderError, type PlanRequest, type Providers, type ProviderErrorCode, type RequestOptions, type StationRef } from './providers';
 
 export const PLAN_TIMEOUT_MS = 12_000;
@@ -32,7 +33,7 @@ export function isoTime(epochMs: number): string {
   return new Date(epochMs).toISOString();
 }
 
-type Kind = 'plan' | 'walk' | 'realtime' | 'stations' | 'alerts';
+type Kind = 'plan' | 'walk' | 'realtime' | 'stations' | 'alerts' | 'poi';
 
 interface Attempt {
   ok: boolean;
@@ -86,7 +87,7 @@ export function createWorkerProviders(options: WorkerClientOptions): Providers {
     }
   }
 
-  async function get<T>(kind: Kind, path: string, timeoutMs: number, opts: RequestOptions = {}, supersede = false): Promise<ApiEnvelope<T>> {
+  async function get<T>(kind: Kind, path: string, timeoutMs: number, opts: RequestOptions = {}, supersede = false, retry = true): Promise<ApiEnvelope<T>> {
     const controller = new AbortController();
     if (supersede) {
       inFlight.get(kind)?.abort();
@@ -102,7 +103,7 @@ export function createWorkerProviders(options: WorkerClientOptions): Providers {
     const timeout = opts.timeoutMs ?? timeoutMs;
     try {
       let result = await attempt(url, timeout, controller.signal);
-      if (!result.ok && result.retry && !controller.signal.aborted) {
+      if (retry && !result.ok && result.retry && !controller.signal.aborted) {
         await sleep(result.retry.afterMs);
         if (controller.signal.aborted) throw new ProviderError('ABORTED', 'superseded or cancelled');
         result = await attempt(url, timeout, controller.signal);
@@ -152,6 +153,17 @@ export function createWorkerProviders(options: WorkerClientOptions): Providers {
     alerts: {
       alerts: (lines: string[], opts?: RequestOptions) =>
         get<ServiceAlert[]>('alerts', `/alerts?lines=${encodeURIComponent([...new Set(lines)].sort().join(','))}`, DEFAULT_TIMEOUT_MS, opts),
+    },
+    poi: {
+      // A newer search aborts the previous one (§2.12). The bias is rounded to 0.01° here, on the
+      // device, and left out outside the Catalunya bbox (the Worker answers 400 OUT_OF_AREA to it,
+      // api-contract §8.2; an unbiased search still finds the place). No retry: a search box must
+      // not wait 1 s + another Photon slot on a 503 throttle / 504 timeout — the next keystroke
+      // searches again, and the ICGC results are already on screen (geocode.ts).
+      search: (text: string, near?: LatLon, opts?: RequestOptions) => {
+        const bias = near && inCatalunya(near) ? `&lat=${(Math.round(near.lat * 100) / 100).toFixed(2)}&lon=${(Math.round(near.lon * 100) / 100).toFixed(2)}` : '';
+        return get<Place[]>('poi', `/geocode/poi?q=${encodeURIComponent(text.trim())}${bias}`, DEFAULT_TIMEOUT_MS, opts, true, false);
+      },
     },
   };
 }

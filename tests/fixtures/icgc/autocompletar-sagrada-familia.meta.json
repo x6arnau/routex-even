@@ -1,0 +1,8 @@
+{
+  "capturedAt": "2026-12-05T05:20:00+01:00",
+  "url": "https://eines.icgc.cat/geocodificador/autocompletar?text=sagrada%20familia&layers=address,topo1,topo2&size=5&focus.point.lat=41.387&focus.point.lon=2.170",
+  "provider": "icgc-geocoder",
+  "status": 200,
+  "label": "Autocomplete 'sagrada familia', focus Plaça de Catalunya rounded to 3 decimals",
+  "licence": "Institut Cartografic i Geologic de Catalunya (ICGC), CC BY 4.0 (unmodified geocoder answer)"
+}

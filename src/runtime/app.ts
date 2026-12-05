@@ -37,6 +37,15 @@
 // lifecycle (keep-alive, location watchdog); FOREGROUND_* / SYSTEM_EXIT go to runtime/lifecycle.ts.
 // Logs: `resume from= to= cold= fix= check=`, `resume-check=confirmed` (S8 click), `home-note=ended|none`, plus the store's and the
 // lifecycle's own lines.
+//
+// Phone UI (slice 8, architecture §2.1): the phone sends commands through store/phone-bus.ts and
+// glasses-main hands them to `handlePhone`, which uses the same engine events as the HUD gestures:
+// `plan` → destinationSelected (via the same fresh-fix / gpsWait path as S2; an open S3 or S11 is
+// left first), `choose` → routeChosen with the settings' prefs, `cancel` → back, `end` → menu 5.
+// `onJourney` reports every engine step so glasses-main can publish the phone snapshot. A plan
+// started on the phone makes S3's double-tap return to S1, not S2 (hud-design §8). `setLang`
+// switches the HUD language at once (phone Settings); `onCompass` feeds the opt-in phone compass
+// (F17) as engine `compass` events. Logs: `phone cmd=<type> ok=<0|1>[ reason=]`, `lang=<es|en>`.
 import type { Place } from '../../shared/types';
 import type { Providers } from '../data/providers';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
@@ -52,9 +61,11 @@ import { buildView, departCue, initialUi, isRootPage, withFeedback, type HudUi, 
 import { msg, type Lang, type MessageKey, type Msg } from '../i18n';
 import { formatClock, lineBadge, minutesUntil } from '../i18n/format';
 import type { LocationSource } from '../location/types';
+import { DATA_DATES, formatDataDate } from '../data/data-dates';
 import { addRecent, destinationEntries, hasAnyPlace, loadPlaces, loadRecents, type PlacesData } from '../store/places';
 import { journeyPrefs } from '../store/settings';
 import { JourneyStore } from '../store/journey-store';
+import type { PhoneCommand, PhoneCommandResult } from '../store/phone-bus';
 import type { Store } from '../store/storage';
 import { monotonicNow, type Clock } from './clock';
 import { Lifecycle, noKeepAlive, type KeepAlive } from './lifecycle';
@@ -75,7 +86,6 @@ export const MENU_TAP_GUARD_MS = 350;
 export const GPS_WAIT_SHOW_MS = 1_000;
 /** One-shot retries while gpsWait waits for a fresh fix. */
 export const GPS_WAIT_RETRY_MS = 5_000;
-export const TMB_DATA_DATE = '01/12/2026';
 /** S1 `Ruta terminada` after a stale restore (hud-design S1, HUD-only default), real time. */
 export const HOME_NOTE_MS = 60_000;
 /** P7 `Ruta reanudada` banner (hud-design §11). */
@@ -104,6 +114,8 @@ export interface AppDeps {
   keepAlive?: KeepAlive;
   /** SYSTEM_EXIT / ABNORMAL_EXIT: unsubscribe the host events (glasses-main). */
   onExit?: () => void;
+  /** After every engine step (and a checkpoint load): the phone snapshot (glasses-main). */
+  onJourney?: (state: JourneyState, info: { waitingForFix: boolean }) => void;
 }
 
 export class RoutexApp {
@@ -133,6 +145,9 @@ export class RoutexApp {
   /** #30 reconciled under the boot card: the `Ruta reanudada` banner (with `check`) waits for it to leave. */
   private resumedBannerPending: { check: boolean } | null = null;
   private homeNoteTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The current plan was started from the phone (S3 double-tap → S1, hud-design §8). */
+  private phonePlan = false;
+  private lang: Lang;
   private readonly journeyStore: JourneyStore;
   private readonly lifecycle: Lifecycle;
   private readonly cfg: EngineConfig;
@@ -143,6 +158,7 @@ export class RoutexApp {
 
   constructor(private readonly deps: AppDeps) {
     this.cfg = deps.config ?? DEFAULT_CONFIG;
+    this.lang = deps.lang;
     this.state = initialState(deps.clock.now());
     this.places = loadPlaces(deps.store);
     this.recents = loadRecents(deps.store);
@@ -276,7 +292,12 @@ export class RoutexApp {
     // The loaded state's real-time polls start now, not at the next tick (a frozen checkpoint
     // clock never ticks): the station shown is fetched once, as on entering its state.
     this.runner.pollers.sync(state, this.deps.clock.now(), this.cfg);
+    this.notifyJourney();
     this.renderLoop.request(true);
+  }
+
+  private notifyJourney(): void {
+    this.deps.onJourney?.(this.state, { waitingForFix: this.pendingDestination !== null });
   }
 
   // ─────────────────────────── engine ───────────────────────────
@@ -288,7 +309,7 @@ export class RoutexApp {
     const prev = this.state;
     const result = step(prev, event, this.cfg);
     if (result.ignored) {
-      if (event.type !== 'tick' && event.type !== 'fix') this.deps.log(`ignored ${result.ignored}`);
+      if (event.type !== 'tick' && event.type !== 'fix' && event.type !== 'compass') this.deps.log(`ignored ${result.ignored}`);
       if (isUserEvent(event)) this.feedback();
       return;
     }
@@ -316,9 +337,10 @@ export class RoutexApp {
     this.syncRouteBanner();
     this.syncGpsBanner();
     this.syncStartHint();
-    // Ticks and fixes follow the ~1 s text cadence; transitions, alerts and data answers render now.
-    const routine = event.type === 'tick' || event.type === 'fix';
+    // Ticks, fixes and compass readings follow the ~1 s text cadence; transitions, alerts and data answers render now.
+    const routine = event.type === 'tick' || event.type === 'fix' || event.type === 'compass';
     this.renderLoop.request(result.state.name !== prev.name || result.alerts.length > 0 || !routine);
+    this.notifyJourney();
   }
 
   private onTransition(prev: JourneyState, next: JourneyState): void {
@@ -332,9 +354,11 @@ export class RoutexApp {
     // Under the boot card (a restored journey that ended while the splash is up) leaveBoot decides.
     if (next.name === 'IDLE' && this.ui.page !== 'boot') {
       if (prev.name === 'PLANNING' && next.lastError) this.ui = { ...this.ui, ...errorPage(next.lastError) };
-      else if (prev.name === 'PLANNING' || prev.name === 'READY') this.ui = { ...this.ui, page: 'destinations' };
+      // A destination picked on the phone has no S2 to return to (hud-design §8 note).
+      else if ((prev.name === 'PLANNING' || prev.name === 'READY') && !this.phonePlan) this.ui = { ...this.ui, page: 'destinations' };
       else this.ui = { ...this.ui, page: 'home' };
     }
+    if (next.name === 'IDLE' || isActive(next.name)) this.phonePlan = false;
   }
 
   private onAlert(alert: EngineAlert): void {
@@ -677,6 +701,89 @@ export class RoutexApp {
     this.dispatch({ type: 'destinationSelected', now: this.now(), place, ...(useCached ? { useCached: true } : {}) });
   }
 
+  // ─────────────────────────── Phone UI (slice 8) ───────────────────────────
+
+  /** A command from the phone UI (store/phone-bus.ts): the same engine events as the HUD gestures. */
+  handlePhone(command: PhoneCommand): PhoneCommandResult {
+    const result = this.phoneCommand(command);
+    this.deps.log(`phone cmd=${command.type} ok=${result.ok ? 1 : 0}${result.ok ? '' : ` reason=${result.reason}`}`);
+    return result;
+  }
+
+  private phoneCommand(command: PhoneCommand): PhoneCommandResult {
+    if (this.lifecycle.hasExited) return { ok: false, reason: 'noGlasses' };
+    const s = this.state;
+    switch (command.type) {
+      case 'plan': {
+        // An active journey is never replaced from the phone: End route first (the phone asks).
+        if (isActive(s.name) || s.name === 'PAUSED') return { ok: false, reason: 'busy' };
+        if (s.name === 'PLANNING' || s.name === 'READY' || s.name === 'ARRIVED') this.dispatch({ type: 'back', now: this.now() });
+        if (this.bootTimer) clearTimeout(this.bootTimer);
+        this.bootTimer = null;
+        this.cancelPendingClick();
+        this.phonePlan = true;
+        // Off the boot / first-run card without a frame of its own: the S3 loading card (or, while
+        // a fresh fix is awaited, S12 gpsWait after GPS_WAIT_SHOW_MS) is the next frame.
+        if (this.ui.page !== 'journey') {
+          this.ui = { ...this.ui, page: 'home', overview: false };
+          this.cursor = 0;
+        }
+        this.selectDestination(command.place);
+        this.notifyJourney();
+        return { ok: true };
+      }
+      case 'choose': {
+        if (s.name !== 'READY' || !s.options?.some((o) => o.id === command.itineraryId)) return { ok: false, reason: 'notReady' };
+        this.ui = { ...this.ui, page: 'journey', overview: false };
+        this.dispatch({ type: 'routeChosen', now: this.now(), itineraryId: command.itineraryId, prefs: journeyPrefs(this.deps.store) });
+        return { ok: true };
+      }
+      case 'cancel': {
+        if (this.pendingDestination) {
+          this.phonePlan = true;
+          this.dropPendingDestination();
+          return { ok: true };
+        }
+        if (s.name !== 'PLANNING' && s.name !== 'READY') return { ok: false, reason: 'notReady' };
+        this.phonePlan = true;
+        this.dispatch({ type: 'back', now: this.now() });
+        return { ok: true };
+      }
+      case 'end': {
+        if (!hasJourney(s.name)) return { ok: false, reason: 'notReady' };
+        this.ui = { ...this.ui, page: 'journey' };
+        this.dispatch({ type: 'menu', now: this.now(), itemID: 5 });
+        this.go({ page: 'home' });
+        return { ok: true };
+      }
+      case 'placesChanged':
+        this.reloadPlaces();
+        // S1 / S2 are rebuilt from the new lists; the cursor restarts at the top. The first-run
+        // card is shown only until a place exists (hud-design S12): the first save moves it to S1.
+        if (this.ui.page === 'firstRun' && hasAnyPlace(this.places, this.recents)) this.go({ page: 'home' });
+        else if (this.ui.page === 'home' || this.ui.page === 'destinations' || this.ui.page === 'firstRun') this.go({});
+        return { ok: true };
+      case 'settingsChanged':
+        // Language and compass are applied by glasses-main (setLang / the compass listener);
+        // preferLift is read from the store at routeChosen.
+        return { ok: true };
+    }
+  }
+
+  /** The HUD language (phone Settings → glasses-main): applies to the next frame. */
+  setLang(lang: Lang): void {
+    if (lang === this.lang) return;
+    this.lang = lang;
+    this.deps.log(`lang=${lang}`);
+    this.renderLoop.request(true);
+  }
+
+  /** A phone-compass reading (F17 opt-in; runtime/compass wiring in glasses-main). */
+  onCompass(headingDeg: number, accuracyDeg?: number): void {
+    if (this.lifecycle.hasExited) return;
+    this.dispatch({ type: 'compass', now: this.now(), headingDeg, ...(accuracyDeg !== undefined ? { accuracyDeg } : {}) });
+  }
+
   /** One-shot fix for a pending destination, retried while gpsWait is up. */
   private requestOneShot(): void {
     const place = this.pendingDestination;
@@ -686,6 +793,20 @@ export class RoutexApp {
         setTimeout(() => this.pendingDestination === place && this.requestOneShot(), GPS_WAIT_RETRY_MS);
       }
     });
+  }
+
+  /**
+   * gpsWait abandoned (HUD double-tap or phone Cancel): the destination is dropped without
+   * planning, so no engine transition clears `phonePlan` — it is cleared here. A phone pick goes
+   * back to S1 (it has no S2), a HUD pick to S2.
+   */
+  private dropPendingDestination(): void {
+    const fromPhone = this.phonePlan;
+    this.phonePlan = false;
+    this.cancelGpsWait();
+    this.go({ page: fromPhone ? 'home' : 'destinations' });
+    // The phone's route preview leaves "Waiting for GPS" (no engine step publishes this).
+    this.notifyJourney();
   }
 
   private cancelGpsWait(): void {
@@ -825,7 +946,11 @@ export class RoutexApp {
         const entries = destinationEntries(this.places, this.recents, this.ui.destMode);
         const entry = entries[Math.min(index, entries.length - 1)];
         if (!entry) this.go({ page: 'firstRun' });
-        else this.selectDestination(entry.place);
+        else {
+          // A HUD pick: its S3 double-tap returns to S2, whatever an abandoned phone plan left.
+          this.phonePlan = false;
+          this.selectDestination(entry.place);
+        }
         return;
       }
       case 'endConfirm':
@@ -915,8 +1040,8 @@ export class RoutexApp {
         this.go({ page: 'home' });
         return;
       case 'gpsWait':
-        this.cancelGpsWait();
-        this.go({ page: 'destinations' });
+        // A destination picked on the phone has no S2 to return to (hud-design §8 note, §17).
+        this.dropPendingDestination();
         return;
       case 'endConfirm':
         this.go({ page: 'journey' });
@@ -968,7 +1093,7 @@ export class RoutexApp {
       places: this.places,
       recents: this.recents,
       banner,
-      tmbDate: TMB_DATA_DATE,
+      tmbDate: formatDataDate(DATA_DATES.tmb, this.lang),
       cfg: this.cfg,
     };
   }
@@ -980,7 +1105,7 @@ export class RoutexApp {
   private async compose(): Promise<HudRenderState> {
     let view = this.currentView();
     if (this.deps.decorate) view = await this.deps.decorate(view);
-    let state = renderScreen(view, this.deps.lang, { textOnly: !this.deps.imagesHealthy(), ...(this.deps.sprites ? { sprites: this.deps.sprites } : {}) });
+    let state = renderScreen(view, this.lang, { textOnly: !this.deps.imagesHealthy(), ...(this.deps.sprites ? { sprites: this.deps.sprites } : {}) });
     if (monotonicNow() < this.feedbackUntil) state = withFeedback(state);
     return state;
   }
