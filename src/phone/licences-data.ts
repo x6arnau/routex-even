@@ -65,6 +65,16 @@ export const LICENCE_ENTRIES: readonly LicenceEntry[] = [
     links: [{ href: 'https://www.icgc.cat/en/Tools-and-viewers/Viewers/ContextMaps', label: 'ContextMaps' }],
   },
   {
+    // Map tile fallback (slice 9, map/tiles.ts): used when ICGC tiles fail.
+    id: 'openfreemap',
+    name: 'OpenFreeMap',
+    text: {
+      en: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+      es: 'OpenFreeMap © OpenMapTiles Datos de OpenStreetMap',
+    },
+    links: [{ href: 'https://openfreemap.org/', label: 'openfreemap.org' }],
+  },
+  {
     id: 'osm',
     name: 'OpenStreetMap',
     text: {

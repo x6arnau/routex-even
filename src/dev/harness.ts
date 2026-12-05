@@ -1,7 +1,7 @@
 // Dev harness entry (dev builds only, reached via `if (import.meta.env.DEV) await import(...)`).
 // Reads the dev URL params and returns the overrides glasses-main wires into the runtime:
-// fake clock, mock GPS, fixture providers, seeded places, placeholder map frames and the
-// checkpoint replay. `smoke` and `gallery` take over the whole app and return `handled`.
+// fake clock, mock GPS, fixture providers, seeded places, recorded map tiles (`tiles=fixtures`),
+// failing image sends (`images=fail`) and the checkpoint replay. `smoke` and `gallery` take over the whole app and return `handled`.
 // Slice 7: `seedJourney=<id>` writes a saved journey before boot (dev/seed-journey.ts; its
 // scenario also selects the fixtures when `scenario` is absent) and `sysExitAfter=<s>` feeds a
 // SYSTEM_EXIT_EVENT through the app's own event handler that many real seconds after the first
@@ -10,7 +10,7 @@ import { OsEventTypeList, type EvenAppBridge, type EvenHubEvent } from '@evenrea
 import type { Providers } from '../data/providers';
 import { rlog, rwarn } from '../glasses/log';
 import type { HudCommand } from '../glasses/input';
-import type { HudScreenView } from '../glasses/types';
+import type { TileFetcher } from '../map/tiles';
 import type { Lang } from '../i18n';
 import { MockGps, type MockMode, type TraceFile } from '../location/mock-gps';
 import type { LocationSource } from '../location/types';
@@ -20,7 +20,7 @@ import type { Store } from '../store/storage';
 import { createFakeClock, type FakeClock } from './fake-clock';
 import { createFixtureProviders, FixtureData, loadScenario, loadTrace } from './fixture-client';
 import { parseDevParams, type DevParams } from './params';
-import { withPlaceholderMaps } from './placeholder-map';
+import { fixtureTileFetcher } from './fixture-tiles';
 import { replayScenario } from './scenario-runner';
 import { setPreferLift, updateSettings } from '../store/settings';
 import { devSearch } from './param-store';
@@ -41,7 +41,8 @@ export interface DevOverrides {
   clock: Clock;
   providers?: Providers;
   location?: LocationSource;
-  decorate: (view: HudScreenView) => Promise<HudScreenView>;
+  /** `tiles=fixtures`: recorded tiles instead of ICGC / OpenFreeMap. */
+  tileFetcher?: TileFetcher;
   frozen: boolean;
   imageHealthIgnore: boolean;
   /** Runs after app.start(): checkpoint replay. `emit` feeds a host event to the app (the injected SYSTEM_EXIT). */
@@ -51,30 +52,6 @@ export interface DevOverrides {
 }
 
 export type DevSetup = { handled: true } | DevOverrides;
-
-/** Placeholder map frames, cached per screen/heading mode (they are static drawings). */
-function placeholderDecorator(): (view: HudScreenView) => Promise<HudScreenView> {
-  const cache = new Map<string, HudScreenView>();
-  return async (view) => {
-    let key: string | null = null;
-    if ((view.screen === 'walk' || view.screen === 'approach') && view.minimap && !view.minimap.png) {
-      key = `${view.screen}:${view.headingSource}:${view.minimap.status}`;
-    } else if (view.screen === 'overview' && view.tiles.some((t) => !t.png)) {
-      key = 'overview';
-    }
-    if (!key) return view;
-    let filled = cache.get(key);
-    if (!filled) {
-      filled = await withPlaceholderMaps(view, key);
-      cache.set(key, filled);
-    }
-    if (view.screen === 'overview' && filled.screen === 'overview') return { ...view, tiles: filled.tiles };
-    if ((view.screen === 'walk' || view.screen === 'approach') && (filled.screen === 'walk' || filled.screen === 'approach')) {
-      return { ...view, minimap: filled.minimap };
-    }
-    return view;
-  };
-}
 
 export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang: Lang): Promise<DevSetup> {
   // URL params, over the ones saved by the Settings dev panel (QR sideload).
@@ -159,7 +136,7 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     });
   }
 
-  rlog(`dev harness ${DEV_SENTINEL} scenario=${scenarioId ?? '-'}${params.seedJourney ? ` seedJourney=${params.seedJourney}` : ''} speed=${params.speed} mockGps=${typeof mockMode === 'object' ? mockMode.trace : (mockMode ?? '-')} providers=${providers?.name ?? 'default'}${params.preferLift ? ' preferLift=1' : ''}`);
+  rlog(`dev harness ${DEV_SENTINEL} scenario=${scenarioId ?? '-'}${params.seedJourney ? ` seedJourney=${params.seedJourney}` : ''} speed=${params.speed} mockGps=${typeof mockMode === 'object' ? mockMode.trace : (mockMode ?? '-')} providers=${providers?.name ?? 'default'}${params.preferLift ? ' preferLift=1' : ''} tiles=${params.tilesFixtures ? 'fixtures' : 'live'} images=${params.images}${params.imagesFailN !== undefined ? `:${params.imagesFailN}` : ''}`);
 
   let emitHost: ((event: EvenHubEvent) => void) | null = null;
   let sysExitArmed = false;
@@ -181,7 +158,7 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     clock,
     ...(providers ? { providers } : {}),
     ...(location ? { location } : {}),
-    decorate: placeholderDecorator(),
+    ...(params.tilesFixtures ? { tileFetcher: fixtureTileFetcher() } : {}),
     frozen: params.speed === 0 || !!params.checkpoint,
     imageHealthIgnore: params.imageHealthIgnore,
     afterStart(app, emit) {

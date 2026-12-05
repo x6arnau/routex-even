@@ -33,7 +33,7 @@ async function shot(sim: Automation, ctx: ScenarioContext, name: string, settleM
 }
 
 /** S12 → S1 → S2 recents → S3 → option 1 → S4. Returns the mark after S4. */
-async function startWalk(sim: Automation, ctx: ScenarioContext): Promise<number> {
+export async function startWalk(sim: Automation, ctx: ScenarioContext): Promise<number> {
   await sim.waitForLog(/\[routex\] ready mode=normal lang=(es|en)/, 60_000);
   let mark = await reach(sim, ctx, 'system', 0, 10_000, 'boot');
   mark = await click(sim);

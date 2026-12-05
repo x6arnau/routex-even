@@ -12,8 +12,8 @@ import { HudSession } from '../glasses/session';
 import type { HudScreenView } from '../glasses/types';
 import type { Lang } from '../i18n';
 import { preloadArrowSprites } from '../map/arrows';
+import { galleryMapDecorator } from './gallery-maps';
 import type { DevParams } from './params';
-import { withPlaceholderMaps } from './placeholder-map';
 import { DEV_SENTINEL } from './sentinel';
 
 export async function runGallery(bridge: EvenAppBridge, lang: Lang, params: DevParams): Promise<void> {
@@ -22,6 +22,8 @@ export async function runGallery(bridge: EvenAppBridge, lang: Lang, params: DevP
   const sprites = await preloadArrowSprites();
   const session = new HudSession(bridge, { ignoreImageHealth: params.imageHealthIgnore });
   const views = new Map<number, HudScreenView>();
+  // Real map frames (slice 9) from the espanya-sagrada plan and the recorded tiles.
+  const maps = await galleryMapDecorator();
 
   const startId = params.galleryItem;
   let target = Math.max(0, startId ? items.findIndex((it) => `${it.screen}:${it.variant}` === startId) : 0);
@@ -32,7 +34,7 @@ export async function runGallery(bridge: EvenAppBridge, lang: Lang, params: DevP
     const item = items[i];
     let view = views.get(i);
     if (!view) {
-      view = await withPlaceholderMaps(item.view, `${item.screen}:${item.variant}`);
+      view = await maps(item.view);
       views.set(i, view);
     }
     await session.render(renderScreen(view, lang, { ...item.flags, sprites }));
