@@ -18,7 +18,7 @@ import type { RoutexApp } from '../runtime/app';
 import type { Clock } from '../runtime/clock';
 import type { Store } from '../store/storage';
 import { createFakeClock, type FakeClock } from './fake-clock';
-import { createFixtureProviders, FixtureData, loadScenario, loadTrace } from './fixture-client';
+import { createFixtureProviders, demoAlerts, FixtureData, loadScenario, loadTrace } from './fixture-client';
 import { parseDevParams, type DevParams } from './params';
 import { fixtureTileFetcher } from './fixture-tiles';
 import { replayScenario } from './scenario-runner';
@@ -45,6 +45,11 @@ export interface DevOverrides {
   tileFetcher?: TileFetcher;
   frozen: boolean;
   imageHealthIgnore: boolean;
+  /**
+   * `alerts=demo` with the Worker client (no fixtures): its alerts provider is replaced by the demo
+   * alerts. Fixture providers get them directly.
+   */
+  wrapProviders?(providers: Providers): Providers;
   /** Runs after app.start(): checkpoint replay. `emit` feeds a host event to the app (the injected SYSTEM_EXIT). */
   afterStart(app: RoutexApp, emit: (event: EvenHubEvent) => void): void;
   /** Sees every mapped host command before the app does (arms `sysExitAfter`). */
@@ -105,6 +110,7 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
       ...(params.hold ? { hold: params.hold } : {}),
       ...(params.fail ? { fail: params.fail } : {}),
       offline: params.netOffline,
+      ...(params.alertsDemo ? { alertsDemo: { lang: () => devLang } } : {}),
     });
   }
 
@@ -136,7 +142,7 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     });
   }
 
-  rlog(`dev harness ${DEV_SENTINEL} scenario=${scenarioId ?? '-'}${params.seedJourney ? ` seedJourney=${params.seedJourney}` : ''} speed=${params.speed} mockGps=${typeof mockMode === 'object' ? mockMode.trace : (mockMode ?? '-')} providers=${providers?.name ?? 'default'}${params.preferLift ? ' preferLift=1' : ''} tiles=${params.tilesFixtures ? 'fixtures' : 'live'} images=${params.images}${params.imagesFailN !== undefined ? `:${params.imagesFailN}` : ''}`);
+  rlog(`dev harness ${DEV_SENTINEL} scenario=${scenarioId ?? '-'}${params.seedJourney ? ` seedJourney=${params.seedJourney}` : ''} speed=${params.speed} mockGps=${typeof mockMode === 'object' ? mockMode.trace : (mockMode ?? '-')} providers=${providers?.name ?? 'default'}${params.preferLift ? ' preferLift=1' : ''} tiles=${params.tilesFixtures ? 'fixtures' : 'live'}${params.alertsDemo ? ' alerts=demo' : ''} images=${params.images}${params.imagesFailN !== undefined ? `:${params.imagesFailN}` : ''}`);
 
   let emitHost: ((event: EvenHubEvent) => void) | null = null;
   let sysExitArmed = false;
@@ -156,6 +162,14 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     params,
     lang: devLang,
     clock,
+    ...(params.alertsDemo && !providers
+      ? {
+          wrapProviders: (p: Providers): Providers => ({
+            ...p,
+            alerts: { alerts: async (lines) => ({ data: demoAlerts(clock.now(), devLang).filter((a) => a.lines.some((l) => lines.includes(l))), source: 'merged', fetchedAt: clock.now() }) },
+          }),
+        }
+      : {}),
     ...(providers ? { providers } : {}),
     ...(location ? { location } : {}),
     ...(params.tilesFixtures ? { tileFetcher: fixtureTileFetcher() } : {}),

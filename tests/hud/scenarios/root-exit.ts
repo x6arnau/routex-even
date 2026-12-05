@@ -4,10 +4,14 @@
 import { sleep } from '../lib/automation';
 import { litPixels } from '../lib/png';
 import type { Scenario } from '../run-hud';
+import { NO_WORKER_ALERTS } from './phone';
 
 export const rootExit: Scenario = {
   id: 'root-exit',
   query: () => 'speed=0&seedPlaces=demo',
+  // No fixtures: S1 polls /v1/alerts as soon as it shows (also with the clock frozen), and the
+  // runner starts no Worker, so the Vite proxy answers 502 (no banner; S1 says `Metro: normal`).
+  allowErrors: NO_WORKER_ALERTS,
   async run(sim, ctx) {
     await sim.waitForLog(/\[routex\] ready mode=normal lang=(es|en)/, 30_000);
     await sim.waitForLog(/\[routex\] screen=system:boot gen=1/, 5_000);
