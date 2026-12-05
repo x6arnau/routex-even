@@ -1,21 +1,27 @@
 // Journey state machine (navigation-engine §2): step(state, event) → { state, effects, alerts }.
 // Pure: no SDK, DOM, network, storage or wall clock; every event carries `now`.
 //
-// Implemented transitions (§2.3): #1–6, 12, 13, 15, 17, 18, 19, 19b, 20, 21 (get-off alert),
-// 22–25, 27, 32, plus the §14 departure status (only just / run / missed, hysteresis, silent
-// retarget) in WALK (to a station), AT_STATION and TRANSFER. Everything else is reported as
-// `ignored` with the state unchanged (testing J3). Off-route, reroute, re-plan and restore arrive
-// in later slices.
+// Implemented transitions (§2.3): #1–7, 8 (menu Reroute), 9, 10, 12, 13, 15, 17, 18, 19, 19b,
+// 20, 21 (get-off alert), 22–25, 27, 32, plus the §14 departure status (only just / run /
+// missed, hysteresis, silent retarget) in WALK / REROUTING (to a station), AT_STATION and
+// TRANSFER, the §3.2 smoothing, §4.2 turn-around, §5.5 derived maneuvers, §6 heading and the §8
+// off-route / reroute rules (offroute.ts). Everything else is reported as `ignored` with the
+// state unchanged (testing J3). Re-plan (#8b, #11) and restore arrive in later slices.
 //
 // Leg index convention: WALK / AT_STATION / EXITING point at the walk leg being walked (or about
 // to be walked, in EXITING); WAITING / ON_BOARD / TRANSFER point at the SUBWAY leg being waited
 // for or ridden (in TRANSFER: the next SUBWAY leg; the in-station walk leg, if any, is the one
 // before it).
-import type { Agency, Arrival, Itinerary, LatLon, Leg, StationExit, StopRef, TransferInfo } from '../../shared/types';
+import { pickEntrance, pickExit } from '../../shared/exits';
+import { deriveManeuvers, normalizeManeuvers, straightLineManeuvers, type DerivedEnd } from '../../shared/maneuvers';
+import { decodePolyline } from '../../shared/polyline';
+import type { Agency, Arrival, DataSource, Itinerary, LatLon, Leg, Maneuver, StationExit, StopRef, TransferInfo, WalkRoute } from '../../shared/types';
 import type { ScreenId } from '../glasses/types';
 import { advanceStage, makeAlert, raiseOnce } from './alerts';
 import { DEFAULT_CONFIG, type EngineConfig } from './config';
-import { decodeGeom, haversineM, nearestOnLine, pointAt } from './geo';
+import { bearingAt, decodeGeom, haversineM, nearestOnLine } from './geo';
+import { headingAfterTick, headingFromCompass, headingFromFix } from './heading';
+import { manualRerouteWaitS, nextRerouteAt, offRouteSuppressed, offRouteThreshold, updateOffRoute } from './offroute';
 import {
   acceptFix,
   gpsAfterTick,
@@ -24,9 +30,12 @@ import {
   legModel,
   nextManeuverIndex,
   remainingOnLeg,
+  smoothFix,
   snapProgress,
+  snapWindowed,
   stageFor,
   updatePace,
+  updateTurnAround,
 } from './progress';
 import {
   departureStatus,
@@ -157,7 +166,58 @@ export function isInStationTransfer(itinerary: Itinerary, walkIndex: number, cfg
 
 /** Index of the SUBWAY leg boarded from the current state. */
 export function boardLegIndex(state: JourneyState): number {
-  return state.name === 'AT_STATION' || state.name === 'WALK' ? state.legIndex + 1 : state.legIndex;
+  return state.name === 'AT_STATION' || state.name === 'WALK' || state.name === 'REROUTING' ? state.legIndex + 1 : state.legIndex;
+}
+
+/**
+ * Where a walk leg leads (§8.2 `leg.to`, api-contract §5.1): the chosen entrance on S6, else the
+ * planner's entrance of the next SUBWAY leg, else the leg end (next station or destination).
+ */
+export function walkTarget(state: JourneyState, walkIndex = state.legIndex): LatLon {
+  const leg = legAt(state, walkIndex);
+  const next = legAt(state, walkIndex + 1);
+  if (next?.mode === 'SUBWAY') {
+    if (state.name === 'AT_STATION' && state.legIndex === walkIndex && state.entrance) return state.entrance.location;
+    if (next.entrance) return next.entrance.location;
+  }
+  return leg ? leg.to.location : { lat: 0, lon: 0 };
+}
+
+/** The smoothed position (§3.2), else the last accepted fix. */
+export function currentPosition(state: JourneyState): LatLon | undefined {
+  if (state.smooth) return { lat: state.smooth.lat, lon: state.smooth.lon };
+  const f = state.gps.last;
+  return f ? { lat: f.lat, lon: f.lon } : undefined;
+}
+
+/** How a walk leg ends for derived / adapted maneuvers: a station entrance or the destination. */
+function legEnd(state: JourneyState, walkIndex: number): DerivedEnd {
+  const next = legAt(state, walkIndex + 1);
+  if (next?.mode !== 'SUBWAY') return { type: 'arrive' };
+  const name = next.entrance?.name ?? (state.legIndex === walkIndex ? state.entrance?.name : undefined);
+  return { type: 'enter_station', ...(name ? { street: name } : {}) };
+}
+
+/**
+ * A router's steps for walk leg `walkIndex` (api-contract §5.1): §5.2 normalization (idempotent),
+ * the final `arrive` becomes `enter_station` when the leg ends at a station entrance, and on an
+ * egress leg (not a reroute) the first `depart` becomes `exit_station`.
+ */
+export function adaptWalkSteps(state: JourneyState, walkIndex: number, steps: readonly Maneuver[], points: readonly LatLon[], reroute: boolean): Maneuver[] {
+  const out = normalizeManeuvers(steps, points);
+  const end = legEnd(state, walkIndex);
+  const last = out[out.length - 1];
+  if (end.type === 'enter_station' && last?.type === 'arrive') {
+    out[out.length - 1] = { ...last, type: 'enter_station', ...(end.street ? { street: end.street } : {}) };
+  }
+  const prev = legAt(state, walkIndex - 1);
+  const first = out[0];
+  if (!reroute && prev?.mode === 'SUBWAY' && first?.type === 'depart') {
+    const exitName = prev.exit?.name ?? state.exit?.name;
+    const { direction: _d, ...rest } = first;
+    out[0] = { ...rest, type: 'exit_station', ...(exitName ? { street: exitName } : {}) };
+  }
+  return out;
 }
 
 function linesOf(itineraries: readonly Itinerary[]): string[] {
@@ -185,12 +245,9 @@ export function selectEntrance(state: JourneyState, walkIndex: number, cfg: Engi
   if (board.entrance) return board.entrance;
   const exits = board.from.stationId ? state.stations[board.from.stationId]?.exits : undefined;
   if (!exits?.length) return null;
-  const geom = decodeGeom(walk.geometry);
-  const end = geom.points[geom.points.length - 1];
-  const byEnd = [...exits].sort((a, b) => haversineM(a.location, end) - haversineM(b.location, end) || a.id.localeCompare(b.id));
-  if (haversineM(byEnd[0].location, end) <= cfg.ENTRANCE_MATCH_M) return byEnd[0];
   const user = state.gps.last ? { lat: state.gps.last.lat, lon: state.gps.last.lon } : walk.from.location;
-  return [...exits].sort((a, b) => haversineM(a.location, user) - haversineM(b.location, user) || a.id.localeCompare(b.id))[0];
+  // shared/exits.ts: the same rule the Worker applies when the planner names no entrance.
+  return pickEntrance(decodeGeom(walk.geometry).points, exits, { matchM: cfg.ENTRANCE_MATCH_M, user }) ?? null;
 }
 
 /** §13: `Leg.exit`, else the access nearest the point EXIT_LOOKAHEAD_M along the next walk leg (ties → closer to the destination, then id). */
@@ -201,14 +258,7 @@ export function selectExit(state: JourneyState, walkIndex: number, cfg: EngineCo
   if (ride.exit) return ride.exit;
   const exits = ride.to.stationId ? state.stations[ride.to.stationId]?.exits : undefined;
   if (!exits?.length) return null;
-  const geom = decodeGeom(walk.geometry);
-  const target = pointAt(geom, cfg.EXIT_LOOKAHEAD_M);
-  const dest = walk.to.location;
-  const scored = exits.map((e) => ({ e, d: haversineM(e.location, target) })).sort((a, b) => a.d - b.d);
-  const best = scored[0];
-  const tied = scored.filter((s) => s.d - best.d <= cfg.EXIT_TIE_M);
-  tied.sort((a, b) => haversineM(a.e.location, dest) - haversineM(b.e.location, dest) || a.e.id.localeCompare(b.e.id));
-  return tied[0].e;
+  return pickExit(decodeGeom(walk.geometry).points, exits, { lookaheadM: cfg.EXIT_LOOKAHEAD_M, tieM: cfg.EXIT_TIE_M, dest: walk.to.location }) ?? null;
 }
 
 // ─────────────────────────── Step ───────────────────────────
@@ -245,10 +295,22 @@ function leaveArrived(state: JourneyState, now: number, ctx: Ctx): JourneyState 
 }
 
 /** Pushes a fetchWalk for a walk leg and records its request id (older answers for that leg are dropped). */
-function requestWalk(state: JourneyState, legIndex: number, from: LatLon, to: LatLon, ctx: Ctx): JourneyState {
+function requestWalk(state: JourneyState, legIndex: number, from: LatLon, to: LatLon, ctx: Ctx, reroute = false): JourneyState {
   const requestId = (state.reqSeq ?? 0) + 1;
-  ctx.effects.push({ type: 'fetchWalk', requestId, legIndex, from, to });
+  ctx.effects.push({ type: 'fetchWalk', requestId, legIndex, from, to, ...(reroute ? { reroute: true } : {}) });
   return { ...state, reqSeq: requestId, walkReq: { ...state.walkReq, [String(legIndex)]: requestId } };
+}
+
+function dropWalkReq(state: JourneyState, legIndex: number): JourneyState {
+  const walkReq = { ...state.walkReq };
+  delete walkReq[String(legIndex)];
+  return { ...state, walkReq };
+}
+
+/** The walk leg whose pending /walk request this id answers. */
+function walkReqLeg(state: JourneyState, requestId: number): number | undefined {
+  for (const [key, id] of Object.entries(state.walkReq ?? {})) if (id === requestId) return Number(key);
+  return undefined;
 }
 
 function endJourney(state: JourneyState, now: number, ctx: Ctx): JourneyState {
@@ -258,7 +320,7 @@ function endJourney(state: JourneyState, now: number, ctx: Ctx): JourneyState {
   return next;
 }
 
-/** Enters WALK on `walkIndex` (fresh snapping and stages). */
+/** Enters WALK on `walkIndex` (fresh snapping and stages; off-route and a failed reroute of an earlier leg end). */
 function enterWalk(state: JourneyState, walkIndex: number, now: number, ctx: Ctx): JourneyState {
   const leg = legAt(state, walkIndex);
   let next: JourneyState = {
@@ -267,36 +329,78 @@ function enterWalk(state: JourneyState, walkIndex: number, now: number, ctx: Ctx
     legIndex: walkIndex,
     legStartedAt: now,
     walk: initialProgress(walkIndex),
+    offRoute: undefined,
+    ...(state.reroute ? { reroute: withoutFailure(state.reroute) } : {}),
     target: undefined,
     departure: undefined,
     ride: undefined,
     transferStartedAt: undefined,
     exitingStartedAt: undefined,
   };
-  if (leg && !(leg.steps && leg.steps.length)) {
-    next = requestWalk(next, walkIndex, leg.from.location, leg.to.location, ctx);
+  // The initial /walk, unless one is already in flight for this leg (EXITING asked for it from
+  // the chosen exit, api-contract §5.1: a second request would supersede it from leg.from).
+  if (leg && !(leg.steps && leg.steps.length) && state.walkReq?.[String(walkIndex)] === undefined) {
+    const prev = legAt(state, walkIndex - 1);
+    const from = prev?.mode === 'SUBWAY' ? (state.exit?.location ?? leg.from.location) : leg.from.location;
+    next = requestWalk(next, walkIndex, from, walkTarget(next, walkIndex), ctx);
   }
   next = setMode(next, 'high', ctx);
   // Seed the progress with the last fix so the first frame is right, but only from a fresh fix
   // that lies on the leg: a fix from before going underground (EXITING → WALK) would project
   // anywhere on the leg and, with monotonic progress, stick there (false arrival).
-  const fix = state.gps.last;
-  if (leg && fix && now - fix.at <= ctx.cfg.FIX_MAX_AGE_S * 1000) {
-    const seeded = initialSnap(leg, { lat: fix.lat, lon: fix.lon }, walkIndex);
-    if (seeded.crossTrackM <= Math.max(ctx.cfg.OFFROUTE_MIN_M, fix.accuracyM)) next = { ...next, walk: seeded };
+  if (leg) {
+    const seeded = freshSnap(state, leg, walkIndex, now, ctx.cfg);
+    if (seeded) next = { ...next, walk: seeded };
   }
   return next;
+}
+
+/**
+ * The progress on `leg` from a fresh position that lies on it (smoothed position, else the last
+ * fix, at most FIX_MAX_AGE_S old, within max(OFFROUTE_MIN_M, accuracy) of the line); undefined
+ * otherwise. A position from before going underground must never seed monotonic progress.
+ */
+function freshSnap(state: JourneyState, leg: Leg, walkIndex: number, now: number, cfg: EngineConfig) {
+  const maxAge = cfg.FIX_MAX_AGE_S * 1000;
+  const fix = state.gps.last;
+  const smooth = state.smooth && now - state.smooth.at <= maxAge ? state.smooth : undefined;
+  const pos = smooth ?? (fix && now - fix.at <= maxAge ? fix : undefined);
+  if (!pos) return undefined;
+  const seeded = initialSnap(leg, { lat: pos.lat, lon: pos.lon }, walkIndex);
+  return seeded.crossTrackM <= Math.max(cfg.OFFROUTE_MIN_M, fix?.accuracyM ?? 0) ? seeded : undefined;
+}
+
+/** The reroute record without the P4 `Sin ruta nueva` marker. */
+function withoutFailure(r: NonNullable<JourneyState['reroute']>): NonNullable<JourneyState['reroute']> {
+  const { failedAt: _f, ...rest } = r;
+  return rest;
+}
+
+/** Going underground (WAITING / ON_BOARD): the smoothed position and the derived-course anchor are dropped. */
+function underground(state: JourneyState): JourneyState {
+  if (!state.smooth && !state.heading?.ref) return state;
+  const { ref: _r, ...heading } = state.heading ?? { source: 'none' as const, gpsMoving: false };
+  return { ...state, smooth: undefined, ...(state.heading ? { heading } : {}) };
 }
 
 function initialSnap(leg: Leg, p: LatLon, walkIndex: number) {
   const geom = decodeGeom(leg.geometry);
   const proj = nearestOnLine(geom, geom.proj.toXY(p));
-  return { ...initialProgress(walkIndex), progressM: proj.s, segIndex: proj.segIndex, crossTrackM: proj.d, position: geom.proj.toLatLon(proj.point) };
+  return { ...initialProgress(walkIndex), progressM: proj.s, segIndex: proj.segIndex, crossTrackM: proj.d, position: geom.proj.toLatLon(proj.point), maxM: proj.s, dropM: 0 };
 }
 
 function enterAtStation(state: JourneyState, walkIndex: number, now: number, ctx: Ctx): JourneyState {
   const board = legAt(state, walkIndex + 1);
-  let next: JourneyState = { ...state, name: 'AT_STATION', legIndex: walkIndex };
+  // Off-route, a failed reroute and turn-around do not apply in AT_STATION (§8.1): they end
+  // here, or S6 would keep the S4 direct-bearing presentation (hud-design §11 P4).
+  let next: JourneyState = {
+    ...state,
+    name: 'AT_STATION',
+    legIndex: walkIndex,
+    offRoute: undefined,
+    ...(state.reroute ? { reroute: withoutFailure(state.reroute) } : {}),
+    ...(state.walk ? { walk: { ...state.walk, turnAround: false } } : {}),
+  };
   next = { ...next, entrance: selectEntrance(next, walkIndex, ctx.cfg) };
   if (board) {
     ctx.effects.push({
@@ -328,7 +432,7 @@ function enterWaiting(state: JourneyState, subwayIndex: number, now: number, ctx
   const found = carried ? { legIndex: subwayIndex, at: carried.at, realtime: carried.realtime, locked: true } : targetFor(subwayIndex, leg, entry?.arrivals, now, now);
   const target = found ? { ...found, locked: true } : undefined;
   let next: JourneyState = {
-    ...state,
+    ...underground(state),
     name: 'WAITING',
     legIndex: subwayIndex,
     legStartedAt: now,
@@ -348,7 +452,7 @@ function enterOnBoard(state: JourneyState, now: number, boarded: 'assumed' | 'co
   const t0 = boarded === 'assumed' && state.target ? state.target.at : now;
   ctx.effects.push({ type: 'stopRealtime', key: realtimeKey(state.legIndex, leg) });
   let next: JourneyState = {
-    ...state,
+    ...underground(state),
     name: 'ON_BOARD',
     legStartedAt: now,
     ride: { legIndex: state.legIndex, t0, deltaMs: 0, boarded, boardedAt: now, getOffFired: false, getReadyFired: false },
@@ -391,7 +495,7 @@ function alight(state: JourneyState, now: number, ctx: Ctx): JourneyState {
   let s: JourneyState = { ...state, name: 'EXITING', legIndex: walkIndex, legStartedAt: now, exitingStartedAt: now, ride: undefined, target: undefined };
   s = { ...s, exit: selectExit(s, walkIndex, ctx.cfg) };
   if (!(next.steps && next.steps.length)) {
-    s = requestWalk(s, walkIndex, s.exit?.location ?? next.from.location, next.to.location, ctx);
+    s = requestWalk(s, walkIndex, s.exit?.location ?? next.from.location, walkTarget(s, walkIndex), ctx);
   }
   s = setMode(s, 'high', ctx);
   ctx.effects.push({ type: 'persist' });
@@ -482,7 +586,7 @@ export interface DepartureInputs {
 
 /** What §14.1 needs in WALK (next leg SUBWAY), AT_STATION and TRANSFER; undefined elsewhere. */
 export function departureInputs(state: JourneyState, now: number, cfg: EngineConfig): DepartureInputs | undefined {
-  if (state.name === 'WALK' || state.name === 'AT_STATION') {
+  if (state.name === 'WALK' || state.name === 'REROUTING' || state.name === 'AT_STATION') {
     const walk = legAt(state);
     const board = legAt(state, state.legIndex + 1);
     if (!walk || walk.mode !== 'WALK' || board?.mode !== 'SUBWAY') return undefined;
@@ -688,32 +792,68 @@ function onBoardCorrection(state: JourneyState, key: string, arrivals: readonly 
   return { ...state, ride: { ...ride, deltaMs: ride.deltaMs + Math.round(step) } };
 }
 
+const WALKING_STATES: readonly JourneyStateName[] = ['WALK', 'REROUTING', 'AT_STATION', 'EXITING'];
+
 function handleFix(state: JourneyState, event: Extract<EngineEvent, { type: 'fix' }>, ctx: Ctx): JourneyState {
-  const verdict = acceptFix(event.fix, state.gps, event.now, ctx.cfg);
+  const cfg = ctx.cfg;
+  const now = event.now;
+  const verdict = acceptFix(event.fix, state.gps, now, cfg);
   let next: JourneyState = { ...state, gps: verdict.gps };
   if (verdict.quality === 'rejected') return next;
   const fix = verdict.fix;
-  const pos = { lat: fix.lat, lon: fix.lon };
+  const raw = { lat: fix.lat, lon: fix.lon };
   const good = verdict.quality === 'good';
+  const walking = WALKING_STATES.includes(next.name);
+  // §3.2: the smoothed position drives snapping, off-route and the reroute origin; the raw fix
+  // only the arrival radius (no smoothing lag at the door).
+  const prevSmooth = state.smooth;
+  if (walking) next = { ...next, smooth: smoothFix(prevSmooth, fix, cfg, verdict.jumped === true) };
+  const pos = walking && next.smooth ? { lat: next.smooth.lat, lon: next.smooth.lon } : raw;
   // §3.3 pace: good fixes of the walking states only (a fix on board would measure the train).
-  if (good && (next.name === 'WALK' || next.name === 'REROUTING' || next.name === 'AT_STATION' || next.name === 'EXITING')) {
-    next = { ...next, pace: updatePace(next.pace, fix, ctx.cfg) };
-  }
+  if (good && walking) next = { ...next, pace: updatePace(next.pace, fix, cfg) };
+  // §6 heading from good fixes of the walking states.
+  if (good && walking) next = { ...next, heading: headingFromFix(next.heading, fix, pos, next.pace?.v, cfg) };
 
-  if (next.name === 'WALK' || next.name === 'AT_STATION') {
+  if (next.name === 'WALK' || next.name === 'REROUTING' || next.name === 'AT_STATION') {
     const leg = legAt(next);
     if (!leg || leg.mode !== 'WALK') return next;
-    const model = legModel(leg, ctx.cfg);
-    const walk = snapProgress(model.geom, pos, next.walk ?? initialProgress(next.legIndex), fix.accuracyM, ctx.cfg);
+    const model = legModel(leg, cfg);
+    const prevWalk = next.walk ?? initialProgress(next.legIndex);
+    let walk = snapProgress(model.geom, pos, prevWalk, fix.accuracyM, cfg);
+    const onRoute = walk.crossTrackM <= offRouteThreshold(fix.accuracyM, cfg);
+    if (next.name !== 'AT_STATION') {
+      // §4.2 backward walk / §6 wrong way → "Turn around".
+      const heading = next.heading;
+      const course = heading?.course && heading.course.at === fix.at ? heading.course.deg : undefined;
+      const movedM = prevSmooth ? haversineM(prevSmooth, pos) : 0;
+      const was = prevWalk.turnAround === true;
+      walk = updateTurnAround(
+        walk,
+        { good, onRoute, gpsCourse: heading?.source === 'gps', ...(course !== undefined ? { courseDeg: course } : {}), routeDeg: bearingAt(model.geom, walk.progressM), movedM, prevDropM: prevWalk.dropM ?? 0 },
+        cfg,
+      );
+      if (walk.turnAround && !was) ctx.alerts.push(makeAlert({ id: `turn:${next.legIndex}:${now}`, kind: 'turn_around', legIndex: next.legIndex }, now));
+    }
     next = { ...next, walk };
     const remaining = remainingOnLeg(model.geom, walk.progressM);
 
-    if (good) {
-      const mi = nextManeuverIndex(model.maneuvers, walk.progressM, ctx.cfg);
+    // §8.1 off-route (WALK / REROUTING only; AT_STATION converges on the entrance). `d` is the
+    // raw fix's cross-track around the snapped progress: the hold time is the noise filter, and
+    // the smoothed position (Q = 2 m²/s) would need ~15 s to show a 30 m sideways step.
+    const wasOff = next.offRoute?.off === true;
+    if (next.name !== 'AT_STATION') {
+      const suppressed = offRouteSuppressed(raw, next.itinerary?.legs ?? [], next.legIndex, cfg);
+      const rawD = snapWindowed(model.geom, raw, walk, cfg).d;
+      next = { ...next, offRoute: updateOffRoute(next.offRoute, { now, crossTrackM: rawD, accuracyM: fix.accuracyM, good, suppressed, backM: walk.dropM ?? 0 }, cfg) };
+      next = clearRerouteFailure(next, now, cfg);
+    }
+
+    if (good && next.name !== 'REROUTING') {
+      const mi = nextManeuverIndex(model.maneuvers, walk.progressM, cfg);
       if (mi >= 0) {
         const m = model.maneuvers[mi];
-        const stage = stageFor(m.alongM - walk.progressM, fix.speed, ctx.cfg);
-        const adv = advanceStage(next, next.legIndex, m.index, stage, event.now);
+        const stage = stageFor(m.alongM - walk.progressM, fix.speed, cfg);
+        const adv = advanceStage(next, next.legIndex, m.index, stage, now);
         next = adv.state;
         if (adv.alert) ctx.alerts.push(adv.alert);
       }
@@ -724,38 +864,178 @@ function handleFix(state: JourneyState, event: Extract<EngineEvent, { type: 'fix
     const nextLeg = legAt(next, next.legIndex + 1);
 
     if (next.name === 'WALK' && isLast && good) {
-      // #13 Arrival (§15): 2 consecutive good fixes.
+      // #13 Arrival (§15): 2 consecutive good fixes; the raw fix for the radius.
       const dest = leg.to.location;
-      const radius = Math.max(ctx.cfg.ARRIVAL_RADIUS_M, Math.min(fix.accuracyM, ctx.cfg.ARRIVAL_ACCURACY_CAP_M));
-      const hit =
-        remaining <= ctx.cfg.ARRIVAL_RADIUS_M ||
-        haversineM(pos, dest) <= radius ||
-        walk.progressM >= model.geom.length - ctx.cfg.ARRIVAL_END_SLACK_M;
+      const radius = Math.max(cfg.ARRIVAL_RADIUS_M, Math.min(fix.accuracyM, cfg.ARRIVAL_ACCURACY_CAP_M));
+      const hit = remaining <= cfg.ARRIVAL_RADIUS_M || haversineM(raw, dest) <= radius || walk.progressM >= model.geom.length - cfg.ARRIVAL_END_SLACK_M;
       const hits = hit ? walk.arrivalHits + 1 : 0;
       next = { ...next, walk: { ...walk, arrivalHits: hits } };
-      if (hits >= ctx.cfg.ARRIVAL_CONFIRM_FIXES) return arrive(next, event.now, ctx);
+      if (hits >= cfg.ARRIVAL_CONFIRM_FIXES) return arrive(next, now, ctx);
     }
-    if (next.name === 'WALK' && nextLeg?.mode === 'SUBWAY' && remaining <= ctx.cfg.APPROACH_M) {
-      return enterAtStation(next, next.legIndex, event.now, ctx); // #12
+    if (next.name === 'WALK' && nextLeg?.mode === 'SUBWAY' && remaining <= cfg.APPROACH_M) {
+      return enterAtStation(next, next.legIndex, now, ctx); // #12
     }
-    if (next.name === 'AT_STATION' && remaining > ctx.cfg.APPROACH_EXIT_M) {
+    if (next.name === 'AT_STATION' && remaining > cfg.APPROACH_EXIT_M) {
       // #14 (cheap and symmetric to #12): left the station area.
       if (nextLeg) ctx.effects.push({ type: 'stopRealtime', key: realtimeKey(next.legIndex + 1, nextLeg) });
-      return { ...next, name: 'WALK' };
+      return { ...next, name: 'WALK', offRoute: undefined };
     }
+    if (next.name === 'REROUTING' && wasOff && next.offRoute?.off === false && next.reroute?.manual !== true) {
+      return cancelReroute(next, now); // O5: back on route before the new route came
+    }
+    if (next.name === 'WALK') return maybeReroute(next, now, ctx); // #7
     return next;
   }
 
   if (next.name === 'EXITING') {
     // #25: a good fix near the exit or the walk leg.
     const leg = legAt(next);
-    if (!leg || fix.accuracyM > ctx.cfg.EXIT_FIX_ACCURACY_M) return next;
-    const nearExit = next.exit ? haversineM(pos, next.exit.location) <= ctx.cfg.EXIT_RADIUS_M : false;
+    if (!leg || fix.accuracyM > cfg.EXIT_FIX_ACCURACY_M) return next;
+    const nearExit = next.exit ? haversineM(raw, next.exit.location) <= cfg.EXIT_RADIUS_M : false;
     const geom = decodeGeom(leg.geometry);
-    const nearLeg = nearestOnLine(geom, geom.proj.toXY(pos)).d <= ctx.cfg.EXIT_RADIUS_M;
-    if (nearExit || nearLeg) return exitToWalk(next, event.now, ctx);
+    const nearLeg = nearestOnLine(geom, geom.proj.toXY(raw)).d <= cfg.EXIT_RADIUS_M;
+    if (nearExit || nearLeg) return exitToWalk(next, now, ctx);
   }
   return next;
+}
+
+// ─────────────────────────── §8 Reroute (#7–#10) ───────────────────────────
+
+/** #7: off-route held and the rate limit / back-off allows it → REROUTING with a new /walk. */
+function maybeReroute(state: JourneyState, now: number, ctx: Ctx): JourneyState {
+  if (state.name !== 'WALK' || state.offRoute?.off !== true) return state;
+  if (now < nextRerouteAt(state.reroute, ctx.cfg)) return state;
+  return startReroute(state, now, ctx, false);
+}
+
+/** WALK → REROUTING: `fetchWalk(from = smoothed position, to = leg target)` (§8.2). */
+function startReroute(state: JourneyState, now: number, ctx: Ctx, manual: boolean): JourneyState {
+  const from = currentPosition(state);
+  const leg = legAt(state);
+  if (!from || !leg || leg.mode !== 'WALK') return state;
+  const prev = state.reroute ?? { failures: 0, count: 0 };
+  let next = requestWalk(state, state.legIndex, from, walkTarget(state), ctx, true);
+  const { failedAt: _f, ...rest } = prev;
+  next = { ...next, name: 'REROUTING', reroute: { ...rest, lastAt: now, pendingSince: now, manual, count: prev.count + 1 } };
+  if (!manual) ctx.alerts.push(makeAlert({ id: `offroute:${prev.count + 1}`, kind: 'off_route', legIndex: state.legIndex, data: { n: prev.count + 1 } }, now));
+  return next;
+}
+
+/** O5: back on route before the answer → WALK on the old leg; the late answer is dropped. */
+function cancelReroute(state: JourneyState, _now: number): JourneyState {
+  const r = state.reroute ?? { failures: 0, count: 0 };
+  const { pendingSince: _p, manual: _m, ...rest } = r;
+  return deriveIfMissing({ ...dropWalkReq(state, state.legIndex), name: 'WALK', reroute: rest }, state.legIndex);
+}
+
+/** #10: /walk failed or timed out → WALK on the old leg, direct-bearing arrow, back-off. */
+function failReroute(state: JourneyState, now: number, code: string, ctx: Ctx): JourneyState {
+  const r = state.reroute ?? { failures: 0, count: 0 };
+  const { pendingSince: _p, manual: _m, ...rest } = r;
+  ctx.alerts.push(makeAlert({ id: `reroutefail:${now}`, kind: 'reroute_failed', legIndex: state.legIndex, data: { code } }, now));
+  return deriveIfMissing({ ...dropWalkReq(state, state.legIndex), name: 'WALK', reroute: { ...rest, failures: r.failures + 1, failedAt: now } }, state.legIndex);
+}
+
+/**
+ * §5.5 / ADR-008 third tier: a walk leg still without steps gets turns derived from its shape.
+ * Used when its initial /walk failed, and when a reroute that superseded (aborted) that initial
+ * request ends without a route (failed, timed out or cancelled), so the leg is never left bare.
+ */
+function deriveIfMissing(state: JourneyState, legIndex: number): JourneyState {
+  const it = state.itinerary;
+  const leg = it?.legs[legIndex];
+  if (!it || !leg || leg.mode !== 'WALK' || (leg.steps && leg.steps.length)) return state;
+  const points = decodePolyline(leg.geometry, 6);
+  const end = legEnd(state, legIndex);
+  const steps = points.length >= 2 ? deriveManeuvers(points, end) : straightLineManeuvers(leg.from.location, leg.to.location, end);
+  const legs = it.legs.map((l, i) => (i === legIndex ? { ...l, steps } : l));
+  return { ...state, itinerary: { ...it, legs }, derivedLegs: { ...state.derivedLegs, [String(legIndex)]: true } };
+}
+
+/** The P4 `Sin ruta nueva` state ends once back on route, REROUTE_FAILED_SHOW_S after the failure. */
+function clearRerouteFailure(state: JourneyState, now: number, cfg: EngineConfig): JourneyState {
+  const r = state.reroute;
+  if (r?.failedAt === undefined || state.offRoute?.off === true || now - r.failedAt < cfg.REROUTE_FAILED_SHOW_S * 1000) return state;
+  const { failedAt: _f, ...rest } = r;
+  return { ...state, reroute: rest };
+}
+
+/**
+ * A /walk answer for walk leg `legIndex` (#4 initial fetch, #9 reroute): geometry + adapted steps
+ * replace the leg; that leg's maneuver stages start over; snapping restarts from the current
+ * position. A reroute also re-times the leg from now (plan speed of the new route).
+ */
+function applyWalkRoute(state: JourneyState, legIndex: number, route: WalkRoute, source: DataSource | undefined, now: number, ctx: Ctx): JourneyState {
+  const it = state.itinerary as Itinerary;
+  const reroute = state.name === 'REROUTING' && state.legIndex === legIndex;
+  const points = decodePolyline(route.geometry, 6);
+  const steps = adaptWalkSteps(state, legIndex, route.steps, points, reroute);
+  const legs = it.legs.map((l, i) =>
+    i === legIndex
+      ? {
+          ...l,
+          geometry: route.geometry,
+          steps,
+          distanceM: route.distanceM,
+          ...(reroute ? { start: now, end: now + Math.max(1, Math.round(route.durationS)) * 1000 } : {}),
+        }
+      : l,
+  );
+  const derivedLegs = { ...state.derivedLegs };
+  if (source === 'derived') derivedLegs[String(legIndex)] = true;
+  else delete derivedLegs[String(legIndex)];
+  // New steps: the maneuver stages of that leg start over (#9).
+  const prefix = `m:${legIndex}:`;
+  const announced = Object.fromEntries(Object.entries(state.announced).filter(([id]) => !id.startsWith(prefix)));
+  let next: JourneyState = { ...dropWalkReq(state, legIndex), itinerary: { ...it, legs }, announced, derivedLegs };
+  if (state.legIndex === legIndex && state.walk) {
+    // Re-snap only from a fresh position on the new line (as on entering WALK): a stale one,
+    // e.g. the last smoothed point before going underground, would stick the monotonic progress
+    // anywhere on the leg (false arrival, or a reroute loop).
+    const seeded = freshSnap(state, legs[legIndex], legIndex, now, ctx.cfg);
+    next = { ...next, walk: seeded ?? initialProgress(legIndex), offRoute: undefined };
+  }
+  if (reroute) {
+    const r = state.reroute ?? { failures: 0, count: 0 };
+    const { pendingSince: _p, manual: _m, failedAt: _f, ...rest } = r;
+    // legStartedAt: the walk on the new geometry starts now (the dev mock walker follows it).
+    next = { ...next, name: 'WALK', legStartedAt: now, reroute: { ...rest, failures: 0 } };
+    ctx.effects.push({ type: 'persist' });
+  }
+  return next;
+}
+
+/** /walk failed (#10 for a reroute; for an initial fetch the §5.5 derived maneuvers, ADR-008 third tier). */
+function handleWalkError(state: JourneyState, event: Extract<EngineEvent, { type: 'walkError' }>, ctx: Ctx): StepResult | JourneyState {
+  const legIndex = walkReqLeg(state, event.requestId);
+  const it = state.itinerary;
+  if (legIndex === undefined || !it) return ignore(state, event);
+  if (state.name === 'REROUTING' && state.legIndex === legIndex) return failReroute(state, event.now, event.code, ctx);
+  return deriveIfMissing(dropWalkReq(state, legIndex), legIndex);
+}
+
+/** #8 menu Reroute in WALK: now (skips the 4 s hold) unless within REROUTE_MANUAL_MIN_S of the last one. */
+function handleMenuReroute(state: JourneyState, event: EngineEvent, ctx: Ctx): StepResult | JourneyState {
+  if (state.name !== 'WALK') return ignore(state, event);
+  const wait = manualRerouteWaitS(state.reroute, event.now, ctx.cfg);
+  if (wait > 0) {
+    ctx.alerts.push(makeAlert({ id: `reroutewait:${event.now}`, kind: 'reroute_wait', legIndex: state.legIndex, data: { n: wait } }, event.now));
+    return state;
+  }
+  const next = startReroute(state, event.now, ctx, true);
+  return next === state ? ignore(state, event) : next;
+}
+
+/** §5.3 long press: re-show the current instruction (no state change). */
+function handleRepeat(state: JourneyState, event: EngineEvent, ctx: Ctx): StepResult | JourneyState {
+  if (state.name !== 'WALK' && state.name !== 'REROUTING' && state.name !== 'AT_STATION') return ignore(state, event);
+  const leg = legAt(state);
+  if (!leg || leg.mode !== 'WALK') return ignore(state, event);
+  const model = legModel(leg, ctx.cfg);
+  const mi = nextManeuverIndex(model.maneuvers, state.walk?.progressM ?? 0, ctx.cfg);
+  const m = mi >= 0 ? model.maneuvers[mi] : undefined;
+  ctx.alerts.push(makeAlert({ id: `repeat:${event.now}`, kind: 'repeat', legIndex: state.legIndex, ...(m ? { maneuverIndex: m.index } : {}) }, event.now));
+  return state;
 }
 
 function exitToWalk(state: JourneyState, now: number, ctx: Ctx): JourneyState {
@@ -767,6 +1047,8 @@ function exitToWalk(state: JourneyState, now: number, ctx: Ctx): JourneyState {
 
 function handleTick(state: JourneyState, now: number, ctx: Ctx): JourneyState {
   let next: JourneyState = { ...state, gps: gpsAfterTick(state.gps, now, ctx.cfg) };
+  const heading = headingAfterTick(next.heading, now, ctx.cfg);
+  if (heading !== next.heading) next = { ...next, ...(heading ? { heading } : {}) };
   switch (next.name) {
     case 'WALK': {
       // #12 on tick as well (e.g. a reroute shortened the leg).
@@ -776,6 +1058,15 @@ function handleTick(state: JourneyState, now: number, ctx: Ctx): JourneyState {
         const remaining = remainingOnLeg(decodeGeom(leg.geometry), next.walk.progressM);
         if (remaining <= ctx.cfg.APPROACH_M) return enterAtStation(next, next.legIndex, now, ctx);
       }
+      // §8.2: still off route when the cooldown ends → request again (not while the GPS is lost).
+      next = clearRerouteFailure(next, now, ctx.cfg);
+      if (next.gps.state !== 'lost') return maybeReroute(next, now, ctx);
+      return next;
+    }
+    case 'REROUTING': {
+      // #10 timeout: back to WALK on the old leg; a late answer is dropped.
+      const since = next.reroute?.pendingSince;
+      if (since !== undefined && now - since >= ctx.cfg.REROUTE_TIMEOUT_S * 1000) return failReroute(next, now, 'TIMEOUT', ctx);
       return next;
     }
     case 'WAITING':
@@ -821,6 +1112,9 @@ function handleRouteChosen(state: JourneyState, event: Extract<EngineEvent, { ty
     entrance: undefined,
     exit: undefined,
     walkReq: undefined,
+    offRoute: undefined,
+    reroute: undefined,
+    derivedLegs: undefined,
   };
   for (const stationId of stationIdsOf(chosen)) ctx.effects.push({ type: 'fetchStationData', stationId });
   ctx.effects.push({ type: 'pollAlerts', lines: linesOf([chosen]) });
@@ -1026,6 +1320,10 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
         out = handleNextTrain(base, now, ctx); // #19, #19b, #20
         break;
       }
+      if (event.itemID === 2 && state.name === 'WALK') {
+        out = handleMenuReroute(base, event, ctx); // #8 (re-plan #8b: slice 10)
+        break;
+      }
       return ignore(state, event);
     case 'stationData':
       out = handleStationData(base, event, ctx);
@@ -1038,26 +1336,26 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
       out = { ...base, serviceAlerts: event.alerts };
       break;
     case 'walkResult': {
-      // Initial /walk for a leg without steps (#4): replace geometry + steps of that leg. Only
-      // the answer to the pending request for that leg (not one from an earlier itinerary).
+      // #4 initial /walk for a leg without steps, #9 reroute: only the answer to the pending
+      // request for that leg (not one from an earlier itinerary or a cancelled reroute).
       const it = state.itinerary;
       const leg = it?.legs[event.legIndex];
-      const key = String(event.legIndex);
-      if (!it || !leg || leg.mode !== 'WALK' || state.walkReq?.[key] !== event.requestId) return ignore(state, event);
-      const legs = it.legs.map((l, i) =>
-        i === event.legIndex ? { ...l, geometry: event.route.geometry, steps: event.route.steps, distanceM: event.route.distanceM } : l,
-      );
-      const walkReq = { ...state.walkReq };
-      delete walkReq[key];
-      // New steps: the maneuver stages of that leg start over (#9).
-      const prefix = `m:${event.legIndex}:`;
-      const announced = Object.fromEntries(Object.entries(state.announced).filter(([id]) => !id.startsWith(prefix)));
-      out = { ...base, itinerary: { ...it, legs }, walkReq, announced };
-      if (state.legIndex === event.legIndex && state.walk) out = { ...out, walk: initialProgress(event.legIndex) };
+      if (!it || !leg || leg.mode !== 'WALK' || state.walkReq?.[String(event.legIndex)] !== event.requestId) return ignore(state, event);
+      out = applyWalkRoute(base, event.legIndex, event.route, event.source, now, ctx);
       break;
     }
+    case 'walkError':
+      out = handleWalkError(base, event, ctx);
+      break;
+    case 'compass':
+      if (!isActive(state.name)) return ignore(state, event);
+      out = { ...base, heading: headingFromCompass(base.heading, event.headingDeg, event.accuracyDeg, now, cfg) };
+      break;
+    case 'repeat':
+      out = handleRepeat(base, event, ctx);
+      break;
     default:
-      // compass, walkError, repeat, restore, resumeGap: later slices.
+      // restore, resumeGap: slice 7.
       return ignore(state, event);
   }
 

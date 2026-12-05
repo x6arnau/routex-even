@@ -1,6 +1,8 @@
-// Location processing and walking progress (navigation-engine §3.1, §4, §5.1, §5.3).
-// Pure functions over plain data. Kalman smoothing, turn-around and off-route come in slice 5;
-// this slice snaps the raw (accepted) fix.
+// Location processing and walking progress (navigation-engine §3.1–§3.3, §4, §5.1, §5.3).
+// Pure functions over plain data: fix acceptance, the §3.2 Kalman-lite smoothing (the smoothed
+// position is what gets snapped), monotonic along-route snapping with a backtrack tolerance, the
+// "turn around" detection (§4.2 backward walk, §6 wrong-way course), pace and maneuver stages.
+// Off-route hysteresis lives in offroute.ts, heading selection in heading.ts.
 import type { LatLon, Leg, Maneuver } from '../../shared/types';
 import type { EngineConfig } from './config';
 import {
@@ -8,16 +10,19 @@ import {
   distXY,
   haversineM,
   nearestOnLine,
+  projection,
   projectOnSegment,
+  signedDeltaDeg,
   type LineGeom,
   type SegmentProjection,
 } from './geo';
-import type { AcceptedFix, Fix, GpsStatus, PaceState, WalkProgress } from './types';
+import type { AcceptedFix, Fix, GpsStatus, PaceState, SmoothedPosition, WalkProgress } from './types';
 
 // ─────────────────────────── §3.1 Fix acceptance ───────────────────────────
 
 export type FixVerdict =
-  | { quality: 'good' | 'degraded'; fix: AcceptedFix; gps: GpsStatus }
+  /** `jumped`: accepted only because JUMP_CONFIRM_FIXES agreeing fixes confirmed a jump (smoothing resets). */
+  | { quality: 'good' | 'degraded'; fix: AcceptedFix; gps: GpsStatus; jumped?: boolean }
   | { quality: 'rejected'; reason: 'invalid' | 'order' | 'stale' | 'accuracy' | 'jump'; gps: GpsStatus };
 
 export function acceptFix(fix: Fix, gps: GpsStatus, now: number, cfg: EngineConfig): FixVerdict {
@@ -45,6 +50,7 @@ export function acceptFix(fix: Fix, gps: GpsStatus, now: number, cfg: EngineConf
 
   // Jump check against the last good fix (§3.1): distance not explained by both accuracies.
   const prev = gps.lastGood;
+  let jumped = false;
   if (prev) {
     const dt = Math.max(0.001, (at - prev.at) / 1000);
     const unexplained = haversineM(prev, accepted) - prev.accuracyM - accuracyM;
@@ -55,6 +61,7 @@ export function acceptFix(fix: Fix, gps: GpsStatus, now: number, cfg: EngineConf
       if (count < cfg.JUMP_CONFIRM_FIXES) {
         return { quality: 'rejected', reason: 'jump', gps: { ...gps, jumpRun: { lat, lon, count } } };
       }
+      jumped = true;
     }
   }
 
@@ -63,7 +70,40 @@ export function acceptFix(fix: Fix, gps: GpsStatus, now: number, cfg: EngineConf
     last: accepted,
     lastGood: quality === 'good' ? accepted : gps.lastGood,
   };
-  return { quality, fix: accepted, gps: next };
+  return { quality, fix: accepted, gps: next, ...(jumped ? { jumped: true } : {}) };
+}
+
+// ─────────────────────────── §3.2 Smoothing ───────────────────────────
+
+/**
+ * Kalman-lite per axis in local metres (§3.2): P_pred = P + Q·dt, K = P_pred / (P_pred + σ²),
+ * σ = max(accuracy, 3 m), x += K·(z − x), P = (1 − K)·P_pred. Reset to the raw fix on the first
+ * fix, after a gap > SMOOTH_RESET_S or a confirmed jump.
+ *
+ * Prediction (implementation note): when the fix reports a speed and a course, the estimate is
+ * first moved `speed · dt` along that course (constant velocity). Without it a position-only
+ * filter trails a walker by ~9 m at 1.4 m/s (K ≈ 0.13 at 10 m accuracy), which would fire the
+ * maneuver stages late; without a course the filter is position-only, as in the formula.
+ */
+export function smoothFix(prev: SmoothedPosition | undefined, fix: AcceptedFix, cfg: EngineConfig, reset = false): SmoothedPosition {
+  const sigma = Math.max(fix.accuracyM, cfg.KALMAN_MIN_SIGMA_M);
+  const r2 = sigma * sigma;
+  const dt = prev ? (fix.at - prev.at) / 1000 : Infinity;
+  if (!prev || reset || !(dt > 0) || dt > cfg.SMOOTH_RESET_S) return { lat: fix.lat, lon: fix.lon, varM2: r2, at: fix.at };
+  const local = projection(prev);
+  let px = 0;
+  let py = 0;
+  if (fix.speed !== undefined && fix.speed > 0 && fix.heading !== undefined) {
+    const d = Math.min(fix.speed, cfg.MAX_WALK_SPEED_MPS) * dt;
+    const rad = (fix.heading * Math.PI) / 180;
+    px = d * Math.sin(rad);
+    py = d * Math.cos(rad);
+  }
+  const pPred = prev.varM2 + cfg.KALMAN_Q_M2_PER_S * dt;
+  const k = pPred / (pPred + r2);
+  const [zx, zy] = local.toXY(fix);
+  const out = local.toLatLon([px + k * (zx - px), py + k * (zy - py)]);
+  return { lat: out.lat, lon: out.lon, varM2: (1 - k) * pPred, at: fix.at };
 }
 
 /** `lost` when no good fix arrived for FIX_LOST_S (§3.1). */
@@ -220,14 +260,56 @@ export function snapProgress(geom: LineGeom, p: LatLon, prev: WalkProgress, accu
   }
   const jumped = chosen !== windowed;
   const progressM = jumped ? chosen.s : monotonicProgress(prev.progressM, chosen.s, cfg);
+  // Peak for the backward-walk check (§4.2): good fixes only; a confirmed full-search jump moves it.
+  const peak = prev.maxM ?? prev.progressM;
+  const maxM = jumped ? chosen.s : accuracyM <= cfg.FIX_MAX_ACCURACY_M ? Math.max(peak, chosen.s) : peak;
   return {
     ...prev,
     progressM,
     segIndex: chosen.segIndex,
     crossTrackM: chosen.d,
     position: geom.proj.toLatLon(chosen.point),
+    maxM,
+    dropM: Math.max(0, maxM - chosen.s),
     ...(jump ? { jump } : { jump: undefined }),
   };
+}
+
+export interface TurnAroundInput {
+  /** Good fix (degraded fixes never change the flag). */
+  good: boolean;
+  /** Cross-track within the off-route threshold. */
+  onRoute: boolean;
+  /** Heading source is the GPS course (§6 wrong-way rule only then). */
+  gpsCourse: boolean;
+  /** Raw GPS course of this fix, if moving. */
+  courseDeg?: number;
+  /** Route bearing at the snapped progress. */
+  routeDeg: number;
+  /** Metres moved since the previous smoothed position. */
+  movedM: number;
+  /** dropM of the previous fix (a backward walk keeps the drop growing). */
+  prevDropM: number;
+}
+
+/**
+ * "Turn around" (P4 `Da la vuelta`, uturn arrow), no reroute by itself:
+ * - §4.2 backward walk: on-route, the raw snapped progress is ≥ TURN_AROUND_DROP_M (20 m) below
+ *   its peak and still falling (within 1 m of noise) on 2 consecutive good fixes;
+ * - §6 wrong way: with the GPS course as heading source, the course is > WRONG_WAY_DEG (120°)
+ *   off the route bearing for WRONG_WAY_M (10 m) walked.
+ * It clears as soon as neither holds (the user turned). Past TURN_AROUND_REROUTE_M (30 m) the
+ * off-route path takes over (offroute.ts `walkingBack`).
+ */
+export function updateTurnAround(walk: WalkProgress, inp: TurnAroundInput, cfg: EngineConfig): WalkProgress {
+  if (!inp.good) return walk;
+  const drop = walk.dropM ?? 0;
+  const falling = drop >= inp.prevDropM - 1;
+  const backFixes = inp.onRoute && drop >= cfg.TURN_AROUND_DROP_M && falling ? (walk.backFixes ?? 0) + 1 : 0;
+  const wrong = inp.gpsCourse && inp.courseDeg !== undefined && Math.abs(signedDeltaDeg(inp.routeDeg, inp.courseDeg)) > cfg.WRONG_WAY_DEG;
+  const wrongWayM = wrong ? (walk.wrongWayM ?? 0) + inp.movedM : 0;
+  const turnAround = backFixes >= 2 || wrongWayM >= cfg.WRONG_WAY_M;
+  return { ...walk, backFixes, wrongWayM, turnAround };
 }
 
 /** Cross-track distance of a point from the whole line (no state). */

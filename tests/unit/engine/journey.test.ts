@@ -180,8 +180,10 @@ describe('J3 invalid transitions', () => {
     expect(r.state.name).toBe('IDLE');
     expect(r.state.itinerary).toBeUndefined();
     expect(r.effects).toEqual(expect.arrayContaining([{ type: 'persist', cleared: true }, { type: 'setLocationMode', mode: 'off' }, { type: 'stopRealtime' }]));
-    // Overview (1) and Alerts (4) never reach the engine; Reroute (2) arrives in slice 5.
-    expect(step(walking, { type: 'menu', now: T0 + 5000, itemID: 2 }).ignored).toBeTruthy();
+    // Overview (1) and Alerts (4) never reach the engine; Reroute (2) in WALK reroutes now (#8).
+    const reroute = step(walking, { type: 'menu', now: T0 + 5000, itemID: 2 });
+    expect(reroute.state.name).toBe('REROUTING');
+    expect(reroute.effects).toEqual([expect.objectContaining({ type: 'fetchWalk', legIndex: 0, reroute: true })]);
   });
 
   it('back from READY and ARRIVED returns to IDLE (#6, #32)', () => {
