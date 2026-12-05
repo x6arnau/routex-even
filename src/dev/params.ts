@@ -44,6 +44,8 @@ export interface DevParams {
   imageHealthIgnore: boolean;
   smoke: boolean;
   phoneRoute?: string;
+  /** Seeds the lift preference (settings `preferLift`, navigation-engine §9.2 / §13). */
+  preferLift: boolean;
 }
 
 function num(value: string | null): number | undefined {
@@ -108,5 +110,6 @@ export function parseDevParams(search: string): DevParams {
     imageHealthIgnore: q.get('imageHealth') === 'ignore',
     smoke: flag(q, 'smoke'),
     phoneRoute: q.get('phoneRoute') ?? undefined,
+    preferLift: flag(q, 'preferLift'),
   };
 }

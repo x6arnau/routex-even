@@ -18,7 +18,7 @@ import { click, reach } from './happy-path';
 
 const SETTLE_MS = 600;
 
-async function shot(sim: Automation, ctx: ScenarioContext, name: string, settleMs = SETTLE_MS): Promise<void> {
+export async function shot(sim: Automation, ctx: ScenarioContext, name: string, settleMs = SETTLE_MS): Promise<void> {
   await sleep(settleMs);
   const raw = await ctx.shot(name);
   if (litPixels(raw) === 0) throw new Error(`${name} rendered nothing`);
@@ -26,7 +26,7 @@ async function shot(sim: Automation, ctx: ScenarioContext, name: string, settleM
 }
 
 /** S12 → S1 → S2 recents → S3 → option `option` (swipes down to it). */
-async function startJourney(sim: Automation, ctx: ScenarioContext, option = 0): Promise<number> {
+export async function startJourney(sim: Automation, ctx: ScenarioContext, option = 0): Promise<number> {
   await sim.waitForLog(/\[routex\] ready mode=normal lang=(es|en)/, 60_000);
   let mark = await reach(sim, ctx, 'system', 0, 10_000, 'boot');
   mark = await click(sim);

@@ -17,6 +17,7 @@ import { createFixtureProviders, FixtureData, loadScenario, loadTrace } from './
 import { parseDevParams, type DevParams } from './params';
 import { withPlaceholderMaps } from './placeholder-map';
 import { replayScenario } from './scenario-runner';
+import { setPreferLift } from '../store/settings';
 import { seedPlaces } from './seed';
 import { DEV_SENTINEL } from './sentinel';
 
@@ -89,6 +90,7 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     store.remove('recents');
   }
   if (params.seedPlaces) seedPlaces(store, params.seedPlaces, fixtures?.scenario);
+  if (params.preferLift) setPreferLift(store, true);
 
   // fixtures=client without a scenario still answers from the default scenario's fixtures
   // (without its fake-clock start); no fixtures param and no scenario → the Worker client.
@@ -132,7 +134,7 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     });
   }
 
-  rlog(`dev harness ${DEV_SENTINEL} scenario=${params.scenario ?? '-'} speed=${params.speed} mockGps=${typeof mockMode === 'object' ? mockMode.trace : (mockMode ?? '-')} providers=${providers?.name ?? 'default'}`);
+  rlog(`dev harness ${DEV_SENTINEL} scenario=${params.scenario ?? '-'} speed=${params.speed} mockGps=${typeof mockMode === 'object' ? mockMode.trace : (mockMode ?? '-')} providers=${providers?.name ?? 'default'}${params.preferLift ? ' preferLift=1' : ''}`);
 
   return {
     handled: false,
@@ -150,7 +152,7 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
         rwarn('checkpoint needs scenario=<id>');
         return;
       }
-      const result = replayScenario(fixtures, params.checkpoint, { seed: params.seed });
+      const result = replayScenario(fixtures, params.checkpoint, { seed: params.seed, ...(params.preferLift ? { prefs: { preferLift: true } } : {}) });
       clock.set(result.now);
       clock.setSpeed(0);
       app.reloadPlaces();
