@@ -8,11 +8,11 @@
   "permissions": [
     {
       "name": "location",
-      "desc": "Uses your position to plan routes, give walking turn-by-turn directions and show nearby metro arrivals."
+      "desc": "Uses your position to plan routes from where you are, give turn-by-turn walking directions, follow your metro trip and list nearby places first in search. Only while Routex is open."
     },
     {
       "name": "network",
-      "desc": "Loads routes, metro arrivals and alerts from the Routex server, place search from ICGC, and map tiles from ICGC and OpenFreeMap.",
+      "desc": "Loads routes, walking directions, live metro times, station exits, service alerts and place search from the Routex server, address search from ICGC, and map tiles from ICGC (OpenFreeMap as a fallback).",
       "whitelist": [
         "https://routex-api.REPLACE_ME.workers.dev",
         "https://eines.icgc.cat",

@@ -1,36 +1,79 @@
-// Writes public/icon.png: 24×24, 1-bit (white route glyph on transparent), per docs/submission.md.
-// A route: start dot bottom-left, a polyline with two turns, a ring at the destination top-right.
+// Writes public/icon.png per the Even Hub icon rules (monorepo docs/submission.md#icon-rules):
+// PNG, exactly 24×24, every pixel fully transparent or opaque #F4F4F4 (1-bit, no anti-aliasing),
+// lit pixels in complete 2×2 blocks (2 px thinnest stroke). Drawn on a 12×12 grid, scaled ×2.
+// The glyph is a route: a start dot bottom-left, a path with two turns, a ring at the destination.
+// `checkIcon` validates any icon against the same rules (tests/unit/scripts/release-scripts.test.ts).
 import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { PNG } from 'pngjs';
 
-const S = 24;
-const png = new PNG({ width: S, height: S, colorType: 6 });
-const on = (x: number, y: number) => {
-  if (x < 0 || y < 0 || x >= S || y >= S) return;
-  const i = (y * S + x) * 4;
-  png.data[i] = png.data[i + 1] = png.data[i + 2] = 255;
-  png.data[i + 3] = 255;
-};
-const disc = (cx: number, cy: number, r: number, hollow = false) => {
-  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
-    const d = x * x + y * y;
-    if (d <= r * r + r && (!hollow || d >= (r - 1.6) * (r - 1.6))) on(cx + x, cy + y);
+export const ICON_GRID = [
+  '........###.',
+  '.......#...#',
+  '.....###...#',
+  '.....#.#...#',
+  '.....#..###.',
+  '.....#......',
+  '.#####......',
+  '.#..........',
+  '.#..........',
+  '###.........',
+  '###.........',
+  '###.........',
+];
+
+const SIZE = 24;
+const LIT = [0xf4, 0xf4, 0xf4, 0xff] as const;
+
+export function makeIcon(grid: readonly string[] = ICON_GRID): Buffer {
+  const png = new PNG({ width: SIZE, height: SIZE, colorType: 6 });
+  png.data.fill(0);
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      if (grid[y >> 1][x >> 1] !== '#') continue;
+      png.data.set(LIT, (y * SIZE + x) * 4);
+    }
   }
-};
-const line = (x0: number, y0: number, x1: number, y1: number) => {
-  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-  for (let i = 0; i <= n; i++) {
-    const x = Math.round(x0 + ((x1 - x0) * i) / n);
-    const y = Math.round(y0 + ((y1 - y0) * i) / n);
-    on(x, y); on(x + 1, y); on(x, y + 1); on(x + 1, y + 1);
+  return PNG.sync.write(png);
+}
+
+/** Problems with `buf` as an Even Hub icon (empty = valid). */
+export function checkIcon(buf: Buffer): string[] {
+  const errors: string[] = [];
+  if (buf.length > 1024 * 1024) errors.push('larger than 1 MB');
+  const png = PNG.sync.read(buf);
+  if (png.width !== SIZE || png.height !== SIZE) return [...errors, `${png.width}×${png.height}, expected 24×24`];
+  const lit = (x: number, y: number) => png.data[(y * SIZE + x) * 4 + 3] !== 0;
+  let any = false;
+  for (let i = 0; i < png.data.length; i += 4) {
+    const [r, g, b, a] = png.data.subarray(i, i + 4);
+    if (a === 0) continue;
+    any = true;
+    if (a !== 255 || r !== 0xf4 || g !== 0xf4 || b !== 0xf4) {
+      errors.push(`pixel ${(i / 4) % SIZE},${Math.floor(i / 4 / SIZE)} is not transparent or opaque #F4F4F4`);
+      break;
+    }
   }
-};
-disc(4, 19, 3);
-line(4, 19, 4, 12);
-line(4, 12, 12, 12);
-line(12, 12, 12, 6);
-line(12, 6, 16, 6);
-disc(19, 5, 4, true);
-mkdirSync('public', { recursive: true });
-writeFileSync('public/icon.png', PNG.sync.write(png));
-console.log('public/icon.png written (24x24)');
+  if (!any) errors.push('no lit pixel');
+  for (let y = 0; y < SIZE; y += 2) {
+    for (let x = 0; x < SIZE; x += 2) {
+      const n = [lit(x, y), lit(x + 1, y), lit(x, y + 1), lit(x + 1, y + 1)].filter(Boolean).length;
+      if (n !== 0 && n !== 4) {
+        errors.push(`lit pixels at ${x},${y} do not form a complete 2×2 block`);
+        return errors;
+      }
+    }
+  }
+  return errors;
+}
+
+function main(): void {
+  const icon = makeIcon();
+  const problems = checkIcon(icon);
+  if (problems.length) throw new Error(`icon invalid: ${problems.join('; ')}`);
+  mkdirSync('public', { recursive: true });
+  writeFileSync('public/icon.png', icon);
+  console.log('public/icon.png written (24×24, 1-bit #F4F4F4, 2×2 blocks)');
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename ?? '')) main();

@@ -12,6 +12,7 @@ redact_query_string = true
 
 [vars]
 ALLOWED_ORIGIN = "*"
+# BUILD labels /v1/health; `npm run deploy:worker` overrides it with --var BUILD:<version>+<git sha>.
 BUILD = "dev"
 UPSTREAM_USER_AGENT = "Routex/0.1 (+https://github.com/x6arnau/routex-even)"
 
