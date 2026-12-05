@@ -7,7 +7,11 @@
 //   static  fixed position (lat, lng, acc)
 //   route   walks the ACTIVE walk leg at 1.4 m/s (`walkSpeed=`) with seeded ±5 m noise, accuracy 8–15 m, speed
 //           and heading; silent underground; resumes at the exit `surfaceAfterS` after surfacing
-//           starts; `offrouteM` adds a 40 m perpendicular excursion after N metres
+//           starts; `offrouteM` adds a 40 m perpendicular excursion after N metres (held for
+//           `offrouteHoldM`, default 40 m) and
+//           `reverseM` turns the walker around after N metres (walks back towards the leg start,
+//           course flipped), both once, on the first walk leg only: after a reroute (a new leg
+//           geometry, a new context key) the walker follows the new route
 //   trace   replays tests/fixtures/traces/<id>.json ({meta, fixes:[{t, lat, lng, acc, speed?, heading?}]})
 // Common: gapS drops fixes between two seconds after the clock start; headingOff strips heading.
 import type { LatLon } from '../../shared/types';
@@ -52,6 +56,10 @@ export interface MockGpsOptions {
   gapS?: [number, number];
   headingOff?: boolean;
   offrouteM?: number;
+  /** Metres the excursion holds at 40 m (dev `offrouteHold=`, default OFFROUTE_HOLD_M). */
+  offrouteHoldM?: number;
+  /** Turn around after this many metres of the first walk leg (dev `reverse=`). */
+  reverseM?: number;
   trace?: TraceFile;
   /** Seconds underground after an EXITING starts before the first fix at the exit. */
   surfaceAfterS?: number;
@@ -70,6 +78,8 @@ export class MockGps implements LocationSource {
   private lastBase: LatLon;
   private lastContext: LocationContext = { phase: 'idle', since: 0, key: 'idle' };
   private traceIndex = -1;
+  /** The first walk context: the only one the excursion / reversal applies to. */
+  private firstWalkKey: string | null = null;
 
   constructor(private readonly options: MockGpsOptions) {
     this.lastBase = options.origin;
@@ -169,17 +179,22 @@ export class MockGps implements LocationSource {
       }
       case 'walk': {
         if (!context.leg) return this.noisy(now, this.lastBase);
+        this.firstWalkKey ??= context.key;
+        const first = context.key === this.firstWalkKey;
         const geom = decodeGeom(context.leg.geometry);
         const speed = this.options.speedMps ?? MOCK_WALK_SPEED_MPS;
         const walked = Math.max(0, ((now - context.since) / 1000) * speed);
-        const along = Math.min(geom.length, walked);
+        const turnAt = first ? this.options.reverseM : undefined;
+        const reversed = turnAt !== undefined && walked > turnAt;
+        const along = reversed ? Math.max(0, turnAt - (walked - turnAt)) : Math.min(geom.length, walked);
         const base = pointAt(geom, along);
         this.lastBase = base;
-        const heading = bearingAt(geom, Math.min(along, Math.max(0, geom.length - 0.5)));
-        const offset = this.offrouteOffset(walked);
-        const perp = ((heading + 90) * Math.PI) / 180;
+        const lineDeg = bearingAt(geom, Math.min(along, Math.max(0, geom.length - 0.5)));
+        const heading = reversed ? lineDeg + 180 : lineDeg;
+        const offset = first ? this.offrouteOffset(walked) : 0;
+        const perp = ((lineDeg + 90) * Math.PI) / 180;
         const fix = this.noisy(now, base, Math.sin(perp) * offset, Math.cos(perp) * offset);
-        const moving = walked < geom.length;
+        const moving = reversed ? along > 0 : walked < geom.length;
         return { ...fix, speed: moving ? speed : 0, ...(moving ? { heading: Math.round(normalizeDeg(heading)) } : {}) };
       }
       default:
@@ -187,15 +202,16 @@ export class MockGps implements LocationSource {
     }
   }
 
-  /** 0 → 40 m over 20 m, 40 m for 40 m, back to 0 over 20 m, starting `offrouteM` into the walk. */
+  /** 0 → 40 m over 20 m, 40 m for `offrouteHoldM` (40 m), back to 0 over 20 m, starting `offrouteM` into the walk. */
   private offrouteOffset(walkedM: number): number {
     const start = this.options.offrouteM;
     if (start === undefined) return 0;
+    const hold = this.options.offrouteHoldM ?? OFFROUTE_HOLD_M;
     const x = walkedM - start;
     if (x <= 0) return 0;
     if (x < OFFROUTE_RAMP_M) return (x / OFFROUTE_RAMP_M) * OFFROUTE_EXCURSION_M;
-    if (x < OFFROUTE_RAMP_M + OFFROUTE_HOLD_M) return OFFROUTE_EXCURSION_M;
-    const back = x - OFFROUTE_RAMP_M - OFFROUTE_HOLD_M;
+    if (x < OFFROUTE_RAMP_M + hold) return OFFROUTE_EXCURSION_M;
+    const back = x - OFFROUTE_RAMP_M - hold;
     return back < OFFROUTE_RAMP_M ? OFFROUTE_EXCURSION_M * (1 - back / OFFROUTE_RAMP_M) : 0;
   }
 }

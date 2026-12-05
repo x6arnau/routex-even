@@ -3,8 +3,9 @@
 // reads the clock, storage or the bridge. Language-neutral (message keys and raw names only).
 import type { Arrival, ExitKind, Leg, Place, StationExit } from '../../shared/types';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
-import { bearingDeg, haversineM, signedDeltaDeg } from '../engine/geo';
-import { departureInputs, isActive, isInStationTransfer, legAt, realtimeKey, selectExit, transferTiming } from '../engine/journey';
+import { bearingAt, bearingDeg, haversineM, signedDeltaDeg } from '../engine/geo';
+import { activeHeading } from '../engine/heading';
+import { currentPosition, departureInputs, isActive, isInStationTransfer, legAt, realtimeKey, selectExit, transferTiming, walkTarget } from '../engine/journey';
 import { currentStreet, legModel, nextManeuverIndex, stageFor } from '../engine/progress';
 import {
   departureStatus,
@@ -192,30 +193,62 @@ function walkFamily(state: JourneyState, ctx: ViewContext, cfg: EngineConfig): W
     : { type: 'arrive', distanceM: Math.round(remainingM), stage: stageFor(remainingM, speed, cfg) };
   const then = mi >= 0 ? model.maneuvers[mi + 1] : undefined;
   const position = state.walk?.position ?? (fix ? { lat: fix.lat, lon: fix.lon } : leg.from.location);
-  const heading = fix?.heading !== undefined && (fix.speed ?? 0) >= cfg.HEADING_GPS_MIN_SPEED_MPS ? fix.heading : undefined;
+  // §6: the engine's labelled heading (GPS course / compass), else none → north-up, cardinals.
+  const heading = activeHeading(state.heading);
   const dest = it.legs[it.legs.length - 1].to.location;
   const gpsState = state.gps.state === 'lost' ? 'lost' : state.gps.state === 'weak' ? 'weak' : 'ok';
   const street = currentStreet(model.maneuvers, s);
+  // §8.2 / hud-design S4: off route, rerouting or after a failed reroute the arrow points
+  // straight at the leg target with the straight-line distance (dimmed instr). S4 only: S6 never
+  // shows it (engine §8.1: no off-route in AT_STATION; hud-design §11 P4).
+  const rerouting = state.name === 'REROUTING' || (state.name === 'WALK' && (state.offRoute?.off === true || state.reroute?.failedAt !== undefined));
+  const here = currentPosition(state) ?? position;
+  const cue = rerouting ? undefined : departCue(state, cfg);
   return {
     now,
     remainingM: Math.round(remainingM),
     remainingS: Math.round(remainingS),
-    maneuver,
+    maneuver: state.derivedLegs?.[String(state.legIndex)] ? { ...maneuver, derived: true } : maneuver,
     ...(street ? { currentStreet: street } : {}),
     ...(then ? { thenManeuver: { type: then.type, ...(then.direction ? { direction: then.direction } : {}), ...(thenStreet(then, state) ? { street: thenStreet(then, state) } : {}) } } : {}),
     eta: journeyEta(it, state.legIndex, now, remainingS),
     place: placeName(state),
     card: ctx.ui.card,
     banner: ctx.banner,
-    headingSource: heading === undefined ? 'none' : 'gps',
+    headingSource: heading === undefined ? 'none' : (state.heading?.source ?? 'none'),
     gps: {
       state: gpsState,
       ...(fix ? { accuracyM: Math.round(fix.accuracyM) } : {}),
       ...(gpsState === 'lost' && state.gps.lastGood ? { lostForS: Math.round((now - state.gps.lastGood.at) / 1000) } : {}),
     },
+    ...(rerouting ? { direct: bearingTo(here, walkTarget(state), heading) } : {}),
+    ...(state.name === 'WALK' && state.walk?.turnAround && !rerouting ? { turnAround: true } : {}),
+    ...(cue ? { departCue: cue } : {}),
     destination: bearingTo(position, dest, heading),
     minimap: { status: gpsState === 'lost' ? 'frozen' : 'ready', png: null },
   };
+}
+
+/**
+ * hud-design S4 "No heading" / engine §6.1 row 3: in WALK with no heading source (standing
+ * still, no compass), while the progress on the leg is ≤ DEPART_CUE_M, the first instruction
+ * is a cardinal: the route bearing here and the street being walked (`Ve hacia el NE por
+ * C/ de Mallorca`). The runtime shows the P7 `walk.startHint` banner on the same condition.
+ */
+export function departCue(state: JourneyState, cfg: EngineConfig = DEFAULT_CONFIG): { absoluteDeg: number; street?: string } | undefined {
+  if (state.name !== 'WALK' || activeHeading(state.heading) !== undefined) return undefined;
+  if (state.offRoute?.off === true || state.reroute?.failedAt !== undefined || state.walk?.turnAround) return undefined;
+  const leg = legAt(state);
+  if (!leg || leg.mode !== 'WALK') return undefined;
+  const s = state.walk?.progressM ?? 0;
+  if (s > cfg.DEPART_CUE_M) return undefined;
+  const model = legModel(leg, cfg);
+  if (model.geom.length <= 0) return undefined;
+  // The street being walked: a depart / continue / turn street at or behind here (never a station
+  // exit name), else the first street ahead.
+  const named = model.maneuvers.filter((m) => m.street && m.type !== 'exit_station' && m.type !== 'enter_station' && m.type !== 'arrive');
+  const street = [...named].reverse().find((m) => m.alongM <= s + 1)?.street ?? named[0]?.street;
+  return { absoluteDeg: Math.round(bearingAt(model.geom, s)), ...(street ? { street } : {}) };
 }
 
 /** The street of the maneuver after next; the destination name for `arrive`. */
@@ -448,7 +481,7 @@ function routeOptionsView(state: JourneyState, ctx: ViewContext): RouteOptionsVi
     variant: state.name === 'PLANNING' ? 'loading' : 'options',
     place: placeName(state),
     options,
-    source: state.planSource === 'transitous' ? 'Transitous' : 'TMB',
+    source: state.planSource === 'transitous' ? 'Transitous' : state.planSource === 'merged' ? 'TMB · Transitous' : 'TMB',
     updatedAt: state.planFetchedAt ?? ctx.now,
   };
 }

@@ -3,13 +3,13 @@
   "title": "S4 Walk to Espanya (engine)",
   "state": "WALK",
   "view": {
-    "now": 1796403925000,
-    "remainingM": 502,
-    "remainingS": 377,
+    "now": 1796403926000,
+    "remainingM": 506,
+    "remainingS": 379,
     "maneuver": {
       "type": "turn",
       "direction": "left",
-      "distanceM": 260,
+      "distanceM": 264,
       "street": "Plaça d'Espanya",
       "stage": "far"
     },
@@ -26,12 +26,12 @@
     "headingSource": "gps",
     "gps": {
       "state": "ok",
-      "accuracyM": 9
+      "accuracyM": 8
     },
     "destination": {
       "relativeDeg": -100,
       "absoluteDeg": 39,
-      "distanceM": 3737
+      "distanceM": 3736
     },
     "minimap": {
       "status": "ready",

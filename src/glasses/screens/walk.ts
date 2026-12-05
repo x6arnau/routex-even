@@ -104,9 +104,27 @@ export function VARIANTS(): ScreenVariant<WalkView>[] {
       }),
     },
     {
+      name: 'rerouteFailed',
+      title: 'S4 Walk: reroute failed',
+      view: walk({
+        banner: { msg: msg('walk.rerouteFailed'), color: 4 },
+        direct: { relativeDeg: 70, absoluteDeg: 115, distanceM: 350 },
+      }),
+    },
+    {
+      name: 'rerouteWait',
+      title: 'S4 Walk: menu Reroute too soon',
+      view: walk({ banner: { msg: msg('walk.rerouteWait', { n: 4 }), color: 4 } }),
+    },
+    {
+      name: 'turnAround',
+      title: 'S4 Walk: turn around',
+      view: walk({ banner: { msg: msg('walk.turnAround'), color: 4 }, turnAround: true }),
+    },
+    {
       name: 'noHeading',
       title: 'S4 Walk: no heading yet (north-up)',
-      view: walk({ headingSource: 'none', banner: { msg: msg('walk.startHint'), color: 2 } }),
+      view: walk({ headingSource: 'none', banner: { msg: msg('walk.startHint'), color: 2 }, departCue: { absoluteDeg: 45, street: 'Carrer de Mallorca' } }),
     },
     {
       name: 'gpsLost',

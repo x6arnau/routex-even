@@ -72,7 +72,15 @@ export class EffectRunner {
     switch (effect.type) {
       case 'fetchPlan':
         deps.providers.routing.plan({ from: effect.from, to: effect.to, time: effect.time, arriveBy: false }).then(
-          (env) => deps.dispatch({ type: 'planResult', now: deps.clock.now(), requestId: effect.requestId, itineraries: env.data }),
+          (env) =>
+            deps.dispatch({
+              type: 'planResult',
+              now: deps.clock.now(),
+              requestId: effect.requestId,
+              itineraries: env.data,
+              // S3 credit (api-contract §2.13): Transitous when the fallback produced the plan.
+              source: env.source === 'transitous' ? 'transitous' : env.source === 'merged' ? 'merged' : 'tmb-planner',
+            }),
           (error) => {
             deps.warn(`plan failed code=${errorCode(error)}`);
             deps.dispatch({ type: 'planError', now: deps.clock.now(), requestId: effect.requestId, code: errorCode(error) });
@@ -80,9 +88,16 @@ export class EffectRunner {
         );
         return;
       case 'fetchWalk':
+        // Reroutes and initial legs alike; the engine drops answers to superseded requests.
         deps.providers.walk.walk(effect.from, effect.to).then(
-          (env) => deps.dispatch({ type: 'walkResult', now: deps.clock.now(), requestId: effect.requestId, legIndex: effect.legIndex, route: env.data }),
-          (error) => deps.dispatch({ type: 'walkError', now: deps.clock.now(), requestId: effect.requestId, code: errorCode(error) }),
+          (env) => {
+            deps.log(`walk result leg=${effect.legIndex} source=${env.source}${env.stale ? ' stale=1' : ''}${effect.reroute ? ' reroute=1' : ''}`);
+            deps.dispatch({ type: 'walkResult', now: deps.clock.now(), requestId: effect.requestId, legIndex: effect.legIndex, route: env.data, source: env.source });
+          },
+          (error) => {
+            deps.warn(`walk failed code=${errorCode(error)}${effect.reroute ? ' reroute=1' : ''}`);
+            deps.dispatch({ type: 'walkError', now: deps.clock.now(), requestId: effect.requestId, code: errorCode(error) });
+          },
         );
         return;
       case 'fetchStationData': {

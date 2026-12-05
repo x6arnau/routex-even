@@ -11,7 +11,14 @@
 // Banners from the engine (hud-design §11): P3 `departure` (only just / run, and missed with no
 // later train) follows the engine's departure status while S4 (to a station), S6 or S9 is up; P3
 // `missed` (6 s, never in S4: the WALK retarget is silent) and the menu-3 answer (5 s) come from
-// engine alerts; P2 `otherRoute` from the engine's other_route alert.
+// engine alerts; P2 `otherRoute` from the engine's other_route alert. P4 `route` follows the walk
+// state (navigation-engine §8, hud-design S4 edge states): `Recalculando...` (REROUTING),
+// `Sin ruta nueva · sigue la flecha` (failed), `Fuera de ruta` (off route), `Da la vuelta` (turn
+// around); `Recalculando en {n}s` (menu Reroute inside 5 s) for 3 s. P5 `maneuver`: the `near`
+// stage and the long-press repeat (5 s; not queued behind P2–P4: `alert=repeat shown=0` + click
+// feedback). P7 `startHint` at the start of a leg without heading. Logs: `route-banner=<key|none>`,
+// `alert=off_route n= t=`, `alert=reroute_failed code=`, `alert=turn_around`, `alert=repeat`,
+// `start-hint=<0|1>`, `card=<n>` on swipes.
 import type { Place } from '../../shared/types';
 import type { Providers } from '../data/providers';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
@@ -23,8 +30,8 @@ import { isMenuItemId } from '../glasses/menu';
 import { renderScreen } from '../glasses/screens';
 import { maneuverMsg } from '../glasses/screens/walk-family';
 import type { HudRenderState, HudScreenView, RenderFlags } from '../glasses/types';
-import { buildView, initialUi, isRootPage, withFeedback, type HudUi, type ViewContext } from '../glasses/view';
-import { msg, type Lang, type Msg } from '../i18n';
+import { buildView, departCue, initialUi, isRootPage, withFeedback, type HudUi, type ViewContext } from '../glasses/view';
+import { msg, type Lang, type MessageKey, type Msg } from '../i18n';
 import { formatClock, lineBadge, minutesUntil } from '../i18n/format';
 import type { LocationSource } from '../location/types';
 import { addRecent, destinationEntries, hasAnyPlace, loadPlaces, loadRecents, type PlacesData } from '../store/places';
@@ -84,6 +91,12 @@ export class RoutexApp {
   private bootTimer: ReturnType<typeof setTimeout> | null = null;
   /** A journey click held by the menu tap guard. */
   private pendingClick: ReturnType<typeof setTimeout> | null = null;
+  /** The P4 walk banner the engine state asks for (logged on change). */
+  private routeKey: MessageKey | null = null;
+  /** The P7 GPS banner shown on S4 (logged on change). */
+  private gpsKey: MessageKey | null = null;
+  /** The P7 start-of-leg hint without a heading is up (logged on change). */
+  private startHint = false;
   private readonly cfg: EngineConfig;
   private readonly runner: EffectRunner;
   private readonly locationMode: LocationModeController;
@@ -179,6 +192,9 @@ export class RoutexApp {
     this.runner.run(result.effects);
     for (const alert of result.alerts) this.onAlert(alert);
     this.syncDepartureBanner(prev);
+    this.syncRouteBanner();
+    this.syncGpsBanner();
+    this.syncStartHint();
     // Ticks and fixes follow the ~1 s text cadence; transitions, alerts and data answers render now.
     const routine = event.type === 'tick' || event.type === 'fix';
     this.renderLoop.request(result.state.name !== prev.name || result.alerts.length > 0 || !routine);
@@ -236,6 +252,36 @@ export class RoutexApp {
         if (banner) this.banners = pushBanner(this.banners, banner, now);
         return;
       }
+      case 'off_route':
+        // `t` is the engine time of the reroute (the injected clock, fake in dev, at the event
+        // that started it): HUD scenarios check the 15 s rate limit / back-off from it exactly.
+        this.deps.log(`alert=off_route n=${String(alert.data?.n ?? '-')} t=${alert.at}`);
+        return;
+      case 'reroute_failed':
+        this.deps.log(`alert=reroute_failed code=${String(alert.data?.code ?? '-')}`);
+        return;
+      case 'turn_around':
+        this.deps.log('alert=turn_around');
+        return;
+      case 'reroute_wait':
+        this.banners = pushBanner(this.banners, { id: REROUTE_WAIT_BANNER, priority: 4, msg: msg('walk.rerouteWait', { n: Number(alert.data?.n ?? 1) }), color: 4, durationMs: REROUTE_WAIT_MS }, now);
+        return;
+      case 'repeat': {
+        // §5.3 long press: the full current instruction at textColor 4 for 5 s (hud-design S4).
+        // Shown now or not at all: while a P2–P4 banner holds the slot (or its dwell blocks a P5),
+        // the repeat is not queued (it would show seconds later with a stale instruction); the
+        // gesture gets the click feedback instead (AGENTS.md: every gesture gets visible feedback).
+        const item: BannerItem = { id: 'maneuver', priority: 5, msg: repeatMsg(this.state, alert), color: 4, durationMs: REPEAT_BANNER_MS };
+        const pushed = pushBanner(this.banners, item, now);
+        if (activeBanner(pushed) !== item) {
+          this.deps.log('alert=repeat shown=0');
+          this.feedback();
+          return;
+        }
+        this.deps.log('alert=repeat');
+        this.banners = pushed;
+        return;
+      }
       default:
         return;
     }
@@ -254,8 +300,9 @@ export class RoutexApp {
       const inS = target ? Math.round((target.at - now) / 1000) : -1;
       this.deps.log(`departure=${dep.status} in=${inS}s realtime=${target?.realtime ? 1 : 0}`);
     }
-    const onScreen = s.name === 'AT_STATION' || s.name === 'TRANSFER' || (s.name === 'WALK' && dep !== undefined);
-    const show = onScreen && dep && target && dep.legIndex === target.legIndex && (dep.status === 'only_just' || dep.status === 'run' || (dep.status === 'missed' && s.name !== 'WALK'));
+    const walking = s.name === 'WALK' || s.name === 'REROUTING';
+    const onScreen = s.name === 'AT_STATION' || s.name === 'TRANSFER' || (walking && dep !== undefined);
+    const show = onScreen && dep && target && dep.legIndex === target.legIndex && (dep.status === 'only_just' || dep.status === 'run' || (dep.status === 'missed' && !walking));
     if (!show || !dep || !target) {
       if (this.banners.current?.item.id === DEPARTURE_BANNER || this.banners.waiting.some((w) => w.id === DEPARTURE_BANNER)) {
         this.banners = clearBanner(this.banners, DEPARTURE_BANNER, now);
@@ -271,6 +318,70 @@ export class RoutexApp {
     if (!text) return;
     const before = activeBanner(this.banners);
     this.banners = pushBanner(this.banners, { id: DEPARTURE_BANNER, priority: 3, msg: text, color: 4 }, now);
+    if (activeBanner(this.banners) !== before) this.renderLoop.request(true);
+  }
+
+  /** P4 walk banner from the engine state (see the header); one id, replaced in place. */
+  private syncRouteBanner(): void {
+    const key = routeBannerKey(this.state);
+    const now = this.deps.clock.now();
+    if (key !== this.routeKey) {
+      this.deps.log(`route-banner=${key ?? 'none'}`);
+      this.routeKey = key;
+    }
+    const shown = this.banners.current?.item.id === ROUTE_BANNER ? this.banners.current.item.msg.key : this.banners.waiting.find((w) => w.id === ROUTE_BANNER)?.msg.key;
+    if ((key ?? null) === (shown ?? null)) return;
+    this.banners = key ? pushBanner(this.banners, { id: ROUTE_BANNER, priority: 4, msg: msg(key), color: 4 }, now) : clearBanner(this.banners, ROUTE_BANNER, now);
+    this.renderLoop.request(true);
+  }
+
+  /**
+   * P7 data health on S4 (hud-design S4 edge states, testing O7): `Sin GPS · hace {n}s` once no
+   * good fix came for FIX_LOST_S, `GPS débil ±{n}m` on a degraded fix; S4 stays up. Not shown
+   * underground (S7–S10: expected there).
+   */
+  private syncGpsBanner(): void {
+    const s = this.state;
+    const now = this.deps.clock.now();
+    const walking = s.name === 'WALK' || s.name === 'REROUTING';
+    let item: { key: 'alert.gpsLost' | 'alert.gpsWeak'; n: number } | null = null;
+    if (walking && s.gps.state === 'lost' && s.gps.lastGood) item = { key: 'alert.gpsLost', n: Math.max(0, Math.round((now - s.gps.lastGood.at) / 1000)) };
+    else if (walking && s.gps.state === 'weak' && s.gps.last) item = { key: 'alert.gpsWeak', n: Math.round(s.gps.last.accuracyM) };
+    if ((item?.key ?? null) !== this.gpsKey) {
+      this.deps.log(`gps-banner=${item ? item.key.slice('alert.'.length) : 'none'}`);
+      this.gpsKey = item?.key ?? null;
+      if (!item) {
+        this.banners = clearBanner(this.banners, GPS_BANNER, now);
+        this.renderLoop.request(true);
+        return;
+      }
+    }
+    if (!item) return;
+    const before = activeBanner(this.banners);
+    this.banners = pushBanner(this.banners, { id: GPS_BANNER, priority: 7, msg: msg(item.key, { n: item.n }), color: 2 }, now);
+    if (activeBanner(this.banners) !== before) this.renderLoop.request(true);
+  }
+
+  /**
+   * P7 `Empieza a caminar · se orientará solo` (hud-design S4 "No heading"): at the start of a
+   * WALK leg with no heading source (view `departCue`), unless a GPS banner (also P7) is up.
+   * Logged `start-hint=1|0` on change.
+   */
+  private syncStartHint(): void {
+    const now = this.deps.clock.now();
+    const on = this.gpsKey === null && departCue(this.state, this.cfg) !== undefined;
+    if (on !== this.startHint) {
+      this.deps.log(`start-hint=${on ? 1 : 0}`);
+      this.startHint = on;
+      if (!on) {
+        this.banners = clearBanner(this.banners, START_HINT_BANNER, now);
+        this.renderLoop.request(true);
+        return;
+      }
+    }
+    if (!on) return;
+    const before = activeBanner(this.banners);
+    this.banners = pushBanner(this.banners, { id: START_HINT_BANNER, priority: 7, msg: msg('walk.startHint'), color: 2 }, now);
     if (activeBanner(this.banners) !== before) this.renderLoop.request(true);
   }
 
@@ -412,6 +523,11 @@ export class RoutexApp {
           setTimeout(() => this.ui.page === 'home' && this.go({ refreshing: false }), FEEDBACK_MS);
           return;
         }
+        if (this.ui.page === 'journey' && !this.ui.overview && (this.state.name === 'WALK' || this.state.name === 'REROUTING')) {
+          // S4: repeat the current instruction (engine `repeat`, navigation-engine §5.3).
+          this.dispatch({ type: 'repeat', now: this.now() });
+          return;
+        }
         this.refreshStationRealtime();
         this.feedback();
         return;
@@ -449,7 +565,9 @@ export class RoutexApp {
       return;
     }
     if (this.ui.page === 'journey' && isActive(this.state.name)) {
+      // Swipes cycle the banner info cards (S4 hud-design: next / previous card), not a list.
       this.ui = { ...this.ui, card: this.ui.card + delta };
+      this.deps.log(`card=${this.ui.card}`);
       this.renderLoop.request(true);
       return;
     }
@@ -530,7 +648,7 @@ export class RoutexApp {
       this.go({ overview: false });
       return;
     }
-    if (s.name === 'WALK') {
+    if (s.name === 'WALK' || s.name === 'REROUTING') {
       // Click = overview (hud-design S4); within 50 m of the destination it confirms arrival.
       const before = this.state;
       const result = step(before, { type: 'confirm', now: this.now() }, this.cfg);
@@ -585,7 +703,7 @@ export class RoutexApp {
     const s = this.state;
     switch (itemID) {
       case 1:
-        if (this.ui.page === 'journey' && (s.name === 'WALK' || s.name === 'AT_STATION')) this.go({ overview: !this.ui.overview });
+        if (this.ui.page === 'journey' && (s.name === 'WALK' || s.name === 'REROUTING' || s.name === 'AT_STATION')) this.go({ overview: !this.ui.overview });
         else this.feedback();
         return;
       case 4:
@@ -636,6 +754,32 @@ export class RoutexApp {
 }
 
 const DEPARTURE_BANNER = 'departure';
+const ROUTE_BANNER = 'route';
+const GPS_BANNER = 'gps';
+const START_HINT_BANNER = 'startHint';
+const REROUTE_WAIT_BANNER = 'rerouteWait';
+export const REROUTE_WAIT_MS = 3_000;
+export const REPEAT_BANNER_MS = 5_000;
+
+/**
+ * P4 walk banner key (hud-design S4 edge states, §11 P4) from the engine state: rerouting >
+ * reroute failed > off route > turn around; none elsewhere.
+ */
+export function routeBannerKey(state: JourneyState): MessageKey | null {
+  if (state.name === 'REROUTING') return 'walk.rerouting';
+  if (state.name !== 'WALK') return null;
+  if (state.reroute?.failedAt !== undefined) return 'walk.rerouteFailed';
+  if (state.offRoute?.off) return 'walk.offRoute';
+  if (state.walk?.turnAround) return 'walk.turnAround';
+  return null;
+}
+
+/** The instruction a `repeat` alert re-shows: the step it names, else the arrival at the place. */
+export function repeatMsg(state: JourneyState, alert: EngineAlert): Msg {
+  const step = alert.legIndex !== undefined && alert.maneuverIndex !== undefined ? legAt(state, alert.legIndex)?.steps?.[alert.maneuverIndex] : undefined;
+  const place = state.destination?.name || state.itinerary?.legs[state.itinerary.legs.length - 1]?.to.name || '';
+  return maneuverMsg(step ?? { type: 'arrive' }, place);
+}
 const MISSED_BANNER = 'departureMissed';
 const NEXT_TRAIN_BANNER = 'nextTrain';
 /** hud-design §11 P3: `missed` shows 6 s, then the default card with the retargeted train. */

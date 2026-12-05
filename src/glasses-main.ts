@@ -33,7 +33,7 @@ async function boot(): Promise<void> {
   let clock: Clock = systemClock;
   // The Worker client reads the clock through this closure, so a dev fake clock applies too.
   let providers: Providers = workerConfig.apiBase
-    ? createWorkerProviders({ apiBase: workerConfig.apiBase, now: () => clock.now() })
+    ? createWorkerProviders({ apiBase: workerConfig.apiBase, now: () => clock.now(), lang: () => lang })
     : createUnavailableProviders();
   if (!workerConfig.apiBase) rwarn(`worker ${workerConfig.label}`);
   let location: LocationSource = new SdkLocationSource(bridge, (line) => rwarn(line));

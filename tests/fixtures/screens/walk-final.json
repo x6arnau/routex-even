@@ -3,13 +3,13 @@
   "title": "S4 Final walk (engine)",
   "state": "WALK",
   "view": {
-    "now": 1796405718000,
-    "remainingM": 153,
-    "remainingS": 110,
+    "now": 1796405719000,
+    "remainingM": 156,
+    "remainingS": 112,
     "maneuver": {
       "type": "turn",
       "direction": "right",
-      "distanceM": 79,
+      "distanceM": 82,
       "street": "Carrer de Provença",
       "stage": "prepare"
     },
@@ -18,7 +18,7 @@
       "type": "arrive",
       "street": "Basílica de la Sagrada Família"
     },
-    "eta": 1796405827502,
+    "eta": 1796405830536,
     "place": "Basílica de la Sagrada Família",
     "card": 0,
     "banner": null,
@@ -28,9 +28,9 @@
       "accuracyM": 10
     },
     "destination": {
-      "relativeDeg": 36,
-      "absoluteDeg": 259,
-      "distanceM": 123
+      "relativeDeg": 35,
+      "absoluteDeg": 258,
+      "distanceM": 125
     },
     "minimap": {
       "status": "ready",

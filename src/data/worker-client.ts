@@ -21,6 +21,8 @@ export interface WorkerClientOptions {
   now: () => number;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  /** HUD language for `/walk?lang=` (router instruction text, phone UI only; api-contract §2.9). */
+  lang?: () => 'es' | 'en';
 }
 
 const coord = (p: LatLon) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
@@ -130,7 +132,9 @@ export function createWorkerProviders(options: WorkerClientOptions): Providers {
         ),
     },
     walk: {
-      walk: (from: LatLon, to: LatLon, opts?: RequestOptions) => get<WalkRoute>('walk', `/walk?from=${coord(from)}&to=${coord(to)}`, DEFAULT_TIMEOUT_MS, opts, true),
+      // A newer /walk (reroute) aborts the previous one (§2.12).
+      walk: (from: LatLon, to: LatLon, opts?: RequestOptions) =>
+        get<WalkRoute>('walk', `/walk?from=${coord(from)}&to=${coord(to)}&lang=${options.lang?.() ?? 'es'}`, DEFAULT_TIMEOUT_MS, opts, true),
     },
     realtime: {
       arrivals: (ref: StationRef, opts?: RequestOptions) =>

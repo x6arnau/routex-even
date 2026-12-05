@@ -100,10 +100,15 @@ describe('RoutexApp', () => {
     expect(t.label()).toBe('overview');
     await t.cmd({ type: 'click' });
     expect(t.label()).toBe('walk');
-    // Reroute is not implemented yet (slice 5): rejected by the engine, visible feedback only.
+    // Menu Reroute (#8): REROUTING now, the fixture /walk answers and guidance continues in WALK.
     await t.cmd({ type: 'menu', itemID: 2 });
-    expect(t.logs.some((l) => l.startsWith('ignored menu in WALK'))).toBe(true);
+    expect(t.logs).toContain('state=REROUTING');
+    expect(t.logs.some((l) => /^walk result leg=0 source=/.test(l))).toBe(true);
     expect(t.app.journey.name).toBe('WALK');
+    // A second one within REROUTE_MANUAL_MIN_S only shows `Rerouting in Ns` (R4).
+    await t.cmd({ type: 'menu', itemID: 2 });
+    expect(t.app.journey.name).toBe('WALK');
+    expect(t.last().textContents.banner).toMatch(/Rerouting in \d+s/);
     // Double-tap on a navigation screen: S1, journey keeps running.
     await t.cmd({ type: 'doubleClick' });
     expect(t.label()).toBe('home');
