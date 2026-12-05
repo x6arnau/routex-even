@@ -1,0 +1,8 @@
+{
+  "capturedAt": "2026-12-05T05:20:00+01:00",
+  "url": "https://photon.komoot.io/api?q=sagrada%20familia&lang=default&bbox=0.15,40.5,3.35,42.9&limit=15&lat=41.39&lon=2.17",
+  "provider": "photon",
+  "status": 200,
+  "label": "POI search 'sagrada familia', bias Plaça de Catalunya rounded to 0.01 deg",
+  "licence": "Data (c) OpenStreetMap contributors, ODbL 1.0 (unmodified Photon answer)"
+}
