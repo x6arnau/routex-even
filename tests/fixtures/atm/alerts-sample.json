@@ -1,0 +1,287 @@
+{
+  "header": {
+    "gtfs_realtime_version": "2.0",
+    "incrementality": "FULL_DATASET",
+    "timestamp": 1796460723
+  },
+  "entity": [
+    {
+      "alert": {
+        "active_period": [
+          {
+            "start": 1777256100,
+            "end": 1806188460
+          }
+        ],
+        "effect": "OTHER_EFFECT",
+        "description_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "Until approximately March 27, 2027, the passageway between L1 and L5 at Plaça de Sants station will be closed due to improvement work. The link must be made from the outside."
+            },
+            {
+              "language": "es",
+              "text": "Hasta el 27/03/2027, aproximadamente, cerrado el pasillo de enlace entre L1 y L5 de la estación Plaça de Sants, por obras de mejora. El enlace se tiene que hacer por el exterior."
+            },
+            {
+              "language": "cat",
+              "text": "Fins al 27/03/2027, aproximadament, tancat el passadís d'enllaç entre l'L1 i l'L5 de l'estació Plaça de Sants, per obres de millora. L'enllaç s'ha de fer per l'exterior."
+            }
+          ]
+        },
+        "header_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "Closed transfer"
+            },
+            {
+              "language": "es",
+              "text": "Enlace cerrado"
+            },
+            {
+              "language": "cat",
+              "text": "Enllaç tancat"
+            }
+          ]
+        },
+        "informed_entity": [
+          {
+            "route_id": "TMB_1.1.1"
+          },
+          {
+            "route_id": "TMB_1.5.1"
+          },
+          {
+            "stop_id": "TMB_1.517"
+          },
+          {
+            "stop_id": "TMB_1.120"
+          }
+        ],
+        "url": {}
+      },
+      "id": "216313"
+    },
+    {
+      "alert": {
+        "active_period": [
+          {
+            "start": 1773183600,
+            "end": 1893452400
+          }
+        ],
+        "effect": "DETOUR",
+        "cause": "UNKNOWN_CAUSE",
+        "description_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "From this date, the line H12 changes its route temporally to Avinguda Meridiana, Carrer d'Aragó, Carrer de Bilbao. Cancelled stops: 385 - Gran Via - Bilbao, 795 - Gran Via - Llacuna. Alternative stops: 567 - Bilbao - Andrade, 9610 - Av. Meridiana, 82-86. "
+            },
+            {
+              "language": "es",
+              "text": "A partir de esta fecha, la línea H12 cambia el recorrido temporalmente en la avenida Meridiana, calle de Aragó, calle de Bilbao. Paradas anuladas: 385 - Gran Via - Bilbao, 795 - Gran Via - Llacuna. Paradas alternativas: 567 - Bilbao - Andrade, 9610 - Av. Meridiana, 82-86."
+            },
+            {
+              "language": "cat",
+              "text": "A partir d'aquesta data, la línia H12 canvia el recorregut temporalment a l'avinguda Meridiana, carrer d'Aragó, carrer de Bilbao. Parades anul·lades: 385 - Gran Via - Bilbao, 795 - Gran Via - Llacuna. Parades alternatives: 567 - Bilbao - Andrade, 9610 - Av. Meridiana, 82-86."
+            }
+          ]
+        },
+        "header_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "Detour with new stops"
+            },
+            {
+              "language": "es",
+              "text": "Modificación del recorrido con anulación de parada/s y con paradas alternativas existentes"
+            },
+            {
+              "language": "cat",
+              "text": "Modificació del recorregut amb anul·lació de parada/es i amb parades alternatives existents"
+            }
+          ]
+        },
+        "informed_entity": [
+          {
+            "route_id": "TMB_2.212.2997"
+          }
+        ],
+        "url": {}
+      },
+      "id": "226773"
+    },
+    {
+      "alert": {
+        "active_period": [
+          {
+            "start": 1778104800,
+            "end": 1893452400
+          }
+        ],
+        "effect": "DETOUR",
+        "cause": "UNKNOWN_CAUSE",
+        "description_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "From this date, line131 will temporarily be diverted to Carrer d'Espinoi. Cancelled stop: 2879 and 2881. Alternative stops: 2880, 2882 and 8729."
+            },
+            {
+              "language": "es",
+              "text": "A partir de esta fecha, la línea 131 cambia el recorrido, temporalmente, a la calle de Espinoi. Parada anulada: 2879 y 2881. Paradas alternativas: 2880, 2882 y 8729."
+            },
+            {
+              "language": "cat",
+              "text": "A partir d'aquesta data, la línia 131 canvia el recorregut, temporalment, al carrer d'Espinoi. Parades anul·lades: 2879 i 2881. Parades alternatives: 2880, 2882 i 8729."
+            }
+          ]
+        },
+        "header_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "Detour with new stops"
+            },
+            {
+              "language": "es",
+              "text": "Modificación del recorrido con anulación de parada/s y con paradas alternativas existentes"
+            },
+            {
+              "language": "cat",
+              "text": "Modificació del recorregut amb anul·lació de parada/es i amb parades alternatives existents"
+            }
+          ]
+        },
+        "informed_entity": [
+          {
+            "route_id": "TMB_2.131.2970"
+          }
+        ],
+        "url": {}
+      },
+      "id": "226779"
+    },
+    {
+      "alert": {
+        "active_period": [
+          {
+            "start": 1777240800,
+            "end": 1893452400
+          }
+        ],
+        "effect": "MODIFIED_SERVICE",
+        "cause": "UNKNOWN_CAUSE",
+        "description_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "From this date, the stop 295 - González Tablas - Sor Eulàlia d'Anzizu is temporarily cancelled  Alternative stop: 294 - González Tablas - Manuel Ballbé."
+            },
+            {
+              "language": "es",
+              "text": "A partir de esta fecha, queda anulada temporalmente la parada 295 - González Tablas - Sor Eulàlia d'Anzizu.  Parada alternativa: 294 - González Tablas - Manuel Ballbé."
+            },
+            {
+              "language": "cat",
+              "text": "A partir d'aquesta data, s'anul·la temporalment la parada 295 - González Tablas - Sor Eulàlia d'Anzizu.  Parada alternativa: 294 - González Tablas - Manuel Ballbé."
+            }
+          ]
+        },
+        "header_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "Service change"
+            },
+            {
+              "language": "es",
+              "text": "Parada anulada con parada alternativa existente"
+            },
+            {
+              "language": "cat",
+              "text": "Parada anul·lada amb parada alternativa existent"
+            }
+          ]
+        },
+        "informed_entity": [
+          {
+            "route_id": "TMB_2.175.3332"
+          },
+          {
+            "route_id": "TMB_2.113.2916"
+          },
+          {
+            "route_id": "TMB_2.204.3018"
+          },
+          {
+            "route_id": "TMB_2.201.3069"
+          }
+        ],
+        "url": {}
+      },
+      "id": "219067"
+    },
+    {
+      "alert": {
+        "active_period": [
+          {
+            "start": 1796288452,
+            "end": 1796776252
+          }
+        ],
+        "effect": "UNKNOWN_EFFECT",
+        "cause": "UNKNOWN_CAUSE",
+        "description_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "Until January 10, due to store openings, service on lines T1, T2 and T3 will be reinforced on Sundays and on December 6 and 8. Check the timetables at tram.cat or on the TRAM Barcelona App. "
+            },
+            {
+              "language": "es",
+              "text": "Hasta el 10 de enero, por la apertura de comercios, se refuerza el servicio de las líneas T1, T2 y T3 de los domingos y de los días 6 y 8 de diciembre. Consulta los horarios de paso en tram.cat o en la App TRAM Barcelona. "
+            },
+            {
+              "language": "cat",
+              "text": "Fins el 10 de gener, per l’obertura de comerços, es reforça el servei de les línies T1, T2 i T3 dels diumenges i dels dies 6 i 8 de desembre. Consulteu els horaris de pas a tram.cat o a l'App TRAM Barcelona. "
+            }
+          ]
+        },
+        "header_text": {
+          "translation": [
+            {
+              "language": "en",
+              "text": "T1, T2 and T3 Sundays and holiday service reinforc"
+            },
+            {
+              "language": "es",
+              "text": "T1, T2 y T3 Refuerzo domingos y festivos"
+            },
+            {
+              "language": "cat",
+              "text": "T1, T2 i T3 Reforç diumenges i festius"
+            }
+          ]
+        },
+        "informed_entity": [
+          {
+            "route_id": "TBX_1"
+          },
+          {
+            "route_id": "TBX_2"
+          },
+          {
+            "route_id": "TBX_3"
+          }
+        ],
+        "url": {}
+      },
+      "id": "234389"
+    }
+  ]
+}

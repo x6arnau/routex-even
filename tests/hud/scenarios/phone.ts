@@ -66,6 +66,13 @@ function count(sim: Automation, re: RegExp, from = 0): number {
   return sim.seen.slice(from).filter((e) => re.test(e.message)).length;
 }
 
+
+/**
+ * Runs without fixtures use the Worker client, and the HUD runner starts no Worker: since slice 10
+ * S1 polls /v1/alerts for its metro status, which the Vite proxy answers 502. Expected here.
+ */
+export const NO_WORKER_ALERTS = [/\[fetch\] 502 Bad Gateway \/v1\/alerts\?/];
+
 export const phoneSearch: Scenario = {
   id: 'phone-search',
   query: () => 'scenario=espanya-sagrada&mockGps=route&speed=1&imageHealth=ignore&phoneScript=search',
@@ -94,6 +101,7 @@ export const phoneSearch: Scenario = {
 export const phonePlaces: Scenario = {
   id: 'phone-places',
   query: () => 'speed=1&mockGps=static&geocode=fixtures&phoneScript=places',
+  allowErrors: NO_WORKER_ALERTS,
   async run(sim, ctx) {
     await sim.waitForLog(READY, 60_000);
     let at = await phoneShot(sim, ctx, 'places-empty');
@@ -121,6 +129,7 @@ export const phonePlaces: Scenario = {
 export const phoneSettings: Scenario = {
   id: 'phone-settings',
   query: () => 'speed=1&seedPlaces=demo&phoneScript=settings',
+  allowErrors: NO_WORKER_ALERTS,
   async run(sim, ctx) {
     const ready = await sim.waitForLog(READY, 60_000);
     const other = ready[1] === 'es' ? 'en' : 'es';
@@ -152,6 +161,7 @@ export const phoneSettings: Scenario = {
 export const phoneLicences: Scenario = {
   id: 'phone-licences',
   query: () => 'speed=0&seedPlaces=demo&phoneScript=licences',
+  allowErrors: NO_WORKER_ALERTS,
   async run(sim, ctx) {
     await sim.waitForLog(READY, 60_000);
     const at = await phoneShot(sim, ctx, 'licences');

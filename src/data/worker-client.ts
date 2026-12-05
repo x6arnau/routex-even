@@ -7,6 +7,7 @@
 // - Supersede: a newer /plan or /walk aborts the previous one of the same kind.
 // - Failures become ProviderError with the ApiError code (or OFFLINE / TIMEOUT / ABORTED).
 import { inCatalunya } from '../../shared/geo';
+import { V1_LINE_NAMES } from '../../shared/lines';
 import { isApiError, type ApiEnvelope, type Arrival, type Itinerary, type LatLon, type Place, type ServiceAlert, type StationExit, type TransferInfo, type WalkRoute } from '../../shared/types';
 import { ProviderError, type PlanRequest, type Providers, type ProviderErrorCode, type RequestOptions, type StationRef } from './providers';
 
@@ -14,6 +15,8 @@ export const PLAN_TIMEOUT_MS = 12_000;
 export const DEFAULT_TIMEOUT_MS = 6_000;
 export const RETRY_BACKOFF_MS = 1_000;
 export const MAX_RETRY_AFTER_S = 10;
+/** The Worker's cap on `/alerts?lines=` (server/routes/alerts.ts MAX_LINES, api-contract §8.1). */
+export const ALERTS_MAX_LINES = 10;
 
 export interface WorkerClientOptions {
   /** '/v1' (dev proxy) or 'https://routex-api.<sub>.workers.dev/v1'. */
@@ -22,7 +25,7 @@ export interface WorkerClientOptions {
   now: () => number;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
-  /** HUD language for `/walk?lang=` (router instruction text, phone UI only; api-contract §2.9). */
+  /** HUD language for `/walk?lang=` (router instruction text, phone UI only; api-contract §2.9) and `/alerts?lang=` (§8.1). */
   lang?: () => 'es' | 'en';
 }
 
@@ -151,8 +154,16 @@ export function createWorkerProviders(options: WorkerClientOptions): Providers {
       transfers: (id: string, opts?: RequestOptions) => get<TransferInfo[]>('stations', `/stations/${station(id)}/transfers`, DEFAULT_TIMEOUT_MS, opts),
     },
     alerts: {
-      alerts: (lines: string[], opts?: RequestOptions) =>
-        get<ServiceAlert[]>('alerts', `/alerts?lines=${encodeURIComponent([...new Set(lines)].sort().join(','))}`, DEFAULT_TIMEOUT_MS, opts),
+      // `lines` is left out when the set covers every v1 line (S1) or exceeds the Worker's
+      // ALERTS_MAX_LINES (api-contract §8.1: absent = every v1 line); the answer is then cut back
+      // to the lines asked. `lang` as for /walk (header and description language).
+      alerts: async (lines: string[], opts?: RequestOptions) => {
+        const set = [...new Set(lines)].sort();
+        const all = set.length > ALERTS_MAX_LINES || V1_LINE_NAMES.every((l) => set.includes(l));
+        const query = `${all ? '' : `lines=${encodeURIComponent(set.join(','))}&`}lang=${options.lang?.() ?? 'es'}`;
+        const env = await get<ServiceAlert[]>('alerts', `/alerts?${query}`, DEFAULT_TIMEOUT_MS, opts);
+        return all ? { ...env, data: env.data.filter((a) => a.lines.some((l) => set.includes(l))) } : env;
+      },
     },
     poi: {
       // A newer search aborts the previous one (§2.12). The bias is rounded to 0.01° here, on the

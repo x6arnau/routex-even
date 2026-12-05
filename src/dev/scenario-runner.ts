@@ -138,7 +138,7 @@ export function replayScenario(data: FixtureData, checkpointId: string, options:
   const handle = (effect: Effect) => {
     switch (effect.type) {
       case 'fetchPlan':
-        queue.push({ type: 'planResult', now, requestId: effect.requestId, itineraries: data.plan(effect.time).data });
+        queue.push({ type: 'planResult', now, requestId: effect.requestId, itineraries: data.plan(effect.time, effect.from).data });
         return;
       case 'fetchStationData':
         queue.push({

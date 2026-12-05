@@ -1311,12 +1311,12 @@ S9 then shows "Cambia a L3 → Trinitat Nova" / "Change to L3 → Trinitat Nova"
 **Upstreams:**
 
 - FGC: ODS dataset `alerts-gtfs_realtime`, same resolve/sanitize/decode pipeline as trip updates, 5 min snapshot ([§6.2](#62-get-v1realtimefgcstopid-fgc-gtfs-rt)).
-- ATM / T-mobilitat: `GET https://t-mobilitat.cat/opendata/alerts/user/token/open` (protobuf, **Verified**), 60 s snapshot. Whether it contains TMB **metro** alerts is Open check 4; until confirmed, TMB lines may simply get no alerts.
+- ATM / T-mobilitat: the JSON variant `GET https://t-mobilitat.cat/opendata/alerts/json/user/token/open` (same GTFS-RT fields, enum **names** instead of numbers; the protobuf one is `…/alerts/user/token/open`), 60 s. TMB metro alerts are in it (Open check 4, **Verified** 2026-12-04 / 2026-12-05).
 
 | GTFS-RT `Alert` field (spec) | `ServiceAlert` field |
 |---|---|
 | `entity.id` | `id` = `<source>:<id>` |
-| `informed_entity[].route_id` (+ `agency_id`) | `lines` via a static `route_id` → line map per feed (FGC from `routes.txt`; ATM format unknown, Assumption). Alerts with no v1 line are dropped |
+| `informed_entity[].route_id` (+ `agency_id`, `stop_id`) | `lines` per feed (below). Alerts with no v1 line are dropped |
 | `header_text` / `description_text` (`TranslatedString`) | `header` / `description`: language order [§2.9](#29-language); HTML stripped, whitespace collapsed |
 | `active_period[]` `{ start, end }` (seconds) | `activeFrom` / `activeTo` (`× 1000`, `null` when absent); the current or next period is used |
 | `severity_level` `SEVERE` / `WARNING` / `INFO` if present; else `effect` `NO_SERVICE` → `severe`, `REDUCED_SERVICE` · `SIGNIFICANT_DELAYS` · `DETOUR` · `MODIFIED_SERVICE` → `warning`, others → `info` | `severity` |
@@ -1327,6 +1327,22 @@ S9 then shows "Cambia a L3 → Trinitat Nova" / "Change to L3 → Trinitat Nova"
 | Both feeds ok | `200`, `source: merged` |
 | One feed fails | `200` with the other feed's alerts plus the failed feed's last-good alerts (30 min); `stale: true` if any last-good alerts were used |
 | Both fail, nothing cached | `502` (the HUD shows no banner; alerts are advisory) |
+
+**Lines per feed** (implemented in slice 10, `server/providers/{atm-alerts,fgc-alerts}.ts`):
+
+| Feed | Selector | Line |
+|---|---|---|
+| ATM | `route_id` `TMB_1.<CODI_LINIA>.<n>` | The v1 line with that TMB line code: `1`–`5` → L1–L5, `11` → L11, `91` → L9S, `94` → L9N, `101` → L10S, `104` → L10N (Transit `linies/metro` codes, as in `server/data/stations.json`); a bare `9` / `10` → both branches. Bus (`TMB_2.*`), tram (`TBX_*`, `TBS_*`), Rodalies (`ROD_*`), AMB and the funicular are dropped |
+| ATM | `stop_id` `TMB_1.<CODI_ESTACIO>` only (no metro route named) | The line of that line-station code (station index) |
+| FGC | `route_id` | `fgc-patterns.json` `routeIdToLine` (FGC route_id = line name), kept for L6, L7, L8, L12 |
+| FGC | `stop_id` only | The lines of that station only when **every** line serving it is a v1 line (Pàdua, El Putxet, Pl. Molina, Av. Tibidabo → L7; Reina Elisenda → L12); at a station shared with S/R lines (Pl. Espanya, Sarrià…) the stop cannot say which line is meant: dropped |
+| FGC | `agency_id` only | Every FGC v1 line |
+
+Text language: `lang` → `ca` (ATM writes `cat`) → `es` → first. Unsafe `url`s (not http/https) are dropped.
+
+**Cache tiers** (§2.10): the answer per (sorted lines, `lang`) 60 s (30 s when `stale`); the ATM feed, language-neutral, 60 s with a 30 min last-good copy and the 30 s error marker; the FGC alerts snapshot 5 min (quota-guarded, central, as trip updates) with a 30 min last-good copy. A request only calls the feeds its lines need (`lines=L6` never calls ATM). `lines` with a malformed entry or more than 10 entries and `lang` other than `es`/`en` → `400 BAD_REQUEST` (the client therefore leaves `lines` out when it wants every v1 line, e.g. S1's 14-line status poll, or more than 10 lines, and keeps only the alerts on the lines it asked; it always sends `lang`, the HUD language); v1-unknown names (`L99`) are ignored, and with none left the answer is `[]`. Rate limit: the default 60/min bucket. `fetchedAt` is the oldest of the feeds used, `sourceUpdatedAt` the oldest feed header time.
+
+**Recorded 2026-12-05** (`tests/fixtures/{atm,fgc/gtfs-rt}/alerts-sample.*`): ATM 123 entities, one TMB metro alert (`TMB_1.1.1`, `TMB_1.5.1`, stops `TMB_1.517`, `TMB_1.120`: "Enlace cerrado", `OTHER_EFFECT` → `info`); FGC 45 entities, all per-train `OBSERVATIONS_*` notes with a `stop_id` only on Llobregat–Anoia stations, none on a v1 line. Live smoke (`wrangler dev`, 2026-12-05): `200`, `source: merged`, 1 alert, MISS then HIT.
 
 ### 8.2 `GET /v1/geocode/poi`
 
@@ -1476,7 +1492,7 @@ Matching fallback when an id cannot be mapped (e.g. a new station): match by nor
 - ~~TMB parent-station digits = `codi_grup_estacio`; `accessos` / `fisics` property names~~ **Verified** 2026-12-04.
 - ~~FGC trip updates carry absolute arrival/departure times~~ **Verified** 2026-12-04. Headsign = last station of the matched static pattern; the line is inferred from the stop sequence (the feed has no `route_id`).
 - FGC GTFS-RT lists every remaining stop of a trip up to its terminus (**Observed** 2026-12-04; end anchoring relies on it).
-- ATM alert `route_id` format and TMB metro coverage (Open check 4).
+- ~~ATM alert `route_id` format and TMB metro coverage (Open check 4).~~ **Verified** 2026-12-05: `TMB_1.<CODI_LINIA>.<n>` (§8.1). The branch codes 91/94/101/104 follow Transit; no L9/L10 alert has been seen yet (**Assumption** that ATM uses the same codes).
 - Valhalla maneuver type numbers beyond those observed.
 - ~~Workers Cache API is effective on the `workers.dev` hostname.~~ **No** (Cloudflare docs, checked 2026-12-04): custom domain or `ROUTEX_CACHE` KV required; see §2.10.
 - Phone clocks are accurate enough for countdowns without skew correction.
@@ -1492,6 +1508,6 @@ Numbering as in [data-sources](./data-sources.md#open-checks).
 | 1 | TMB Planner returns FGC legs? WALK legs carry OTP `steps`? Leg/geometry field names? | `TMB_PLANNER_HAS_FGC`; whether plan WALK legs carry `steps` (client skips `/walk`); [§4.4](#44-upstream-tmb-planner) mapping and polyline precision |
 | 2 | `accessos` / `fisics` contents; can they be matched to planner station ids? | [§9](#9-station-identifier-mapping) mapping table; `StationExit` mapping in [§7.1](#71-get-v1stationsstationidexits); maybe the GTFS-entrances source instead |
 | 3 | Which lines iMetro covers (L9/L10) | How many stations fall back to the itinerary schedule in [§6.1](#61-get-v1realtimemetrostationcode-tmb-imetro); whether a scheduled-times source is needed later |
-| 4 | TMB metro alerts in the ATM GTFS-RT feed? | `/alerts` coverage for TMB lines; maybe another source |
+| 4 | TMB metro alerts in the ATM GTFS-RT feed? | `/alerts` coverage for TMB lines; maybe another source. **Yes** (2026-12-04 / 05): implemented in slice 10 (§8.1) |
 | 5 | FGC GTFS-RT line coverage; PHP prefix persists? | FGC sanitizer kept or removed; lines without RT fall back to the itinerary schedule. **2026-12-04:** both FGC networks, no `route_id` (§6.2 inference: stop sequence + trip-id key, 100 % of L-line trips attributed in three snapshots); prefix seen at 13:33, absent at ~20:50, 21:04, 21:10, 22:05: sanitizer kept |
 | 6, 7 | Location while locked; `AppLocation.heading` | No contract change (client only) |

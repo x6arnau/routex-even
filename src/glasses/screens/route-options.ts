@@ -21,7 +21,7 @@ export function routeItemText(lang: Lang, option: RouteOptionView): string {
 }
 
 export function renderRouteOptions(view: RouteOptionsView, lang: Lang): HudRenderState {
-  const title = t(lang, view.variant === 'replan' ? 'routes.replanTitle' : 'routes.title', { place: view.place });
+  const title = t(lang, view.variant === 'replan' || view.replan ? 'routes.replanTitle' : 'routes.title', { place: view.place });
 
   if (view.variant === 'loading') {
     const layout = LAYOUT_CARD_LOADING;
@@ -85,6 +85,23 @@ export function VARIANTS(): ScreenVariant<RouteOptionsView>[] {
       name: 'replan',
       title: 'S3 Route options: re-plan',
       view: { ...base, now: madrid(18, 20), variant: 'replan', source: 'Transitous', updatedAt: madrid(18, 20), options: OPTIONS.slice(1, 3) },
+    },
+    {
+      name: 'replanLoading',
+      title: 'S3 Route options: re-plan loading',
+      view: { ...base, now: madrid(18, 20), variant: 'loading', replan: true, options: [] },
+    },
+    {
+      name: 'replanAlert',
+      title: 'S3 Route options: re-plan, line suspended',
+      view: {
+        ...base,
+        now: madrid(18, 20),
+        variant: 'replan',
+        updatedAt: madrid(18, 20),
+        options: [{ ...OPTIONS[0], alert: true }, OPTIONS[1], { ...OPTIONS[2], alert: false }],
+        alert: { lines: ['L5'], header: 'Servicio interrumpido entre Sagrada Família y Diagonal' },
+      },
     },
   ];
 }

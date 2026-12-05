@@ -458,8 +458,9 @@ describe('#28 suspension gap (no kill)', () => {
     // WAITING: a click is boarding (#17), so it applies.
     const board = step(gap.state, { type: 'confirm', now: r.now + 31_000 });
     expect(board.state.name).toBe('ON_BOARD');
-    // menu 2 (reroute) is WALK only: ignored, still PAUSED.
-    const menu = step(gap.state, { type: 'menu', now: r.now + 31_000, itemID: 2 });
+    // menu 1 (overview) never reaches the engine: ignored, still PAUSED. (Menu 2 is a re-plan
+    // on S7 since slice 10, #8b.)
+    const menu = step(gap.state, { type: 'menu', now: r.now + 31_000, itemID: 1 });
     expect(menu.ignored).toBeDefined();
     expect(menu.state).toBe(gap.state);
   });

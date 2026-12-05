@@ -166,6 +166,11 @@ function Options({ snapshot }: { snapshot: JourneySnapshot }) {
           );
         })}
       </div>
+      {snapshot.alertsUnavailable && (
+        <span className="block text-[13px] tracking-[-0.13px] text-text-dim" data-testid="alerts-unavailable">
+          {t('route.alertsUnavailable')}
+        </span>
+      )}
       {notice && <Status tone="error">{notice}</Status>}
       <Button onClick={start} disabled={!chosen} data-testid="route-start">
         {t('route.start')}

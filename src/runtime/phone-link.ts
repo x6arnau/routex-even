@@ -21,7 +21,7 @@ export function searchBias(state: JourneyState): LatLon | undefined {
   return round6({ lat: Math.round(fix.lat * 1000) / 1000, lon: Math.round(fix.lon * 1000) / 1000 });
 }
 
-export function journeySnapshot(s: JourneyState, info: { waitingForFix: boolean }): Omit<JourneySnapshot, 'rev' | 'glasses'> {
+export function journeySnapshot(s: JourneyState, info: JourneyInfo): Omit<JourneySnapshot, 'rev' | 'glasses'> {
   return {
     state: s.name,
     destination: s.destination,
@@ -32,8 +32,16 @@ export function journeySnapshot(s: JourneyState, info: { waitingForFix: boolean 
     error: s.name === 'IDLE' ? s.lastError : undefined,
     waitingForFix: info.waitingForFix || undefined,
     serviceAlerts: s.serviceAlerts?.length ? s.serviceAlerts : undefined,
+    alertsUnavailable: info.alertsUnavailable || undefined,
     bias: searchBias(s),
   };
+}
+
+/** What the runtime adds to the engine state for the phone (RoutexApp `onJourney`). */
+export interface JourneyInfo {
+  waitingForFix: boolean;
+  /** The last /alerts poll failed (F13). */
+  alertsUnavailable?: boolean;
 }
 
 export interface PhoneLinkTarget {
@@ -79,7 +87,7 @@ export class PhoneLink {
   }
 
   /** After every engine step (RoutexApp `onJourney`). */
-  publish(state: JourneyState, info: { waitingForFix: boolean }): void {
+  publish(state: JourneyState, info: JourneyInfo): void {
     this.deps.bus.publish(journeySnapshot(state, info));
   }
 

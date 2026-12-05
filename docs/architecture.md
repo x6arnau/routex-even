@@ -174,7 +174,7 @@ apps/routex/
 │   │   ├── app.ts                RoutexApp: engine state + HUD UI state, input → engine events, alerts → banners, render requests
 │   │   ├── clock.ts              Clock interface; production = Date.now (allowlisted), monotonic real time for throttles
 │   │   ├── ticker.ts             setInterval(250 ms) → one engine tick per clock second (catch-up ≤ 600), suspension gap
-│   │   ├── runner.ts             effect runner: providers → engine events; alerts poll on engine ticks; persist → journey store; rearmLocation
+│   │   ├── runner.ts             effect runner: providers → engine events; alerts poll (pollers.ts AlertsPoller, lines follow the state) on engine ticks; persist → journey store; rearmLocation
 │   │   ├── lifecycle.ts          FOREGROUND_* hints, SYSTEM_EXIT / ABNORMAL_EXIT, 10 s location watchdog, even-toolkit keep-alive while a journey exists (§8)
 │   │   ├── pollers.ts            real-time polls derived from the engine state on every tick (S6/S7/S9 every 20/15 s, on board 60 s), one in flight per key
 │   │   ├── location-mode.ts      engine location mode (off/oneShot/high/station/medium) → LocationSource; rearm(); mock context from state (PAUSED: the resumed state's)
@@ -290,9 +290,10 @@ apps/routex/
 │   │   ├── osrm-foot.ts          OSRM foot → WalkRoute (backup)
 │   │   ├── tmb-imetro.ts         TMB iMetro → Arrival[]
 │   │   ├── tmb-transit.ts        TMB transit: accessos, fisics, corresp → StationExit[], TransferInfo[]
-│   │   ├── fgc-gtfsrt.ts         FGC GTFS-RT trip updates → compact snapshot (inferred lines, headsigns) → Arrival[]; alerts in slice 10
+│   │   ├── fgc-gtfsrt.ts         FGC GTFS-RT trip updates → compact snapshot (inferred lines, headsigns) → Arrival[]
+│   │   ├── fgc-alerts.ts         FGC GTFS-RT alerts snapshot (5 min) → language-neutral FeedAlert[] (slice 10)
 │   │   ├── fgc-exits.ts          FGC exits from the bundled OSM extract (server/data/osm-exits.json; no network at runtime)
-│   │   ├── atm-alerts.ts         ATM / T-mobilitat GTFS-RT alerts
+│   │   ├── atm-alerts.ts         ATM / T-mobilitat alerts (JSON feed): TMB_1.<code>.<n> → L<n> (slice 10)
 │   │   └── photon.ts             Photon POI search (1 req/s slot, ≤ 1 s wait, 4 s timeout, User-Agent; mapper in shared/photon.ts)
 │   └── lib/
 │       ├── cache.ts              memory LRU + Cache API + optional KV tiers, hashed keys, TTL table, negative cache, last-good copies, 30 s error marker
@@ -412,7 +413,7 @@ export interface AlertsProvider {
 | `RealtimeProvider` | `worker-client.ts` | `tmb-imetro.ts`, `fgc-gtfsrt.ts` | `GET /realtime/metro/:stationCode`, `GET /realtime/fgc/:stopId` |
 | `StationProvider` | `worker-client.ts` | `tmb-transit.ts`, `fgc-exits.ts` | `GET /stations/:stationId/exits`, `/transfers` |
 | `GeocodeProvider` | `geocode.ts` (`createGeocoder`: `geocode-icgc.ts` direct + `worker-client.ts` `poi`, merged) | `photon.ts` (mapper in `shared/photon.ts`) | `GET /geocode/poi` |
-| `AlertsProvider` | `worker-client.ts` | `fgc-gtfsrt.ts` (alerts feed) + `atm-alerts.ts` | `GET /alerts` |
+| `AlertsProvider` | `worker-client.ts` | `fgc-alerts.ts` (FGC alerts snapshot) + `atm-alerts.ts`, normalized by `server/lib/alerts.ts` | `GET /alerts` |
 
 ---
 

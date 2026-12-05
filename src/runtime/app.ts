@@ -60,7 +60,19 @@
 // zoom 0 and auto-returns to S4/S6 (hud-design S5 edge states; log `overview auto-return
 // reason=<alert|maneuver|moving>`) when a P1–P4 banner comes up, the next maneuver comes within
 // ANNOUNCE_NEAR_M, or after OVERVIEW_AUTO_RETURN_MS without a gesture while moving ≥ 1 m/s.
-import type { Place } from '../../shared/types';
+//
+// Service alerts and re-plan (slice 10, navigation-engine §16, §8.3; hud-design §10, §11, S3, S12):
+// /alerts is polled every 60 s for the lines the state asks about (runtime/pollers.ts; S1 polls
+// every v1 line for its `info` status). An engine `service_alert` becomes the P2 banner `[!] L5:
+// … · Menú: Recalcular` (severe on a line ahead, 30 s) or the P6 `[!] L3: …` (warning `textColor`
+// 3 / info 2, 8 s); `[!]` then stays in `hdr` (view.ts). Menu item 4 opens S12 `alertDetail`
+// (swipes page, double-tap back). Menu item 2 on S6–S10, or on S4 while a P2 `Menú: Recalcular`
+// banner is up or re-plan options exist, opens the S3 re-plan list (loading card first when the
+// /plan is still running); click switches to the highlighted option, double-tap keeps the route.
+// Logs: `alert=service id= severity= lines= major=`, `replan status=<pending|ready|failed|none>
+// show= reason=`, `replan chosen=<id> lines=`, `alert=replan_failed code=`, `route-options
+// flags=<1,0,…>`, `alert-detail i= n=`, `alerts-status=<ok|unavailable>`.
+import type { Place, ServiceAlert } from '../../shared/types';
 import type { Providers } from '../data/providers';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import { boardLegIndex, hasJourney, initialState, isActive, legAt, planOrigin, realtimeKey, step } from '../engine/journey';
@@ -72,8 +84,9 @@ import { isMenuItemId } from '../glasses/menu';
 import { renderScreen } from '../glasses/screens';
 import { maneuverMsg } from '../glasses/screens/walk-family';
 import type { HudRenderState, HudScreenView, RenderFlags } from '../glasses/types';
-import { buildView, departCue, initialUi, isRootPage, withFeedback, type HudUi, type ViewContext } from '../glasses/view';
-import { msg, type Lang, type MessageKey, type Msg } from '../i18n';
+import { buildView, departCue, detailAlerts, initialUi, isRootPage, optionAlerts, withFeedback, type HudUi, type ViewContext } from '../glasses/view';
+import { msg, t, type Lang, type MessageKey, type Msg } from '../i18n';
+import { getTextWidth, pxTruncate } from '../glasses/utils';
 import { formatClock, lineBadge, minutesUntil } from '../i18n/format';
 import type { LocationSource } from '../location/types';
 import { DATA_DATES, formatDataDate } from '../data/data-dates';
@@ -148,7 +161,7 @@ export interface AppDeps {
   /** SYSTEM_EXIT / ABNORMAL_EXIT: unsubscribe the host events (glasses-main). */
   onExit?: () => void;
   /** After every engine step (and a checkpoint load): the phone snapshot (glasses-main). */
-  onJourney?: (state: JourneyState, info: { waitingForFix: boolean }) => void;
+  onJourney?: (state: JourneyState, info: { waitingForFix: boolean; alertsUnavailable?: boolean }) => void;
 }
 
 export class RoutexApp {
@@ -196,8 +209,16 @@ export class RoutexApp {
    * seen, so only one that comes up while S5 is open closes it.
    */
   private overviewOpen: { since: number; alert: string | null; near: number | null } | null = null;
+  /** S12 alertDetail open: the P1–P4 banner up when it opened (auto-return, syncAlertDetail). */
+  private alertDetailOpen: { alert: string | null } | null = null;
   /** shutDownPageContainer(1) was issued: an input event after it means the dialog was cancelled. */
   private exitDialogOpen = false;
+  /** The last /alerts poll failed (phone note, F13). */
+  private alertsUnavailable = false;
+  /** Last logged S3 option flags (`route-options flags=`). */
+  private optionFlags = '';
+  /** Last logged banner (`banner=<id> p=<n>` | `banner=none`, at compose time). */
+  private bannerKey = 'none';
 
   constructor(private readonly deps: AppDeps) {
     this.cfg = deps.config ?? DEFAULT_CONFIG;
@@ -216,6 +237,12 @@ export class RoutexApp {
       location: this.locationMode,
       persistence: { request: () => this.journeyStore.request(), clear: (reason) => this.journeyStore.clear(reason) },
       getState: () => this.state,
+      onHome: () => this.ui.page === 'home',
+      onAlertsStatus: (ok) => {
+        this.alertsUnavailable = !ok;
+        deps.log(`alerts-status=${ok ? 'ok' : 'unavailable'}`);
+        this.notifyJourney();
+      },
       log: deps.log,
       warn: deps.warn,
       config: this.cfg,
@@ -356,12 +383,13 @@ export class RoutexApp {
     // The loaded state's real-time polls start now, not at the next tick (a frozen checkpoint
     // clock never ticks): the station shown is fetched once, as on entering its state.
     this.runner.pollers.sync(state, this.deps.clock.now(), this.cfg);
+    this.runner.syncAlerts(this.deps.clock.now());
     this.notifyJourney();
     this.renderLoop.request(true);
   }
 
   private notifyJourney(): void {
-    this.deps.onJourney?.(this.state, { waitingForFix: this.pendingDestination !== null });
+    this.deps.onJourney?.(this.state, { waitingForFix: this.pendingDestination !== null, ...(this.alertsUnavailable ? { alertsUnavailable: true } : {}) });
   }
 
   // ─────────────────────────── engine ───────────────────────────
@@ -388,6 +416,7 @@ export class RoutexApp {
       this.banners = clearBanner(this.banners, RESUMED_BANNER, this.deps.clock.now());
       this.resumedBannerPending = null;
     }
+    this.onReplan(prev, result.state);
     if (result.state.name !== prev.name) this.onTransition(prev, result.state);
     else if ((result.state.name === 'EXITING' && prev.exit?.id !== result.state.exit?.id) || (result.state.name === 'AT_STATION' && prev.entrance?.id !== result.state.entrance?.id)) {
       this.logStation(result.state); // the door was chosen when the station data arrived
@@ -401,11 +430,54 @@ export class RoutexApp {
     this.syncRouteBanner();
     this.syncGpsBanner();
     this.syncStartHint();
-    const closed = this.syncOverview();
+    const detailClosed = this.syncAlertDetail(prev, result.alerts);
+    const closed = this.syncOverview() || detailClosed;
     // Ticks, fixes and compass readings follow the ~1 s text cadence; transitions, alerts and data answers render now.
     const routine = event.type === 'tick' || event.type === 'fix' || event.type === 'compass';
+    this.logOptionFlags();
     this.renderLoop.request(closed || result.state.name !== prev.name || result.alerts.length > 0 || !routine);
     this.notifyJourney();
+  }
+
+  /**
+   * Re-plan bookkeeping (#8b / #11): the S3 re-plan list opening resets the list cursor and closes
+   * the overview; status changes and a chosen option are logged.
+   */
+  private onReplan(prev: JourneyState, next: JourneyState): void {
+    const a = prev.replan;
+    const b = next.replan;
+    if (b?.show && !a?.show) {
+      this.cursor = 0;
+      this.feedbackUntil = 0;
+      this.ui = { ...this.ui, page: 'journey', overview: false };
+      // The user is looking at the options now: `Otra ruta disponible` has done its job.
+      this.banners = clearBanner(this.banners, 'otherRoute', this.deps.clock.now());
+    } else if (b?.show && b.status === 'ready' && a?.status !== 'ready') {
+      // The loading card became the list: the firmware highlight starts on row 0 again.
+      this.cursor = 0;
+    }
+    if (a?.status !== b?.status || !!a?.show !== !!b?.show) this.deps.log(`replan status=${b?.status ?? 'none'} show=${b?.show ? 1 : 0}${b ? ` reason=${b.reason}` : ''}`);
+    if (a?.show && prev.itinerary && next.itinerary && prev.itinerary.id !== next.itinerary.id && isActive(next.name)) {
+      const lines = next.itinerary.legs.filter((l) => l.mode === 'SUBWAY' && l.line).map((l) => l.line).join(',');
+      this.deps.log(`replan chosen=${next.itinerary.id} lines=${lines || '-'} state=${next.name}`);
+      // The old itinerary's banners (its departure, its station) do not apply to the new one.
+      this.banners = createBannerQueue();
+    }
+  }
+
+  /** `route-options flags=` (HUD scenarios): the S3 `[!]` per option, READY or the re-plan list. */
+  private logOptionFlags(): void {
+    const s = this.state;
+    const options = s.name === 'READY' ? s.options : s.replan?.status === 'ready' ? s.replan.itineraries : undefined;
+    if (!options?.length) {
+      this.optionFlags = '';
+      return;
+    }
+    const { flags } = optionAlerts(s, options);
+    const key = `${s.name === 'READY' ? 'options' : 'replan'} flags=${flags.map((f) => (f ? 1 : 0)).join(',')}`;
+    if (key === this.optionFlags) return;
+    this.optionFlags = key;
+    this.deps.log(`route-options ${key}`);
   }
 
   private onTransition(prev: JourneyState, next: JourneyState): void {
@@ -465,9 +537,17 @@ export class RoutexApp {
         this.banners = pushBanner(this.banners, { id: MISSED_BANNER, priority: 3, msg: missed, color: 4, durationMs: MISSED_BANNER_MS }, now);
         return;
       }
-      case 'other_route':
-        this.banners = pushBanner(this.banners, { id: 'otherRoute', priority: 2, msg: msg('alert.otherRoute'), color: 4 }, now);
+      case 'other_route': {
+        // #11 automatic re-plan results (`replan=1`) and the §14.3 lost departure. Re-plan results
+        // are not announced again while a P2 `… · Menú: Recalcular` (the severe alert that asked for
+        // them) is up or waiting: it already points at menu item 2.
+        const replan = Number(alert.data?.replan ?? 0) === 1;
+        const recalc = (b: BannerItem | undefined | null) => !!b && b.priority === 2 && (b.msg.key === 'alert.serviceReroute' || b.msg.key === 'alert.otherRoute');
+        const covered = replan && (recalc(this.banners.current?.item) || this.banners.waiting.some(recalc));
+        this.deps.log(`alert=other_route${replan ? ' replan=1' : ''} shown=${covered ? 0 : 1}`);
+        if (!covered) this.banners = pushBanner(this.banners, { id: 'otherRoute', priority: 2, msg: msg('alert.otherRoute'), color: 4 }, now);
         return;
+      }
       case 'next_train': {
         this.deps.log(`alert=next_train outcome=${String(alert.data?.outcome ?? '-')}`);
         const banner = nextTrainBanner(alert.data ?? {}, now);
@@ -503,6 +583,28 @@ export class RoutexApp {
         this.deps.log(`alert=route_ended reason=${String(alert.data?.reason ?? '-')}`);
         this.routeEnded();
         return;
+      case 'service_alert': {
+        // #33 (hud-design §11): severe on a line ahead → P2 `[!] L5: … · Menú: Recalcular` (30 s);
+        // otherwise P6 `[!] L3: …` (8 s, textColor 3 for warning, 2 for info).
+        const d = alert.data ?? {};
+        const major = Number(d.major ?? 0) === 1;
+        this.deps.log(`alert=service id=${String(d.alertId ?? '-')} severity=${String(d.severity ?? '-')} lines=${String(d.lines ?? '-')} major=${major ? 1 : 0}`);
+        const a = this.state.serviceAlerts?.find((x) => x.id === d.alertId);
+        if (!a) return;
+        this.banners = pushBanner(this.banners, serviceBanner(a, String(d.lines ?? ''), major, this.lang), now);
+        return;
+      }
+      case 'replan_ready':
+        this.deps.log(`alert=replan_ready n=${String(alert.data?.n ?? '-')} show=${String(alert.data?.show ?? 0)} auto=${String(alert.data?.auto ?? 0)}`);
+        return;
+      case 'replan_failed': {
+        this.deps.log(`alert=replan_failed code=${String(alert.data?.code ?? '-')}`);
+        // Only an answer the user waits for (S3 loading) gets a banner; an automatic one stays quiet.
+        if (Number(alert.data?.show ?? 0) === 1) {
+          this.banners = pushBanner(this.banners, { id: 'replanFailed', priority: 4, msg: msg('alert.replanFailed'), color: 4, durationMs: REPLAN_FAILED_MS }, now);
+        }
+        return;
+      }
       case 'reroute_wait':
         this.banners = pushBanner(this.banners, { id: REROUTE_WAIT_BANNER, priority: 4, msg: msg('walk.rerouteWait', { n: Number(alert.data?.n ?? 1) }), color: 4, durationMs: REROUTE_WAIT_MS }, now);
         return;
@@ -696,8 +798,37 @@ export class RoutexApp {
     this.banners = tickBanners(this.banners, now);
     // A banner the assumed-boarding one yielded to may just have ended: it comes back now.
     this.syncAssumedBanner();
-    const closed = this.syncOverview();
+    const detailClosed = this.syncAlertDetail();
+    const closed = this.syncOverview() || detailClosed;
     if (closed || activeBanner(this.banners) !== before) this.renderLoop.request(true);
+  }
+
+  /**
+   * S12 alertDetail is a card over the journey, and card pages show no banners (hud-design §11):
+   * like S5 it returns to the navigation screen when the engine state changes (S8 → S9 / S10,
+   * ARRIVED…; PAUSED and WALK ↔ REROUTING are the same screen), the P1 get-off alert fires, or a
+   * P1–P4 banner comes up while it is open (one already up when it opened does not close it).
+   * Logged `alert-detail auto-return reason=<state|getOff|alert>`. Returns true when it closed.
+   */
+  private syncAlertDetail(prev?: JourneyState, alerts: readonly EngineAlert[] = []): boolean {
+    if (this.ui.page !== 'alertDetail') {
+      this.alertDetailOpen = null;
+      return false;
+    }
+    const alert = this.alertKey();
+    const seen = this.alertDetailOpen;
+    if (!seen) this.alertDetailOpen = { alert };
+    const screen = (n: JourneyState['name']) => (n === 'REROUTING' ? 'WALK' : n);
+    const next = this.state.name;
+    const changed = !!prev && screen(prev.name) !== screen(next) && prev.name !== 'PAUSED' && next !== 'PAUSED';
+    const reason = changed ? 'state' : alerts.some((a) => a.kind === 'get_off_next') ? 'getOff' : seen && alert !== null && alert !== seen.alert ? 'alert' : null;
+    if (seen) seen.alert = alert;
+    if (!reason) return false;
+    this.deps.log(`alert-detail auto-return reason=${reason}`);
+    this.ui = { ...this.ui, page: 'journey' };
+    this.alertDetailOpen = null;
+    this.feedbackUntil = 0;
+    return true;
   }
 
   // ─────────────────────────── S5 overview ───────────────────────────
@@ -782,10 +913,13 @@ export class RoutexApp {
   // ─────────────────────────── HUD ───────────────────────────
 
   private go(patch: Partial<HudUi>): void {
+    const page = this.ui.page;
     this.ui = { ...this.ui, ...patch };
     this.cursor = 0;
     this.feedbackUntil = 0;
     this.syncOverview();
+    // S1 polls every v1 line: the poll set follows the page at once (a frozen clock never ticks).
+    if (this.ui.page !== page && (page === 'home' || this.ui.page === 'home')) this.runner.syncAlerts(this.deps.clock.now());
     this.renderLoop.request(true);
   }
 
@@ -910,6 +1044,9 @@ export class RoutexApp {
     if (lang === this.lang) return;
     this.lang = lang;
     this.deps.log(`lang=${lang}`);
+    // Alert headers / descriptions come in the HUD language (/alerts?lang=): fetch them again.
+    this.runner.alerts.refresh();
+    this.runner.syncAlerts(this.deps.clock.now());
     this.renderLoop.request(true);
   }
 
@@ -1013,6 +1150,8 @@ export class RoutexApp {
         // Tap, then long press = contextual menu: the held click must not act.
         if (this.cancelPendingClick()) this.deps.log('click cancelled by longPress');
         if (this.ui.page === 'home') {
+          // hud-design S1: refresh the GPS and alert status in `info` (`Actualizando...`).
+          this.refreshHomeInfo();
           this.go({ refreshing: true });
           setTimeout(() => this.ui.page === 'home' && this.go({ refreshing: false }), FEEDBACK_MS);
           return;
@@ -1047,6 +1186,21 @@ export class RoutexApp {
     }
   }
 
+  /**
+   * Long press on S1: the alerts poll (every v1 line) goes out now, and without a journey (no
+   * location stream running) one fix is asked for the GPS line. Logged `home refresh`.
+   */
+  private refreshHomeInfo(): void {
+    const now = this.deps.clock.now();
+    this.deps.log('home refresh');
+    this.runner.alerts.refresh();
+    this.runner.syncAlerts(now);
+    if (this.state.name !== 'IDLE') return;
+    void this.deps.location.once().then((fix) => {
+      if (fix && !this.lifecycle.hasExited) this.onFix(fix);
+    });
+  }
+
   /** Long press on S6 / S7 / S9: an immediate real-time refresh of the station shown (hud-design S6, S7, S9). */
   private refreshStationRealtime(): void {
     const s = this.state;
@@ -1058,7 +1212,22 @@ export class RoutexApp {
   }
 
   private onSwipe(delta: number): void {
-    if (this.ui.page === 'home' || this.ui.page === 'destinations' || (this.ui.page === 'journey' && this.state.name === 'READY')) {
+    if (this.ui.page === 'alertDetail') {
+      // S12 alertDetail: swipes page through the alerts (wrapping, hud-design S12).
+      const n = detailAlerts(this.state).length;
+      const i = (this.ui.alertIndex ?? 0) + delta;
+      this.ui = { ...this.ui, alertIndex: i };
+      this.deps.log(`alert-detail i=${n ? (((i % n) + n) % n) + 1 : 0} n=${n}`);
+      this.renderLoop.request(true);
+      return;
+    }
+    const replan = this.ui.page === 'journey' ? this.state.replan : undefined;
+    if (replan?.show && replan.status !== 'ready') {
+      // The S3 re-plan loading card: no list to move, and the swipe must not leave the card.
+      this.feedback();
+      return;
+    }
+    if (this.ui.page === 'home' || this.ui.page === 'destinations' || (this.ui.page === 'journey' && (this.state.name === 'READY' || replan?.show))) {
       // The firmware moves the list highlight; track it for index-less clicks.
       this.cursor = Math.max(0, this.cursor + delta);
       return;
@@ -1139,6 +1308,7 @@ export class RoutexApp {
         return;
       }
       case 'searchHint':
+      case 'alertDetail':
         this.feedback();
         return;
       case 'journey':
@@ -1170,6 +1340,14 @@ export class RoutexApp {
 
   private onJourneyClick(index: number): void {
     const s = this.state;
+    if (s.replan?.show && hasJourney(s.name)) {
+      // S3 re-plan list: switch to the highlighted option; the loading card only gives feedback.
+      const options = s.replan.status === 'ready' ? (s.replan.itineraries ?? []) : [];
+      const option = options[Math.min(index, options.length - 1)];
+      if (option) this.dispatch({ type: 'routeChosen', now: this.now(), itineraryId: option.id, prefs: journeyPrefs(this.deps.store) });
+      else this.feedback();
+      return;
+    }
     if (s.name === 'READY') {
       const option = s.options?.[Math.min(index, (s.options?.length ?? 1) - 1)];
       if (option) this.dispatch({ type: 'routeChosen', now: this.now(), itineraryId: option.id, prefs: journeyPrefs(this.deps.store) });
@@ -1215,12 +1393,18 @@ export class RoutexApp {
         this.dropPendingDestination();
         return;
       case 'endConfirm':
+      case 'alertDetail':
         this.go({ page: 'journey' });
         return;
       default:
         break;
     }
     const s = this.state;
+    if (s.replan?.show && hasJourney(s.name)) {
+      // S3 re-plan: double-tap keeps the current route (the engine closes the list).
+      this.dispatch({ type: 'back', now: this.now() });
+      return;
+    }
     if (this.ui.overview) {
       this.go({ overview: false });
       return;
@@ -1241,9 +1425,29 @@ export class RoutexApp {
         if (this.ui.page === 'journey' && (s.name === 'WALK' || s.name === 'REROUTING' || s.name === 'AT_STATION')) this.go({ overview: !this.ui.overview });
         else this.feedback();
         return;
-      case 4:
-        this.feedback(); // alert detail arrives with slice 10
+      case 2: {
+        // hud-design §10: on S4 the re-plan list replaces the walk reroute while a P2 banner ending
+        // in `Menú: Recalcular` is up or re-plan options are on their way / ready; S6–S10 always re-plan.
+        const b = activeBanner(this.banners);
+        const recalc = !!b && b.priority === 2 && (b.msg.key === 'alert.serviceReroute' || b.msg.key === 'alert.otherRoute');
+        const r = s.replan;
+        const replan = recalc || r?.status === 'pending' || r?.status === 'ready';
+        if (this.ui.overview) this.ui = { ...this.ui, overview: false };
+        this.dispatch({ type: 'menu', now: this.now(), itemID: 2, ...(replan ? { replan: true as const } : {}) });
         return;
+      }
+      case 4: {
+        // S12 alertDetail (hud-design S12): the alerts on the lines still ahead, severe first.
+        if (!hasJourney(s.name)) {
+          this.feedback();
+          return;
+        }
+        const n = detailAlerts(s).length;
+        this.deps.log(`alert-detail i=${n ? 1 : 0} n=${n}`);
+        this.go({ page: 'alertDetail', alertIndex: 0, overview: false });
+        this.alertDetailOpen = { alert: this.alertKey() };
+        return;
+      }
       case 5:
         if (hasJourney(s.name)) this.go({ page: 'endConfirm' });
         else this.feedback();
@@ -1265,6 +1469,7 @@ export class RoutexApp {
       recents: this.recents,
       banner,
       tmbDate: formatDataDate(DATA_DATES.tmb, this.lang),
+      metroAlerts: activeAlertCount(this.state.serviceAlerts, this.deps.clock.now()),
       cfg: this.cfg,
     };
   }
@@ -1297,6 +1502,13 @@ export class RoutexApp {
   }
 
   private async compose(): Promise<HudRenderState> {
+    // The banner slot as it is drawn (HUD scenarios wait for a P2 / P6 before shooting).
+    const b = activeBanner(this.banners);
+    const bannerKey = b ? `${b.id} p=${b.priority}` : 'none';
+    if (bannerKey !== this.bannerKey) {
+      this.bannerKey = bannerKey;
+      this.deps.log(`banner=${bannerKey}`);
+    }
     let view = this.currentView();
     const textOnly = this.textOnlyFor(view);
     if (!textOnly && this.maps) view = this.maps.fill(view, this.state, this.ui.overviewZoom ?? 0);
@@ -1313,6 +1525,33 @@ export class RoutexApp {
 }
 
 const DEPARTURE_BANNER = 'departure';
+/** hud-design §11 P4-style answer when a re-plan the user waits for finds nothing. */
+export const REPLAN_FAILED_MS = 5_000;
+/** P6 service-alert banner (hud-design §11). */
+export const SERVICE_MINOR_MS = 8_000;
+
+/**
+ * hud-design §11: `[!] L5: header · Menú: Recalcular` (P2, textColor 4, default 30 s) for a severe
+ * alert on a line ahead; `[!] L3: header` (P6, 8 s, textColor 3 for warning, 2 for info) otherwise.
+ * `lines`: the matching lines (comma list), else the alert's. The banner is one line (§11): a long
+ * header is cut (`...`) so the `· Menú: Recalcular` action at the end always shows.
+ */
+export function serviceBanner(alert: ServiceAlert, lines: string, major: boolean, lang: Lang = 'es'): BannerItem {
+  const names = (lines || alert.lines.join(',')).split(',').filter(Boolean).join(', ');
+  const key = major ? 'alert.serviceReroute' : 'alert.service';
+  const room = BANNER_TEXT_PX - getTextWidth(t(lang, key, { lines: names, header: '' }));
+  const header = getTextWidth(alert.header) <= room || room <= getTextWidth('...') ? alert.header : pxTruncate(alert.header, room);
+  if (major) return { id: `svc:${alert.id}`, priority: 2, msg: msg(key, { lines: names, header }), color: 4 };
+  return { id: `svc:${alert.id}`, priority: 6, msg: msg(key, { lines: names, header }), color: alert.severity === 'warning' ? 3 : 2, durationMs: SERVICE_MINOR_MS };
+}
+
+/** Inner width of the banner slot (552 − 2 × 4 padding; hud-design §11: one line ≤ 544 px). */
+const BANNER_TEXT_PX = 544;
+
+/** S1 `info`: alerts active now (or open-started). */
+export function activeAlertCount(alerts: readonly ServiceAlert[] | undefined, now: number): number {
+  return (alerts ?? []).filter((a) => (a.activeFrom === null || a.activeFrom <= now) && (a.activeTo === null || a.activeTo >= now)).length;
+}
 const RESUMED_BANNER = 'resumed';
 const ASSUMED_BANNER = 'assumed';
 const ROUTE_BANNER = 'route';

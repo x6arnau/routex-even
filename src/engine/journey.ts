@@ -11,8 +11,12 @@
 // stop (`alightAssumed`) and the §12 TransferInfo of the next station; slice 7: persistence and
 // resume through PAUSED (#28 suspension gap, #29 cold restore, #30 reconciliation per §18.3, #31
 // stale journey; the saved format and its validation live in resume.ts). Everything else is
-// reported as `ignored` with the state unchanged (testing J3). Re-plan (#8b, #11) arrives in a
-// later slice.
+// reported as `ignored` with the state unchanged (testing J3). Slice 10: service alerts (#33,
+// §16: matched against the SUBWAY legs still ahead, announced once per alert, severe ones propose
+// a re-plan) and the mid-journey re-plan sub-state (#8b menu item 2, #11 automatic): a /plan from
+// the current position (the station in WAITING / TRANSFER, the next stop on board) whose options
+// the HUD shows as the S3 re-plan list; choosing one replaces the itinerary (old polls, walk
+// requests and the saved journey go with it) and re-enters the matching state.
 //
 // Leg index convention: WALK / AT_STATION / EXITING point at the walk leg being walked (or about
 // to be walked, in EXITING); WAITING / ON_BOARD / TRANSFER point at the SUBWAY leg being waited
@@ -23,7 +27,7 @@ import { deriveManeuvers, normalizeManeuvers, straightLineManeuvers, type Derive
 import { decodePolyline } from '../../shared/polyline';
 import type { Agency, Arrival, DataSource, Itinerary, LatLon, Leg, Maneuver, StationExit, StopRef, TransferInfo, WalkRoute } from '../../shared/types';
 import type { ScreenId } from '../glasses/types';
-import { advanceStage, makeAlert, raiseOnce } from './alerts';
+import { advanceStage, makeAlert, matchAlerts, needsAnnouncement, raiseOnce, serviceAlertKey } from './alerts';
 import { DEFAULT_CONFIG, type EngineConfig } from './config';
 import { bearingAt, decodeGeom, haversineM, nearestOnLine } from './geo';
 import { headingAfterTick, headingFromCompass, headingFromFix } from './heading';
@@ -835,6 +839,8 @@ function retargetAfterMiss(state: JourneyState, inp: DepartureInputs, list: Cand
     const raised = raiseOnce(out, { id: `otherroute:${inp.subwayIndex}`, kind: 'other_route', legIndex: inp.subwayIndex }, now);
     if (raised.alert) ctx.alerts.push(raised.alert);
     out = raised.state;
+    // #11: on the way to the station the trip is re-planned once the rate limit allows (§8.3).
+    if ((out.name === 'WALK' || out.name === 'REROUTING' || out.name === 'AT_STATION') && !replanLive(out, now, ctx.cfg) && !out.replanWanted) out = { ...out, replanWanted: 'departure' };
   }
   return out;
 }
@@ -1287,8 +1293,16 @@ function applyWalkRoute(state: JourneyState, legIndex: number, route: WalkRoute,
   if (reroute) {
     const r = state.reroute ?? { failures: 0, count: 0 };
     const { pendingSince: _p, manual: _m, failedAt: _f, ...rest } = r;
+    // §8.3 condition 2 (#11): the walk's planned duration is the one before its first reroute.
+    const old = it.legs[legIndex];
+    const planned = r.planned?.legIndex === legIndex ? r.planned : { legIndex, durationS: Math.max(0, Math.round((old.end - old.start) / 1000)) };
     // legStartedAt: the walk on the new geometry starts now (the dev mock walker follows it).
-    next = { ...next, name: 'WALK', legStartedAt: now, reroute: { ...rest, failures: 0 } };
+    next = { ...next, name: 'WALK', legStartedAt: now, reroute: { ...rest, failures: 0, planned } };
+    const growthS = Math.round(route.durationS) - planned.durationS;
+    if (legAt(next, legIndex + 1)?.mode === 'SUBWAY' && growthS > ctx.cfg.REPLAN_WALK_GROWTH_S && !replanLive(next, now, ctx.cfg) && !next.replanWanted) {
+      // The detour makes the walk to the station > 5 min longer: another station or line may be better.
+      next = { ...next, replanWanted: 'departure' };
+    }
     ctx.effects.push({ type: 'persist' });
   }
   return next;
@@ -1394,6 +1408,192 @@ function handleTick(state: JourneyState, now: number, ctx: Ctx): JourneyState {
     default:
       return next;
   }
+}
+
+// ─────────────────────────── §16 Service alerts (#33) ───────────────────────────
+
+/**
+ * #33: every alert of `serviceAlerts` that touches a SUBWAY leg still ahead and was not announced
+ * yet (or is now more severe) raises one `service_alert`, most severe first (so a P6 never pre-empts
+ * the P2 of the same batch). A severe one proposes a re-plan (#11, `replanWanted = 'alert'`).
+ * Active states only: in READY the alerts only flag the S3 options.
+ */
+function announceServiceAlerts(state: JourneyState, now: number, ctx: Ctx): JourneyState {
+  if (!isActive(state.name) || !state.serviceAlerts?.length) return state;
+  let next = state;
+  for (const m of matchAlerts(next)) {
+    if (!needsAnnouncement(next, m)) continue;
+    const severity = m.alert.severity;
+    next = { ...next, announced: { ...next.announced, [serviceAlertKey(m.alert.id)]: severity } };
+    const major = severity === 'severe';
+    ctx.alerts.push(
+      makeAlert(
+        { id: `svc:${m.alert.id}:${severity}`, kind: 'service_alert', legIndex: m.legIndex, data: { alertId: m.alert.id, severity, lines: m.lines.join(','), major: major ? 1 : 0 } },
+        now,
+      ),
+    );
+    if (major && !replanLive(next, now, ctx.cfg) && !next.replanWanted) next = { ...next, replanWanted: 'alert' };
+  }
+  return next;
+}
+
+function handleAlerts(state: JourneyState, event: Extract<EngineEvent, { type: 'alerts' }>, ctx: Ctx): JourneyState {
+  const next: JourneyState = { ...state, serviceAlerts: event.alerts, serviceAlertsAt: event.fetchedAt ?? event.now };
+  return announceServiceAlerts(next, event.now, ctx);
+}
+
+// ─────────────────────────── §8.3 Re-plan (#8b, #11) ───────────────────────────
+
+/** A re-plan in flight, or options young enough to show (REPLAN_RESULT_MAX_AGE_S). */
+export function replanLive(state: JourneyState, now: number, cfg: EngineConfig): boolean {
+  const r = state.replan;
+  if (!r) return false;
+  if (r.status === 'pending') return true;
+  return r.status === 'ready' && !!r.itineraries?.length && r.fetchedAt !== undefined && now - r.fetchedAt <= cfg.REPLAN_RESULT_MAX_AGE_S * 1000;
+}
+
+/**
+ * Where a mid-journey /plan starts (#8b, hud-design §10): the current position (smoothed, else a
+ * fix; either at most PLAN_FIX_CACHED_MAX_S old) while walking (S4 / S6 / S10; S6 and S10 fall
+ * back to the station / exit, never to made-up coordinates); the station in WAITING / TRANSFER (`Re-plan from this station`); on board the next
+ * stop, departing at its estimated time (`Re-plan from the next stop`).
+ */
+export function replanOrigin(state: JourneyState, now: number, cfg: EngineConfig): { from: LatLon; time: number } | undefined {
+  const leg = legAt(state);
+  switch (state.name) {
+    case 'WAITING':
+    case 'TRANSFER':
+      return leg ? { from: leg.from.location, time: now } : undefined;
+    case 'ON_BOARD': {
+      const ride = state.ride;
+      if (!leg || !ride) return undefined;
+      const est = rideEstimate(ride, rideOffsets(leg), now, cfg);
+      const stop = rideStops(leg)[est.nextIndex];
+      return stop ? { from: stop.location, time: Math.max(now, est.est[est.nextIndex] ?? now) } : undefined;
+    }
+    default: {
+      // The smoothed position only while it is as fresh as a cached planning fix: after a long GPS
+      // loss (underground, an urban canyon) the station / exit below is the better origin.
+      const smooth = state.smooth && now - state.smooth.at <= cfg.PLAN_FIX_CACHED_MAX_S * 1000 ? { lat: state.smooth.lat, lon: state.smooth.lon } : undefined;
+      const here = smooth ?? planOrigin(state, now, cfg, true);
+      if (here) return { from: here, time: now };
+      if (state.name === 'AT_STATION') {
+        const board = legAt(state, state.legIndex + 1);
+        return board ? { from: board.from.location, time: now } : undefined;
+      }
+      if (state.name === 'EXITING') {
+        const from = state.exit?.location ?? leg?.from.location;
+        return from ? { from, time: now } : undefined;
+      }
+      return undefined;
+    }
+  }
+}
+
+/** Asks the /plan (`replan = pending`); automatic ones count toward REPLAN_MAX_PER_JOURNEY. */
+function startReplan(state: JourneyState, now: number, ctx: Ctx, reason: 'menu' | 'departure' | 'alert', show: boolean): JourneyState {
+  const origin = replanOrigin(state, now, ctx.cfg);
+  const it = state.itinerary;
+  const to = state.destination?.location ?? it?.legs[it.legs.length - 1]?.to.location;
+  if (!origin || !to) return state;
+  const requestId = (state.reqSeq ?? 0) + 1;
+  ctx.effects.push({ type: 'fetchPlan', requestId, from: origin.from, to, time: origin.time });
+  return {
+    ...state,
+    reqSeq: requestId,
+    planRequestedAt: now,
+    replan: { status: 'pending', req: requestId, reason, show, at: now },
+    replanWanted: undefined,
+    ...(reason !== 'menu' ? { replanCount: (state.replanCount ?? 0) + 1 } : {}),
+  };
+}
+
+/**
+ * #8b menu item 2 (S6–S10, or S4 with `replan`): opens the S3 re-plan list. Options in flight or
+ * fresh are shown at once; otherwise a /plan from `replanOrigin`, unless one was asked less than
+ * REPLAN_MIN_INTERVAL_S ago (then `reroute_wait`: `Recalculando en {n}s`).
+ */
+function handleMenuReplan(state: JourneyState, event: Extract<EngineEvent, { type: 'menu' }>, ctx: Ctx): StepResult | JourneyState {
+  const now = event.now;
+  const r = state.replan;
+  if (r && replanLive(state, now, ctx.cfg)) return { ...state, replan: { ...r, show: true } };
+  const since = state.planRequestedAt;
+  const waitS = since === undefined ? 0 : Math.ceil(ctx.cfg.REPLAN_MIN_INTERVAL_S - (now - since) / 1000);
+  if (waitS > 0) {
+    ctx.alerts.push(makeAlert({ id: `replanwait:${now}`, kind: 'reroute_wait', legIndex: state.legIndex, data: { n: waitS } }, now));
+    return state;
+  }
+  const next = startReplan(state, now, ctx, 'menu', true);
+  return next === state ? ignore(state, event) : next;
+}
+
+/**
+ * #11: a wanted automatic re-plan fires once REPLAN_MIN_INTERVAL_S since the last /plan allows,
+ * at most REPLAN_MAX_PER_JOURNEY times (then only the menu asks). A lost departure only matters
+ * on the way to the station (WALK / REROUTING / AT_STATION); an alert ahead in any active state.
+ */
+function maybeAutoReplan(state: JourneyState, now: number, ctx: Ctx): JourneyState {
+  const wanted = state.replanWanted;
+  if (!wanted || !isActive(state.name)) return state;
+  const walking = state.name === 'WALK' || state.name === 'REROUTING' || state.name === 'AT_STATION';
+  if (replanLive(state, now, ctx.cfg) || (state.replanCount ?? 0) >= ctx.cfg.REPLAN_MAX_PER_JOURNEY || (wanted === 'departure' && !walking)) {
+    return { ...state, replanWanted: undefined };
+  }
+  if (state.planRequestedAt !== undefined && now - state.planRequestedAt < ctx.cfg.REPLAN_MIN_INTERVAL_S * 1000) return state;
+  return startReplan(state, now, ctx, wanted, false);
+}
+
+/** The pending re-plan answered: options ready (`replan_ready`), or none / an error (`replan_failed`, the list closes). */
+function handleReplanAnswer(state: JourneyState, event: Extract<EngineEvent, { type: 'planResult' | 'planError' }>, ctx: Ctx): JourneyState {
+  const r = state.replan as NonNullable<JourneyState['replan']>;
+  const now = event.now;
+  const options = event.type === 'planResult' ? event.itineraries.slice(0, ctx.cfg.MAX_OPTIONS) : [];
+  if (!options.length) {
+    const code = event.type === 'planError' ? event.code : 'NO_ROUTES';
+    ctx.alerts.push(makeAlert({ id: `replanfail:${now}`, kind: 'replan_failed', legIndex: state.legIndex, data: { code, show: r.show ? 1 : 0 } }, now));
+    return { ...state, replan: { status: 'failed', reason: r.reason, show: false, at: r.at, fetchedAt: now } };
+  }
+  // The S3 re-plan list flags options with alerts on their lines: poll those lines too.
+  ctx.effects.push({ type: 'pollAlerts', lines: linesOf(options) });
+  ctx.alerts.push(makeAlert({ id: `replanready:${now}`, kind: 'replan_ready', legIndex: state.legIndex, data: { n: options.length, show: r.show ? 1 : 0, auto: r.reason === 'menu' ? 0 : 1 } }, now));
+  // #11: options the user is not looking at (an automatic re-plan, or a list closed while loading)
+  // are announced by the P2 `Otra ruta disponible · Menú: Recalcular` (hud-design S3, §11).
+  if (!r.show) ctx.alerts.push(makeAlert({ id: `otherroute:replan:${now}`, kind: 'other_route', legIndex: state.legIndex, data: { replan: 1 } }, now));
+  const source = event.type === 'planResult' ? (event.source ?? options[0].planner) : undefined;
+  return { ...state, replan: { status: 'ready', reason: r.reason, show: r.show, at: r.at, fetchedAt: now, itineraries: options, ...(source ? { source } : {}) } };
+}
+
+/**
+ * A re-plan option chosen on the S3 re-plan list: the old itinerary is dropped (every real-time
+ * poll stopped, pending /walk ids forgotten so late answers are ignored, the saved journey
+ * replaced by the `persist` of #4/#5) and the new one starts in its first state (S4 walk, S6 at a
+ * station, S7 when it starts on a platform). The journey start time, its pace, the automatic
+ * re-plan count and the service alerts already announced (dismissed ones stay dismissed) are kept.
+ */
+function switchItinerary(state: JourneyState, event: Extract<EngineEvent, { type: 'routeChosen' }>, ctx: Ctx): StepResult | JourneyState {
+  const r = state.replan;
+  if (!r || r.status !== 'ready' || !r.itineraries?.some((it) => it.id === event.itineraryId)) return ignore(state, event);
+  ctx.effects.push({ type: 'stopRealtime' });
+  const keep = Object.fromEntries(Object.entries(state.announced).filter(([k]) => k.startsWith('svc:')));
+  const ready: JourneyState = {
+    ...state,
+    name: 'READY',
+    options: r.itineraries,
+    planFetchedAt: r.fetchedAt,
+    ...(r.source ? { planSource: r.source } : {}),
+    replan: undefined,
+    replanWanted: undefined,
+    ride: undefined,
+    target: undefined,
+    departure: undefined,
+    walk: undefined,
+    transferStartedAt: undefined,
+    exitingStartedAt: undefined,
+    nextTrainReq: undefined,
+  };
+  const out = handleRouteChosen(ready, { ...event, ...(event.prefs || !state.prefs ? {} : { prefs: state.prefs }) }, ctx);
+  if ('state' in out) return ignore(state, event);
+  return { ...out, announced: { ...keep, ...out.announced }, ...(state.startedAt !== undefined ? { startedAt: state.startedAt } : {}), ...(state.pace ? { pace: state.pace } : {}) };
 }
 
 function handleRouteChosen(state: JourneyState, event: Extract<EngineEvent, { type: 'routeChosen' }>, ctx: Ctx): StepResult | JourneyState {
@@ -1655,7 +1855,7 @@ function reconcile(state: JourneyState, now: number, ctx: Ctx): JourneyState {
   const check = (next.name === 'ON_BOARD' && next.ride?.resumeCheck) || next.alightAssumed ? 1 : 0;
   ctx.alerts.push(makeAlert({ id: `resumed:${now}`, kind: 'resumed', legIndex: next.legIndex, data: { from, cold: paused.cold ? 1 : 0, fix: fresh ? 1 : 0, check } }, now));
   ctx.effects.push({ type: 'pollAlerts', lines: linesOf([it]) }, { type: 'persist' });
-  return next;
+  return announceServiceAlerts(next, now, ctx);
 }
 
 /** The snapped progress on `leg` from a fix, if the fix lies on it (within the off-route threshold). */
@@ -1825,6 +2025,11 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
       break;
     }
     case 'planResult': {
+      // A mid-journey re-plan (#8b, #11): only the answer to its pending request.
+      if (hasJourney(state.name) && state.replan?.status === 'pending' && event.requestId === state.replan.req) {
+        out = handleReplanAnswer(base, event, ctx);
+        break;
+      }
       // Only the answer to the pending request: a late answer to a cancelled plan is dropped.
       if (state.name !== 'PLANNING' || event.requestId !== state.planReq) return ignore(state, event);
       const options = event.itineraries.slice(0, cfg.MAX_OPTIONS);
@@ -1838,15 +2043,28 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
       break;
     }
     case 'planError':
+      if (hasJourney(state.name) && state.replan?.status === 'pending' && event.requestId === state.replan.req) {
+        out = handleReplanAnswer(base, event, ctx);
+        break;
+      }
       if (state.name !== 'PLANNING' || event.requestId !== state.planReq) return ignore(state, event);
       ctx.alerts.push(makeAlert({ id: 'plan_failed', kind: 'plan_failed', data: { code: event.code } }, now)); // #3
       out = { ...clearedJourney(base, now), lastError: event.code };
       break;
     case 'routeChosen':
-      if (state.name !== 'READY') return ignore(state, event);
-      out = handleRouteChosen(base, event, ctx);
+      if (state.name === 'READY') out = handleRouteChosen(base, event, ctx);
+      else if (isActive(state.name) && state.replan?.show) out = switchItinerary(base, event, ctx); // S3 re-plan list
+      else return ignore(state, event);
+      if (!('state' in out)) out = announceServiceAlerts(out, now, ctx);
       break;
     case 'back':
+      if (hasJourney(state.name) && state.replan?.show) {
+        // Double-tap on the S3 re-plan list: keep the current route. Options stay for menu item 2;
+        // a /plan still in flight is dropped (its late answer is ignored).
+        const r = state.replan;
+        out = { ...base, replan: r.status === 'ready' ? { ...r, show: false } : undefined };
+        break;
+      }
       if (state.name === 'PLANNING' || state.name === 'READY') {
         out = clearedJourney(base, now); // #6
         break;
@@ -1868,8 +2086,13 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
         out = handleNextTrain(base, now, ctx); // #19, #19b, #20
         break;
       }
-      if (event.itemID === 2 && state.name === 'WALK') {
-        out = handleMenuReroute(base, event, ctx); // #8 (re-plan #8b: slice 10)
+      if (event.itemID === 2 && isActive(state.name)) {
+        // #8 walk reroute in S4; with `replan` (a P2 `Menú: Recalcular` up, or options pending /
+        // ready) and on S6–S10 the #8b re-plan list.
+        if ((state.name === 'WALK' || state.name === 'REROUTING') && !event.replan) {
+          if (state.name !== 'WALK') return ignore(state, event);
+          out = handleMenuReroute(base, event, ctx);
+        } else out = handleMenuReplan(base, event, ctx);
         break;
       }
       return ignore(state, event);
@@ -1881,7 +2104,7 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
       out = handleArrivals(base, event, ctx);
       break;
     case 'alerts':
-      out = { ...base, serviceAlerts: event.alerts };
+      out = handleAlerts(base, event, ctx); // #33
       break;
     case 'walkResult': {
       // #4 initial /walk for a leg without steps, #9 reroute: only the answer to the pending
@@ -1920,7 +2143,27 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
   // §14: every tick advances the departure status; a new arrivals answer re-tracks the train.
   if (event.type === 'tick') out = trackDeparture(out, now, ctx, true);
   else if (event.type === 'arrivals' || event.type === 'arrivalsError') out = trackDeparture(out, now, ctx, false);
+  // #11: a wanted automatic re-plan goes out as soon as the rate limit allows.
+  out = maybeAutoReplan(out, now, ctx);
+  out = closeReplanList(state, out, ctx);
   return { state: out, effects: ctx.effects, alerts: ctx.alerts };
+}
+
+/**
+ * The S3 re-plan list is a card over the navigation screen, which shows no banners (hud-design
+ * §11): a state change (S8 → S9 / S10, S4 → S6, ARRIVED…) or the P1 get-off alert closes it so the
+ * new screen and its banner are seen. Ready options stay for menu item 2 and a /plan in flight
+ * keeps going (`show: false`; its answer is then announced by the P2 `Otra ruta disponible`).
+ * PAUSED (same screen, suspended) and WALK ↔ REROUTING (both S4) are not a change.
+ */
+function closeReplanList(prev: JourneyState, out: JourneyState, ctx: Ctx): JourneyState {
+  const r = out.replan;
+  if (!r?.show) return out;
+  const screen = (n: JourneyState['name']) => (n === 'REROUTING' ? 'WALK' : n);
+  const changed = screen(out.name) !== screen(prev.name) && out.name !== 'PAUSED' && prev.name !== 'PAUSED';
+  const getOff = ctx.alerts.some((a) => a.kind === 'get_off_next');
+  if (!changed && !getOff) return out;
+  return { ...out, replan: { ...r, show: false } };
 }
 
 /** Runs a list of events from a state (replay harness, tests). */

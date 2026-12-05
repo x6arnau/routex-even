@@ -143,6 +143,7 @@ export const es: Record<MessageKey, string> = {
   'alert.run': 'Corre para llegar · tren en {n}min',
   'alert.runLine': 'Corre para llegar · {badge} en {n}min',
   'alert.otherRoute': 'Otra ruta disponible · Menú: Recalcular',
+  'alert.replanFailed': 'Sin otra ruta · sigue la actual',
   'alert.missed': 'Lo pierdes · siguiente {hh:mm}',
   'alert.nextChosen': 'Siguiente: {badge} {hh:mm} ({n}min)',
   'alert.missedNoNext': 'Lo pierdes · sin más trenes conocidos',

@@ -53,7 +53,7 @@ Most requests go through a small server we run on **Cloudflare Workers** (`[rout
 |---|---|---|---|
 | TMB API (route planner, live metro times, station exits and transfers) | Transports Metropolitans de Barcelona | Start and end coordinates and travel time (planner); station code (live times, exits) | Metro routes, arrivals, exits |
 | FGC open data | Ferrocarrils de la Generalitat de Catalunya | Nothing about you: the server downloads the full live-data feed | FGC metro live times and disruptions |
-| ATM / T-mobilitat open data | Autoritat del Transport Metropolità | Nothing about you: the server downloads the full feed | Service alerts |
+| ATM / T-mobilitat open data | Autoritat del Transport Metropolità | Nothing about you: the server downloads the full feed (your phone asks our server only for the line names of your route, e.g. `L3,L5`, and the language) | Service alerts |
 | Transitous | Transitous community project | Start and end coordinates and travel time | Backup route planner |
 | Valhalla and OSRM (FOSSGIS servers) | FOSSGIS e.V. | Start and end coordinates of a walking section | Walking directions |
 | Photon | komoot | Search text and an approximate location (rounded to about 1 km) to rank nearby results | Points of interest (e.g. a museum or hospital) |

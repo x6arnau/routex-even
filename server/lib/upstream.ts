@@ -15,6 +15,8 @@ export const TIMEOUTS = {
   walk: 4000,
   fgcOds: 5000,
   photon: 4000,
+  /** ATM / T-mobilitat alerts (api-contract §2.12: Transit, ATM, Photon 4 s). */
+  atm: 4000,
 } as const;
 
 export interface UpstreamOptions {

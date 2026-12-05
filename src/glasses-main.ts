@@ -72,6 +72,7 @@ async function boot(): Promise<void> {
     lang = dev.lang ?? lang;
     clock = dev.clock;
     providers = dev.providers ?? providers;
+    if (dev.wrapProviders) providers = dev.wrapProviders(providers);
     location = dev.location ?? location;
     frozen = dev.frozen;
     imageHealthIgnore = dev.imageHealthIgnore;

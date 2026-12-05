@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "id": "atm-alerts:216313",
+      "lines": [
+        "L1",
+        "L5"
+      ],
+      "header": "Enlace cerrado",
+      "description": "Hasta el 27/03/2027, aproximadamente, cerrado el pasillo de enlace entre L1 y L5 de la estación Plaça de Sants, por obras de mejora. El enlace se tiene que hacer por el exterior.",
+      "activeFrom": 1777256100000,
+      "activeTo": 1806188460000,
+      "severity": "info",
+      "source": "atm-alerts"
+    }
+  ],
+  "source": "atm-alerts",
+  "fetchedAt": 1796460792000
+}

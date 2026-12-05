@@ -107,6 +107,8 @@ export const DEFAULT_CONFIG = {
   REPLAN_MAX_PER_JOURNEY: 5,
   REPLAN_WALK_GROWTH_S: 300,
   REPLAN_DELAY_S: 600,
+  /** Re-plan options older than this are fetched again when menu item 2 asks for them (hud-design S3: 2 min). */
+  REPLAN_RESULT_MAX_AGE_S: 120,
   MAX_WAIT_S: 1200,
   // §9 Station approach
   APPROACH_M: 300,

@@ -2,8 +2,8 @@
 // GPS wait, offline, error, alert detail and end-route confirm (hud-design §9 S12). No menu.
 import { t, type Lang } from '../../i18n';
 import { formatClock } from '../../i18n/format';
-import { LAYOUT_SYSTEM } from '../layouts';
-import type { HudRenderState, SystemView, TextColor } from '../types';
+import { LAYOUT_SYSTEM, textBox } from '../layouts';
+import type { HudRenderState, LayoutDescriptor, SystemView, TextColor } from '../types';
 import { build, clockAnd, header, line, lines, paragraph, sourceLine, type ScreenModule, type ScreenVariant } from './common';
 import { DEMO, madrid, T0 } from './demo';
 
@@ -11,7 +11,8 @@ interface Card {
   hdrLeft: string;
   hdrRight: string;
   title: string;
-  main: string[] | { paragraph: string };
+  /** Fixed lines, or a wrapped paragraph; `last` is kept on its own last line (S12 alertDetail credit). */
+  main: string[] | { paragraph: string; last?: string };
   mainColor?: TextColor;
   foot: string;
 }
@@ -117,7 +118,9 @@ function card(view: SystemView, lang: Lang): Card {
         hdrLeft: t(lang, 'sys.alerts.title', { i: i + 1, n }),
         hdrRight: clock,
         title: t(lang, 'alert.service', { lines: alert.lines.join(', '), header: alert.header }),
-        main: { paragraph: `${body}\n${sourceLine(lang, alert.source, alert.updatedAt)}` },
+        // The credit (`Fuente: ATM · act. hh:mm`, required by the TMB / ATM terms) keeps its own
+        // last line however long the description is: the description wraps to the lines above it.
+        main: { paragraph: body, last: sourceLine(lang, alert.source, alert.updatedAt) },
         foot: t(lang, 'sys.alerts.foot'),
       };
     }
@@ -132,10 +135,18 @@ function card(view: SystemView, lang: Lang): Card {
   }
 }
 
+/** `main` as a wrapped paragraph; with `last`, the paragraph gets one line less and `last` closes the box. */
+function paragraphWithLast(layout: LayoutDescriptor, main: { paragraph: string; last?: string }): string {
+  if (main.last === undefined) return paragraph(layout, 'main', main.paragraph);
+  const rows = textBox(layout, 'main').lines;
+  const body = rows > 1 && main.paragraph.trim() ? paragraph(layout, 'main', main.paragraph, rows - 1) : '';
+  return [body, line(layout, 'main', main.last)].filter(Boolean).join('\n');
+}
+
 export function renderSystem(view: SystemView, lang: Lang): HudRenderState {
   const layout = LAYOUT_SYSTEM;
   const c = card(view, lang);
-  const main = Array.isArray(c.main) ? lines(layout, 'main', c.main) : paragraph(layout, 'main', c.main.paragraph);
+  const main = Array.isArray(c.main) ? lines(layout, 'main', c.main) : paragraphWithLast(layout, c.main);
   return build({
     screen: 'system',
     variant: view.variant,

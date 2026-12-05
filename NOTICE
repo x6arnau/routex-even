@@ -26,8 +26,11 @@ Ferrocarrils de la Generalitat de Catalunya (FGC)
   and real-time arrivals and alerts. Credit: "FGC (CC BY 4.0)" plus the update date.
 
 Autoritat del Transport Metropolità (ATM) / T-mobilitat
-  GTFS-RT service alerts, https://t-mobilitat.cat/web/t-mobilitat/condicions-dades-obertes
-  Credit: "Source: ATM / T-mobilitat" plus the update date.
+  GTFS-RT service alerts (the JSON variant of the open alerts feed; TMB metro lines only),
+  https://t-mobilitat.cat/web/t-mobilitat/condicions-dades-obertes
+  Used for: the service alerts of TMB metro lines (header, description, lines, period), shown
+  as published (only the text language is chosen, HTML stripped). Credit: "Source: ATM /
+  T-mobilitat" plus the update date (the HUD alert detail shows "Fuente: ATM · act. hh:mm").
 
 Institut Cartogràfic i Geològic de Catalunya (ICGC)
   Geocoder (https://eines.icgc.cat) and ContextMaps vector tiles

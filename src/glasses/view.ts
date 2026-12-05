@@ -1,11 +1,12 @@
 // View-model assembly (architecture §6): engine JourneyState + HUD-local UI state → the
 // HudScreenView the pure screen builders render. Pure: the time comes in `ctx.now`, nothing
 // reads the clock, storage or the bridge. Language-neutral (message keys and raw names only).
-import type { Arrival, ExitKind, Leg, Place, StationExit } from '../../shared/types';
+import type { Arrival, ExitKind, Itinerary, Leg, Place, ServiceAlert, StationExit } from '../../shared/types';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import { bearingAt, bearingDeg, haversineM, signedDeltaDeg } from '../engine/geo';
 import { activeHeading } from '../engine/heading';
-import { currentPosition, departureInputs, hasJourney, isInStationTransfer, legAt, realtimeKey, selectExit, transferTiming, walkTarget } from '../engine/journey';
+import { matchAlerts, serviceAlertKey, severityRank } from '../engine/alerts';
+import { currentPosition, departureInputs, hasJourney, isActive, isInStationTransfer, legAt, realtimeKey, selectExit, transferTiming, walkTarget } from '../engine/journey';
 import { currentStreet, legModel, nextManeuverIndex, stageFor } from '../engine/progress';
 import {
   departureStatus,
@@ -47,7 +48,7 @@ import type {
 
 /** Which HUD page is up. `journey` = follow the engine state (S3–S11). */
 export type HudPage =
-  | 'boot' | 'firstRun' | 'home' | 'destinations' | 'searchHint' | 'gpsWait' | 'error' | 'offline' | 'endConfirm' | 'journey';
+  | 'boot' | 'firstRun' | 'home' | 'destinations' | 'searchHint' | 'gpsWait' | 'error' | 'offline' | 'endConfirm' | 'alertDetail' | 'journey';
 
 export interface HudUi {
   page: HudPage;
@@ -66,6 +67,8 @@ export interface HudUi {
   gpsWaitSince?: number;
   /** gpsWait: a cached fix may be used by click (set by the runtime, hud-design S12). */
   canUseLast?: boolean;
+  /** S12 alertDetail: the card shown (swipes page; wraps around). */
+  alertIndex?: number;
 }
 
 export function initialUi(): HudUi {
@@ -228,6 +231,7 @@ function walkFamily(state: JourneyState, ctx: ViewContext, cfg: EngineConfig): W
     ...(cue ? { departCue: cue } : {}),
     destination: bearingTo(position, dest, heading),
     minimap: { status: gpsState === 'lost' ? 'frozen' : 'ready', png: null },
+    ...(journeyAlertFlag(state) ? { alertFlag: true } : {}),
   };
 }
 
@@ -326,6 +330,7 @@ function transitBase(state: JourneyState, ctx: ViewContext) {
     place: placeName(state),
     banner: ctx.banner,
     card: ctx.ui.card,
+    ...(journeyAlertFlag(state) ? { alertFlag: true } : {}),
   };
 }
 
@@ -476,12 +481,30 @@ function overviewView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig):
     destination: fam.destination,
     legs,
     tiles: [blank, { ...blank }, { ...blank }, { ...blank }],
+    ...(journeyAlertFlag(state) ? { alertFlag: true } : {}),
     ...(leg && leg.mode === 'SUBWAY' && leg.line ? { modeLine: leg.line } : {}),
   };
 }
 
-function routeOptionsView(state: JourneyState, ctx: ViewContext): RouteOptionsView {
-  const options = (state.options ?? []).map((o) => {
+/**
+ * S3 options with the §16 flags (hud-design S3): `[!]` when an active alert touches a line of the
+ * option (window overlapping its leg), and the `detail` line names the most severe alert touching
+ * any option.
+ */
+export function optionAlerts(state: JourneyState, options: readonly Itinerary[]): { flags: boolean[]; top?: ServiceAlert } {
+  const alerts = state.serviceAlerts ?? [];
+  let top: ServiceAlert | undefined;
+  const flags = options.map((o) => {
+    const hits = matchAlerts(state, alerts, o);
+    for (const h of hits) if (!top || severityRank(h.alert.severity) < severityRank(top.severity)) top = h.alert;
+    return hits.length > 0;
+  });
+  return { flags, ...(top ? { top } : {}) };
+}
+
+function optionViews(state: JourneyState, options: readonly Itinerary[]): { views: RouteOptionsView['options']; alert?: RouteOptionsView['alert'] } {
+  const { flags, top } = optionAlerts(state, options);
+  const views = options.map((o, i) => {
     const walkLegs = o.legs.filter((l) => l.mode === 'WALK');
     return {
       durationS: o.durationS,
@@ -489,17 +512,75 @@ function routeOptionsView(state: JourneyState, ctx: ViewContext): RouteOptionsVi
       walkS: Math.round(walkLegs.reduce((sum, l) => sum + (l.end - l.start) / 1000, 0)),
       walkM: Math.round(o.walkDistanceM),
       arrival: o.arrival,
+      ...(flags[i] ? { alert: true } : {}),
     };
   });
+  return { views, ...(top ? { alert: { lines: top.lines, header: top.header } } : {}) };
+}
+
+function planCredit(source: JourneyState['planSource']): RouteOptionsView['source'] {
+  return source === 'transitous' ? 'Transitous' : source === 'merged' ? 'TMB · Transitous' : 'TMB';
+}
+
+function routeOptionsView(state: JourneyState, ctx: ViewContext): RouteOptionsView {
+  const { views, alert } = optionViews(state, state.options ?? []);
   return {
     screen: 'routeOptions',
     now: ctx.now,
     variant: state.name === 'PLANNING' ? 'loading' : 'options',
     place: placeName(state),
-    options,
-    source: state.planSource === 'transitous' ? 'Transitous' : state.planSource === 'merged' ? 'TMB · Transitous' : 'TMB',
+    options: views,
+    ...(alert ? { alert } : {}),
+    source: planCredit(state.planSource),
     updatedAt: state.planFetchedAt ?? ctx.now,
   };
+}
+
+/** S3 re-plan variant (#8b / #11, hud-design S3): the loading card while the /plan runs, then the list. */
+function replanView(state: JourneyState, ctx: ViewContext): RouteOptionsView {
+  const r = state.replan!;
+  if (r.status !== 'ready') {
+    return { screen: 'routeOptions', now: ctx.now, variant: 'loading', replan: true, place: placeName(state), options: [], source: 'TMB', updatedAt: ctx.now };
+  }
+  const { views, alert } = optionViews(state, r.itineraries ?? []);
+  return {
+    screen: 'routeOptions',
+    now: ctx.now,
+    variant: 'replan',
+    place: placeName(state),
+    options: views,
+    ...(alert ? { alert } : {}),
+    source: planCredit(r.source),
+    updatedAt: r.fetchedAt ?? ctx.now,
+  };
+}
+
+/**
+ * `[!]` in the navigation header (hud-design §11 P2 / P6: "then `[!]` in `hdr`"): an announced
+ * service alert still touches a line ahead.
+ */
+export function journeyAlertFlag(state: JourneyState): boolean {
+  return matchAlerts(state).some((m) => state.announced[serviceAlertKey(m.alert.id)] !== undefined);
+}
+
+/** HUD credit of an alert's feed (`Fuente: ATM · act. hh:mm`). */
+export function alertSourceLabel(alert: ServiceAlert): string {
+  return alert.source === 'fgc-gtfsrt' ? 'FGC' : alert.source === 'atm-alerts' ? 'ATM' : 'Routex';
+}
+
+/**
+ * Alerts of menu item 4 (hud-design S12 `alertDetail`): those on the lines of the remaining legs
+ * during a journey (every known one otherwise), severe first.
+ */
+export function detailAlerts(state: JourneyState): ServiceAlert[] {
+  if (hasJourney(state.name) && state.itinerary) return matchAlerts(state).map((m) => m.alert);
+  return [...(state.serviceAlerts ?? [])].sort((a, b) => severityRank(a.severity) - severityRank(b.severity));
+}
+
+/** "Moving" for the alert detail (≥ 1 m/s while walking): the description gives way to `Detente para leer`. */
+export function movingForDetail(state: JourneyState): boolean {
+  const walking = state.name === 'WALK' || state.name === 'REROUTING' || state.name === 'AT_STATION' || state.name === 'EXITING';
+  return walking && isActive(state.name) && (state.pace?.v ?? state.gps.last?.speed ?? 0) >= 1;
 }
 
 function arrivedView(state: JourneyState, ctx: ViewContext): ArrivedView {
@@ -522,6 +603,12 @@ export function journeyView(state: JourneyState, ctx: ViewContext): HudScreenVie
     case 'PLANNING':
     case 'READY':
       return routeOptionsView(state, ctx);
+    default:
+      break;
+  }
+  // The S3 re-plan list (or its loading card) over the navigation screen while the user looks at it.
+  if (state.replan?.show && hasJourney(state.name)) return replanView(state, ctx);
+  switch (state.name) {
     case 'WALK':
     case 'REROUTING':
       return ctx.ui.overview ? overviewView(state, ctx, cfg) : walkView(state, ctx, cfg);
@@ -584,6 +671,11 @@ export function buildView(state: JourneyState, ctx: ViewContext): HudScreenView 
       return { screen: 'system', now, variant: 'offline' };
     case 'endConfirm':
       return { screen: 'system', now, variant: 'endConfirm', place: placeName(state) };
+    case 'alertDetail': {
+      const at = state.serviceAlertsAt ?? now;
+      const alerts = detailAlerts(state).map((a) => ({ lines: a.lines, header: a.header, description: a.description, source: alertSourceLabel(a), updatedAt: at }));
+      return { screen: 'system', now, variant: 'alertDetail', index: ctx.ui.alertIndex ?? 0, alerts, moving: movingForDetail(state) };
+    }
     case 'home':
       return homeView(state, ctx);
     case 'destinations': {

@@ -12,10 +12,10 @@ const FROM = { lat: 41.3778, lon: 2.1458 };
 const TO = { lat: 41.4036, lon: 2.1744 };
 const NOW = Date.parse('2026-12-04T17:05:00Z');
 
-function client(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>) {
+function client(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, lang?: 'es' | 'en') {
   const sleep = vi.fn(async () => {});
   const spy = vi.fn(fetchImpl);
-  const providers = createWorkerProviders({ apiBase: '/v1/', now: () => NOW, fetchImpl: spy as unknown as typeof fetch, sleep });
+  const providers = createWorkerProviders({ apiBase: '/v1/', now: () => NOW, fetchImpl: spy as unknown as typeof fetch, sleep, ...(lang ? { lang: () => lang } : {}) });
   return { providers, fetch: spy, sleep };
 }
 
@@ -203,5 +203,37 @@ describe('worker client: real time (api-contract §6)', () => {
     const quota = client(async () => apiError(503, 'UPSTREAM_QUOTA', { retryAfterS: 3600 }));
     await expect(quota.providers.realtime.arrivals({ agency: 'FGC', stopId: 'PR' })).rejects.toMatchObject({ code: 'UPSTREAM_QUOTA' });
     expect(quota.fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('worker client: service alerts (api-contract §8.1)', () => {
+  const alert = (id: string, lines: string[]) => ({ id, lines, header: 'h', description: '', activeFrom: null, activeTo: null, severity: 'info', source: 'atm-alerts' });
+
+  it('sends the sorted line list and the HUD language', async () => {
+    const en = client(async () => ok(env()), 'en');
+    await en.providers.alerts.alerts(['L5', 'L3', 'L5']);
+    expect(en.fetch.mock.calls[0][0]).toBe(`/v1/alerts?lines=${encodeURIComponent('L3,L5')}&lang=en`);
+    const { providers: es, fetch } = client(async () => ok(env()));
+    await es.alerts.alerts(['L1']);
+    expect(fetch.mock.calls[0][0]).toBe('/v1/alerts?lines=L1&lang=es');
+  });
+
+  it('every v1 line (S1) or more than the Worker cap of 10: no `lines` (= every v1 line), the answer cut back to the lines asked', async () => {
+    const { V1_LINE_NAMES } = await import('../../../shared/lines');
+    const { parseAlertLines } = await import('../../../server/routes/alerts');
+    const body = { data: [alert('a', ['L1']), alert('b', ['L12'])], source: 'merged', fetchedAt: 1 };
+    const { providers, fetch } = client(async () => ok(body));
+    const all = await providers.alerts.alerts([...V1_LINE_NAMES]);
+    const url = fetch.mock.calls[0][0];
+    expect(url).toBe('/v1/alerts?lang=es');
+    // The Worker accepts that query (the 14-line list would be a 400).
+    expect(parseAlertLines(new URL(url, 'http://x').searchParams.get('lines') ?? undefined)).toHaveLength(V1_LINE_NAMES.length);
+    expect(() => parseAlertLines(V1_LINE_NAMES.join(','))).toThrow();
+    expect(all.data.map((a) => a.id)).toEqual(['a', 'b']);
+    const many = V1_LINE_NAMES.filter((l) => l !== 'L12');
+    expect(many.length).toBeGreaterThan(10);
+    const some = await providers.alerts.alerts(many);
+    expect(fetch.mock.calls[1][0]).toBe('/v1/alerts?lang=es');
+    expect(some.data.map((a) => a.id)).toEqual(['a']);
   });
 });
