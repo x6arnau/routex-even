@@ -145,6 +145,11 @@ export interface RerouteState {
   failedAt?: number;
   /** Reroutes requested this journey. */
   count: number;
+  /**
+   * The walk leg's duration before its first reroute (§8.3 condition 2, #11): a reroute whose new
+   * walk to the station is longer by more than REPLAN_WALK_GROWTH_S asks for a re-plan.
+   */
+  planned?: { legIndex: number; durationS: number };
 }
 
 /**
@@ -236,6 +241,23 @@ export interface PausedInfo {
   cold: boolean;
 }
 
+/** A mid-journey /plan (#8b menu item 2, #11 automatic). Guidance on the current itinerary continues meanwhile. */
+export interface ReplanState {
+  status: 'pending' | 'ready' | 'failed';
+  /** Pending /plan request id (answers to any other id are dropped). */
+  req?: number;
+  /** Why it was asked: the user (menu item 2), a lost departure, or a severe alert ahead. */
+  reason: 'menu' | 'departure' | 'alert';
+  /** The user asked (or reopened it): the HUD shows S3 in its re-plan variant (loading, then the list). */
+  show: boolean;
+  /** When the /plan was asked. */
+  at: number;
+  /** Answer time and options (≤ MAX_OPTIONS), once ready. */
+  fetchedAt?: number;
+  itineraries?: Itinerary[];
+  source?: Itinerary['planner'] | 'merged';
+}
+
 /** User preferences the engine reads (settings `routex.settings`; slice 8 adds the phone UI). */
 export interface JourneyPrefs {
   /** Prefer an entrance / exit with a lift (navigation-engine §9.2, §13). Default off. Information only, not step-free routing. */
@@ -318,9 +340,21 @@ export interface JourneyState {
   arrivals: Record<string, ArrivalsEntry>;
   /** Key of the menu-3 one-shot fetch (S4 / S10) still to answer: its answer repeats the banner. */
   nextTrainReq?: string;
-  /** Alert dedupe: alert id → stage/marker (§5.3, §16). */
+  /** Alert dedupe: alert id → stage/marker (§5.3, §16; service alerts: `svc:<alert id>` → severity announced). */
   announced: Record<string, string>;
   serviceAlerts?: ServiceAlert[];
+  /** When the Worker fetched `serviceAlerts` (the HUD credit `act. hh:mm`). */
+  serviceAlertsAt?: number;
+  /** Mid-journey re-plan sub-state (#8b, #11; navigation-engine §8.3). Not persisted. */
+  replan?: ReplanState;
+  /** Automatic re-plans requested this journey (REPLAN_MAX_PER_JOURNEY). */
+  replanCount?: number;
+  /**
+   * An automatic re-plan is wanted (#11: the departure is lost with no train within MAX_WAIT_S /
+   * REPLAN_DELAY_S, or a severe service alert on a line still ahead) and fires as soon as
+   * REPLAN_MIN_INTERVAL_S since the last /plan allows. Not persisted.
+   */
+  replanWanted?: 'departure' | 'alert';
   /** Location mode last requested from the shell. */
   locationMode: LocationMode;
   lastError?: string;
@@ -368,10 +402,15 @@ export type EngineEvent =
   | { type: 'stationData'; now: number; stationId: string; exits?: StationExit[]; transfers?: TransferInfo[] }
   | { type: 'arrivals'; now: number; key: string; arrivals: Arrival[]; stale?: boolean }
   | { type: 'arrivalsError'; now: number; key: string }
-  | { type: 'alerts'; now: number; alerts: ServiceAlert[] }
+  /** `fetchedAt`: the envelope's (HUD credit). */
+  | { type: 'alerts'; now: number; alerts: ServiceAlert[]; fetchedAt?: number }
   | { type: 'confirm'; now: number }
   | { type: 'back'; now: number }
-  | { type: 'menu'; now: number; itemID: 1 | 2 | 3 | 4 | 5 }
+  /**
+   * `replan`: menu item 2 in WALK / REROUTING while a P2 `Menú: Recalcular` banner is up or
+   * re-plan results are pending / ready: the S3 re-plan list instead of a walk reroute (hud-design §10).
+   */
+  | { type: 'menu'; now: number; itemID: 1 | 2 | 3 | 4 | 5; replan?: true }
   | { type: 'repeat'; now: number }
   | { type: 'restore'; now: number; saved: unknown }
   | { type: 'resumeGap'; now: number; gapMs: number };
@@ -443,6 +482,17 @@ export type EngineAlertKind =
    * data.fix = 1 if a fresh fix decided it, data.check = 1 if the user must confirm (S8 stop, S9/S10 got off).
    */
   | 'resumed'
+  /**
+   * #33 (§16): a service alert matches a line still ahead, announced once per alert (again only if
+   * it becomes more severe). data.alertId, data.severity, data.lines (comma list of the matching
+   * lines), data.major = 1 for `severe` (P2 `… · Menú: Recalcular`; an automatic re-plan is
+   * proposed), else 0 (P6).
+   */
+  | 'service_alert'
+  /** #8b / #11 re-plan answered: data.n options, data.show = 1 when S3 is up (the user asked), data.auto. */
+  | 'replan_ready'
+  /** #8b / #11 re-plan failed or found nothing: data.code, data.show. */
+  | 'replan_failed'
   /** #31 a saved journey was too old or already over: discarded (S1 `Ruta terminada`). data.reason = age | ended. */
   | 'route_ended';
 

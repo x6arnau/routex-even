@@ -16,7 +16,7 @@ import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import type { Effect, EngineEvent, JourneyState, RealtimeStation } from '../engine/types';
 import type { Clock } from './clock';
 import type { LocationModeController } from './location-mode';
-import { RealtimePollers } from './pollers';
+import { AlertsPoller, desiredAlertLines, RealtimePollers } from './pollers';
 
 export interface RunnerDeps {
   providers: Providers;
@@ -26,6 +26,10 @@ export interface RunnerDeps {
   /** The journey store: `request` a debounced save, `clear` the saved journey. */
   persistence: { request(): void; clear(reason: string): void };
   getState(): JourneyState;
+  /** S1 is on the glasses (IDLE polls every v1 line for its metro status). */
+  onHome?(): boolean;
+  /** The alerts source answered (true) or failed (false); changes only (phone "Alerts unavailable"). */
+  onAlertsStatus?(ok: boolean): void;
   log(line: string): void;
   warn(line: string): void;
   config?: EngineConfig;
@@ -36,7 +40,7 @@ export function toStationRef(station: RealtimeStation): StationRef {
 }
 
 export class EffectRunner {
-  private alerts: { lines: string[]; nextAt: number; inFlight: boolean } | null = null;
+  readonly alerts: AlertsPoller;
   readonly pollers: RealtimePollers;
   private readonly cfg: EngineConfig;
 
@@ -50,6 +54,21 @@ export class EffectRunner {
       log: deps.log,
       errorCode,
     });
+    this.alerts = new AlertsPoller({
+      fetch: (lines) => deps.providers.alerts.alerts(lines),
+      dispatch: (event) => deps.dispatch(event),
+      now: () => deps.clock.now(),
+      warn: deps.warn,
+      log: deps.log,
+      errorCode,
+      everyMs: this.cfg.ALERTS_POLL_S * 1000,
+      ...(deps.onAlertsStatus ? { onStatus: deps.onAlertsStatus } : {}),
+    });
+  }
+
+  /** Alerts poll set from the state (and whether S1 is up); polls when due. */
+  syncAlerts(now: number): void {
+    this.alerts.sync(desiredAlertLines(this.deps.getState(), this.deps.onHome?.() ?? false), now);
   }
 
   run(effects: readonly Effect[]): void {
@@ -62,12 +81,12 @@ export class EffectRunner {
   /** Called on every engine tick: fires the polls that are due. */
   onTick(now: number): void {
     this.pollers.sync(this.deps.getState(), now, this.cfg);
-    if (this.alerts && !this.alerts.inFlight && now >= this.alerts.nextAt) this.pollAlerts(now);
+    this.syncAlerts(now);
   }
 
   stopAll(): void {
     this.pollers.stopAll();
-    this.alerts = null;
+    this.alerts.stop();
   }
 
   private execute(effect: Effect): void {
@@ -133,12 +152,9 @@ export class EffectRunner {
         this.pollers.once(effect.key, effect.station);
         return;
       case 'pollAlerts':
-        if (effect.lines.length === 0) {
-          this.alerts = null;
-          return;
-        }
-        this.alerts = { lines: effect.lines, nextAt: 0, inFlight: false };
-        this.pollAlerts(deps.clock.now());
+        // The poll set follows the state (runtime/pollers.ts); a non-empty set polls now.
+        if (effect.lines.length) this.alerts.refresh();
+        this.syncAlerts(deps.clock.now());
         return;
       case 'setLocationMode':
         void deps.location.apply(effect.mode);
@@ -154,22 +170,5 @@ export class EffectRunner {
         // Unused: map redraws are decided at compose time by runtime/map-frames.ts (slice 9).
         return;
     }
-  }
-
-  private pollAlerts(now: number): void {
-    const { deps } = this;
-    const job = this.alerts;
-    if (!job) return;
-    job.inFlight = true;
-    job.nextAt = now + DEFAULT_CONFIG.ALERTS_POLL_S * 1000;
-    deps.providers.alerts.alerts(job.lines).then(
-      (env) => {
-        job.inFlight = false;
-        if (this.alerts === job) deps.dispatch({ type: 'alerts', now: deps.clock.now(), alerts: env.data });
-      },
-      () => {
-        job.inFlight = false;
-      },
-    );
   }
 }

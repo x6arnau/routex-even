@@ -41,6 +41,8 @@ export interface JourneySnapshot {
   /** The HUD waits for a GPS fix before planning (S12 gpsWait). */
   waitingForFix?: boolean;
   serviceAlerts?: ServiceAlert[];
+  /** The last /alerts poll failed (F13: the route preview notes "Alerts unavailable"; no banner on the HUD). */
+  alertsUnavailable?: boolean;
   /**
    * The compass setting is on but no reading arrived within COMPASS_SILENT_MS of starting, on a
    * platform that asks for the motion permission from a tap (iOS after a cold start): Settings
@@ -65,7 +67,7 @@ export interface PhoneBus {
 }
 
 const SNAPSHOT_KEYS: ReadonlyArray<keyof Omit<JourneySnapshot, 'rev'>> = [
-  'glasses', 'state', 'destination', 'options', 'planSource', 'planFetchedAt', 'chosenId', 'error', 'waitingForFix', 'serviceAlerts', 'bias', 'compassBlocked',
+  'glasses', 'state', 'destination', 'options', 'planSource', 'planFetchedAt', 'chosenId', 'error', 'waitingForFix', 'serviceAlerts', 'alertsUnavailable', 'bias', 'compassBlocked',
 ];
 
 function sameValue(a: unknown, b: unknown): boolean {

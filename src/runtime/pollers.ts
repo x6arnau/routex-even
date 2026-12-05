@@ -12,9 +12,11 @@
 // One request in flight per key; answers for a key that is no longer wanted are dropped; the
 // envelope's `stale` flag is passed to the engine. `once` is the one user-initiated fetch outside
 // the set (menu Next train on S4 / S10). Time is the injected clock (fake in dev).
-import type { ApiEnvelope, Arrival } from '../../shared/types';
+import { V1_LINE_NAMES } from '../../shared/lines';
+import type { ApiEnvelope, Arrival, Itinerary, ServiceAlert } from '../../shared/types';
+import { subwayLegsAhead } from '../engine/alerts';
 import type { EngineConfig } from '../engine/config';
-import { legAgency, legAt, realtimeCode, realtimeKey, realtimeStation } from '../engine/journey';
+import { hasJourney, legAgency, legAt, realtimeCode, realtimeKey, realtimeStation } from '../engine/journey';
 import { rideEstimate, rideOffsets, rideStops } from '../engine/timing';
 import type { EngineEvent, JourneyState, RealtimeStation } from '../engine/types';
 
@@ -160,6 +162,112 @@ export class RealtimePollers {
         if (this.polls.get(key) !== poll) return;
         deps.warn(`realtime failed code=${deps.errorCode?.(error) ?? 'INTERNAL'}`);
         deps.dispatch({ type: 'arrivalsError', now: deps.now(), key });
+      },
+    );
+  }
+}
+
+// ─────────────────────────── Service alerts (navigation-engine §16, §17) ───────────────────────────
+//
+// One /alerts poll every ALERTS_POLL_S (60 s, the Worker TTL) for the lines the state asks about:
+//   READY (S3)                       the lines of every option
+//   a journey (active, PAUSED)       the lines of the SUBWAY legs still ahead, plus those of ready
+//                                    re-plan options (S3 re-plan flags)
+//   S1 on the glasses (IDLE, or a    every v1 line (S1 `info`: `Metro: normal` / `[!] n avisos metro`);
+//   journey under `▶ Continuar`)     the client then leaves `lines` out (= every v1 line, §8.1)
+//   anything else (PLANNING, …)      nothing
+// A different line set polls at once; `refresh` (engine `pollAlerts`) makes the next sync poll
+// now. One request in flight; an answer for a line set no longer wanted is dropped. The answer is
+// the engine `alerts` event (it dedupes and announces, #33); a failure keeps the last list and is
+// reported through `onStatus` (phone: "Alerts unavailable", F13).
+
+/** The lines whose alerts the state wants (see above). */
+export function desiredAlertLines(state: JourneyState, onHome: boolean): string[] {
+  const set = new Set<string>();
+  const add = (its: readonly Itinerary[] | undefined) => {
+    for (const it of its ?? []) for (const leg of it.legs) if (leg.mode === 'SUBWAY' && leg.line) set.add(leg.line);
+  };
+  if (state.name === 'READY') add(state.options);
+  else if (hasJourney(state.name)) {
+    for (const x of subwayLegsAhead(state)) set.add(x.leg.line as string);
+    if (state.replan?.status === 'ready') add(state.replan.itineraries);
+  }
+  // S1 `info` counts the alerts of every v1 line, with or without a journey (hud-design S1).
+  if (onHome && (state.name === 'IDLE' || hasJourney(state.name))) for (const l of V1_LINE_NAMES) set.add(l);
+  return [...set].sort();
+}
+
+export interface AlertsPollerDeps {
+  fetch(lines: string[]): Promise<ApiEnvelope<ServiceAlert[]>>;
+  dispatch(event: EngineEvent): void;
+  now(): number;
+  warn(line: string): void;
+  log?(line: string): void;
+  errorCode?(error: unknown): string;
+  /** true after an answer, false after a failure (changes only). */
+  onStatus?(ok: boolean): void;
+  everyMs?: number;
+}
+
+export class AlertsPoller {
+  private key = '';
+  private lines: string[] = [];
+  private nextAt = 0;
+  private inFlight = false;
+  private ok: boolean | null = null;
+
+  constructor(private readonly deps: AlertsPollerDeps) {}
+
+  /** Follows the wanted line set and polls when due. */
+  sync(lines: readonly string[], now: number): void {
+    const key = lines.join(',');
+    if (key !== this.key) {
+      this.key = key;
+      this.lines = [...lines];
+      this.nextAt = now;
+    }
+    if (!key || this.inFlight || now < this.nextAt) return;
+    this.fire(now);
+  }
+
+  /** The next sync polls at once (engine `pollAlerts`). */
+  refresh(): void {
+    this.nextAt = 0;
+  }
+
+  stop(): void {
+    this.key = '';
+    this.lines = [];
+  }
+
+  /** Lines polled now (tests, logs). */
+  get active(): string[] {
+    return [...this.lines];
+  }
+
+  private status(ok: boolean): void {
+    if (this.ok === ok) return;
+    this.ok = ok;
+    this.deps.onStatus?.(ok);
+  }
+
+  private fire(now: number): void {
+    const { deps } = this;
+    const key = this.key;
+    this.inFlight = true;
+    this.nextAt = now + (deps.everyMs ?? 60_000);
+    deps.fetch(this.lines).then(
+      (env) => {
+        this.inFlight = false;
+        this.status(true);
+        if (key !== this.key) return; // no longer wanted
+        deps.log?.(`alerts fetch lines=${key} n=${env.data.length}${env.stale ? ' stale=1' : ''}`);
+        deps.dispatch({ type: 'alerts', now: deps.now(), alerts: env.data, fetchedAt: env.fetchedAt });
+      },
+      (error: unknown) => {
+        this.inFlight = false;
+        this.status(false);
+        deps.warn(`alerts failed code=${deps.errorCode?.(error) ?? 'INTERNAL'}`);
       },
     );
   }
