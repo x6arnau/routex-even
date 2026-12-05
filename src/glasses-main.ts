@@ -3,11 +3,11 @@
 // (src/data/worker-client.ts; '/v1' through the Vite proxy in dev). Dev builds may swap in the
 // fake clock, mock GPS and fixture providers (src/dev/harness.ts, DEV-gated dynamic import).
 // Never a black screen: the S12 boot card is the startup page; root double-tap → exit dialog.
-import { waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk';
+import { waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { workerConfig } from './config';
 import { createUnavailableProviders, type Providers } from './data/providers';
 import { createWorkerProviders } from './data/worker-client';
-import { InputMapper } from './glasses/input';
+import { InputMapper, type HudCommand } from './glasses/input';
 import { rlog, rwarn } from './glasses/log';
 import { HudSession } from './glasses/session';
 import type { HudScreenView } from './glasses/types';
@@ -17,6 +17,7 @@ import type { LocationSource } from './location/types';
 import { preloadArrowSprites } from './map/arrows';
 import { RoutexApp } from './runtime/app';
 import { systemClock, type Clock } from './runtime/clock';
+import { toolkitKeepAlive } from './runtime/lifecycle';
 import { createStore } from './store/storage';
 
 async function boot(): Promise<void> {
@@ -40,7 +41,8 @@ async function boot(): Promise<void> {
   let decorate: ((view: HudScreenView) => Promise<HudScreenView>) | undefined;
   let frozen = false;
   let imageHealthIgnore = false;
-  let afterStart: ((app: RoutexApp) => void) | undefined;
+  let afterStart: ((app: RoutexApp, emit: (event: EvenHubEvent) => void) => void) | undefined;
+  let observeCommand: ((command: HudCommand) => void) | undefined;
 
   if (import.meta.env.DEV) {
     const { setupDevHarness } = await import('./dev/harness');
@@ -53,11 +55,13 @@ async function boot(): Promise<void> {
     decorate = dev.decorate;
     frozen = dev.frozen;
     imageHealthIgnore = dev.imageHealthIgnore;
-    afterStart = (app) => dev.afterStart(app);
+    afterStart = (app, emit) => dev.afterStart(app, emit);
+    observeCommand = (command) => dev.onCommand(command);
   }
 
   const session = new HudSession(bridge, { ignoreImageHealth: imageHealthIgnore });
   const sprites = await preloadArrowSprites().catch(() => undefined);
+  let unsubscribe: (() => void) | null = null;
   const app = new RoutexApp({
     clock,
     providers,
@@ -79,13 +83,24 @@ async function boot(): Promise<void> {
     ...(sprites ? { sprites } : {}),
     ...(decorate ? { decorate } : {}),
     frozen,
+    // Keep-alive only while a journey exists (runtime/lifecycle.ts); SYSTEM_EXIT unsubscribes.
+    keepAlive: toolkitKeepAlive(),
+    onExit: () => {
+      unsubscribe?.();
+      unsubscribe = null;
+    },
   });
 
   const input = new InputMapper();
-  bridge.onEvenHubEvent((event) => app.handleCommand(input.map(event)));
+  const onEvent = (event: EvenHubEvent) => {
+    const command = input.map(event);
+    observeCommand?.(command);
+    app.handleCommand(command);
+  };
+  unsubscribe = bridge.onEvenHubEvent(onEvent);
   await app.start();
   rlog(`ready mode=normal lang=${lang} providers=${providers.name} location=${location.name}`);
-  afterStart?.(app);
+  afterStart?.(app, onEvent);
 }
 
 void boot();

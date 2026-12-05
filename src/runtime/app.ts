@@ -25,10 +25,22 @@
 // source= pref= then=<walk|street-transfer>` (S10), `alert=get_off_next`, `alert=boarded_assumed
 // undo=<s>s`, `alert=underground by=<gps|time>`, `assumed-banner=<0|1>`. P5 `¿No subiste? Menú:
 // Siguiente tren` while an assumed boarding can still be undone (menu item 3, UNDO_BOARD_S).
+//
+// Resume and lifecycle (slice 7, navigation-engine §18, architecture §7.4 / §8): at start, right
+// after the boot frame, the saved journey is read (store/journey-store.ts). A valid one is handed
+// to the engine (`restore` → PAUSED; the engine and location run under the boot card, which stays
+// the attribution splash until the first click or 5 s as on every cold start, data-sources.md, then
+// S12 `resuming` or, if it already reconciled, the reconciled screen with its `Ruta reanudada`
+// banner, held while the splash is up); an expired one is
+// dropped and S1 shows `Ruta terminada` for HOME_NOTE_MS after the boot card; a corrupt one is
+// dropped silently (S1). Every step feeds the journey store (eager, debounced saves) and the
+// lifecycle (keep-alive, location watchdog); FOREGROUND_* / SYSTEM_EXIT go to runtime/lifecycle.ts.
+// Logs: `resume from= to= cold= fix= check=`, `resume-check=confirmed` (S8 click), `home-note=ended|none`, plus the store's and the
+// lifecycle's own lines.
 import type { Place } from '../../shared/types';
 import type { Providers } from '../data/providers';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
-import { boardLegIndex, initialState, isActive, legAt, planOrigin, realtimeKey, step } from '../engine/journey';
+import { boardLegIndex, hasJourney, initialState, isActive, legAt, planOrigin, realtimeKey, step } from '../engine/journey';
 import type { DepartureStatus, EngineAlert, EngineEvent, Fix, JourneyState } from '../engine/types';
 import { activeBanner, clearBanner, createBannerQueue, pushBanner, tickBanners, toBannerView, type BannerItem, type BannerQueue } from '../glasses/banners';
 import type { HudCommand } from '../glasses/input';
@@ -42,8 +54,10 @@ import { formatClock, lineBadge, minutesUntil } from '../i18n/format';
 import type { LocationSource } from '../location/types';
 import { addRecent, destinationEntries, hasAnyPlace, loadPlaces, loadRecents, type PlacesData } from '../store/places';
 import { journeyPrefs } from '../store/settings';
+import { JourneyStore } from '../store/journey-store';
 import type { Store } from '../store/storage';
 import { monotonicNow, type Clock } from './clock';
+import { Lifecycle, noKeepAlive, type KeepAlive } from './lifecycle';
 import { LocationModeController, locationContext } from './location-mode';
 import { RenderLoop } from './render-loop';
 import { EffectRunner } from './runner';
@@ -62,6 +76,10 @@ export const GPS_WAIT_SHOW_MS = 1_000;
 /** One-shot retries while gpsWait waits for a fresh fix. */
 export const GPS_WAIT_RETRY_MS = 5_000;
 export const TMB_DATA_DATE = '01/12/2026';
+/** S1 `Ruta terminada` after a stale restore (hud-design S1, HUD-only default), real time. */
+export const HOME_NOTE_MS = 60_000;
+/** P7 `Ruta reanudada` banner (hud-design §11). */
+export const RESUMED_BANNER_MS = 4_000;
 
 export interface AppDeps {
   clock: Clock;
@@ -82,6 +100,10 @@ export interface AppDeps {
   config?: EngineConfig;
   /** Dev `speed=0`: no automatic boot timeout. */
   frozen?: boolean;
+  /** Keep-alive while a journey exists (glasses-main passes even-toolkit's; tests a fake). Default: none. */
+  keepAlive?: KeepAlive;
+  /** SYSTEM_EXIT / ABNORMAL_EXIT: unsubscribe the host events (glasses-main). */
+  onExit?: () => void;
 }
 
 export class RoutexApp {
@@ -106,6 +128,13 @@ export class RoutexApp {
   private startHint = false;
   /** The assumed-boarding undo window is open (S8 P5 banner wanted; logged on change). */
   private assumedOn = false;
+  /** A saved journey was discarded as expired: S1 shows `Ruta terminada` after the boot card. */
+  private routeEndedPending = false;
+  /** #30 reconciled under the boot card: the `Ruta reanudada` banner (with `check`) waits for it to leave. */
+  private resumedBannerPending: { check: boolean } | null = null;
+  private homeNoteTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly journeyStore: JourneyStore;
+  private readonly lifecycle: Lifecycle;
   private readonly cfg: EngineConfig;
   private readonly runner: EffectRunner;
   private readonly locationMode: LocationModeController;
@@ -120,12 +149,13 @@ export class RoutexApp {
     this.locationMode = new LocationModeController(deps.location, (fix) => {
       if (fix) this.onFix(fix);
     });
+    this.journeyStore = new JourneyStore({ store: deps.store, getState: () => this.state, now: () => deps.clock.now(), log: deps.log, config: this.cfg });
     this.runner = new EffectRunner({
       providers: deps.providers,
       clock: deps.clock,
       dispatch: (event) => this.dispatch(event),
       location: this.locationMode,
-      store: deps.store,
+      persistence: { request: () => this.journeyStore.request(), clear: (reason) => this.journeyStore.clear(reason) },
       getState: () => this.state,
       log: deps.log,
       warn: deps.warn,
@@ -140,6 +170,25 @@ export class RoutexApp {
       tick: (now) => this.onTick(now),
       resumeGap: (now, gapMs) => this.dispatch({ type: 'resumeGap', now, gapMs }),
     });
+    this.lifecycle = new Lifecycle({
+      getState: () => this.state,
+      flush: (reason) => this.journeyStore.flush(reason),
+      rearmLocation: () => this.locationMode.rearm(),
+      now: () => deps.clock.now(),
+      requestRender: () => this.renderLoop.request(false),
+      shutdown: () => {
+        this.stop();
+        // Through the controller: it stops after any pending rearm / apply, and refuses later ones.
+        void this.locationMode.dispose();
+        // The page is gone: no frame after the exit (provider answers still in flight are dropped in dispatch).
+        this.renderLoop.stop();
+        deps.onExit?.();
+      },
+      keepAlive: deps.keepAlive ?? noKeepAlive,
+      log: deps.log,
+      warn: deps.warn,
+      config: this.cfg,
+    });
     deps.location.onFix((fix) => this.onFix(fix));
   }
 
@@ -151,21 +200,63 @@ export class RoutexApp {
     return this.ui;
   }
 
-  /** First frame (boot card), the first location mode, the ticker. */
+  /** First frame (boot card), then the saved journey (§18.3), the first location mode, the ticker. */
   async start(): Promise<void> {
     this.renderLoop.request(true);
+    this.restoreJourney();
     void this.locationMode.apply(this.state.locationMode);
     this.ticker.start();
-    if (!this.deps.frozen) this.bootTimer = setTimeout(() => this.leaveBoot(), BOOT_SPLASH_MS);
+    if (!this.deps.frozen && this.ui.page === 'boot') this.bootTimer = setTimeout(() => this.leaveBoot(), BOOT_SPLASH_MS);
   }
 
-  /** Stops the ticker and polls (tests, SYSTEM_EXIT). */
+  /** Stops the ticker, polls, pending saves and keep-alive (tests, SYSTEM_EXIT). */
   stop(): void {
     this.ticker.stop();
     this.runner.stopAll();
+    this.journeyStore.dispose();
+    this.lifecycle.stop();
     if (this.bootTimer) clearTimeout(this.bootTimer);
+    if (this.homeNoteTimer) clearTimeout(this.homeNoteTimer);
     this.cancelPendingClick();
     this.cancelGpsWait();
+  }
+
+  /**
+   * Boot (§18.3, architecture §7.4): a valid saved journey → engine `restore` → PAUSED under the
+   * boot card (the attribution splash, until the first click or 5 s), then the S12 resuming card or
+   * the reconciled screen (leaveBoot); expired → S1 `Ruta terminada` after the boot card; corrupt /
+   * none → S1.
+   */
+  private restoreJourney(): void {
+    const loaded = this.journeyStore.load();
+    if (loaded.kind === 'expired') {
+      this.routeEnded();
+      return;
+    }
+    if (loaded.kind !== 'ok') return;
+    this.dispatch({ type: 'restore', now: this.now(), saved: loaded.saved });
+  }
+
+  /** #31 / expired: S1 shows `Ruta terminada` for HOME_NOTE_MS (now if S1 is up, else when the boot card leaves). */
+  private routeEnded(): void {
+    if (this.ui.page === 'boot' || this.ui.page === 'firstRun') {
+      this.routeEndedPending = true;
+      return;
+    }
+    this.showHomeNote();
+  }
+
+  private showHomeNote(): void {
+    this.routeEndedPending = false;
+    if (this.homeNoteTimer) clearTimeout(this.homeNoteTimer);
+    this.deps.log('home-note=ended');
+    this.go({ page: 'home', homeNote: 'ended' });
+    this.homeNoteTimer = setTimeout(() => {
+      this.homeNoteTimer = null;
+      this.ui = { ...this.ui, homeNote: undefined };
+      this.deps.log('home-note=none');
+      this.renderLoop.request(true);
+    }, HOME_NOTE_MS);
   }
 
   /** Dev checkpoint: replaces the engine and HUD state (the clock is frozen by the caller) and syncs the polls. */
@@ -191,6 +282,9 @@ export class RoutexApp {
   // ─────────────────────────── engine ───────────────────────────
 
   dispatch(event: EngineEvent): void {
+    // After SYSTEM_EXIT / ABNORMAL_EXIT the journey is saved and everything stopped: an answer
+    // still in flight (walk, station data, arrivals, alerts) must not step the engine or run effects.
+    if (this.lifecycle.hasExited) return;
     const prev = this.state;
     const result = step(prev, event, this.cfg);
     if (result.ignored) {
@@ -203,11 +297,19 @@ export class RoutexApp {
       // #25 by a fix near the exit / walk leg, the click, or EXIT_TIMEOUT_S (HUD scenarios assert which).
       this.deps.log(`surfaced by=${event.type === 'fix' ? 'fix' : event.type === 'confirm' ? 'click' : event.type === 'tick' ? 'timeout' : event.type}`);
     }
+    if (prev.ride?.resumeCheck && !result.state.ride?.resumeCheck) {
+      // The stop is confirmed (or the ride moved on): `comprueba la parada` no longer applies.
+      this.deps.log(`resume-check=${result.state.name === 'ON_BOARD' ? 'confirmed' : 'done'}`);
+      this.banners = clearBanner(this.banners, RESUMED_BANNER, this.deps.clock.now());
+      this.resumedBannerPending = null;
+    }
     if (result.state.name !== prev.name) this.onTransition(prev, result.state);
     else if ((result.state.name === 'EXITING' && prev.exit?.id !== result.state.exit?.id) || (result.state.name === 'AT_STATION' && prev.entrance?.id !== result.state.entrance?.id)) {
       this.logStation(result.state); // the door was chosen when the station data arrived
     }
     this.runner.run(result.effects);
+    this.journeyStore.observe(this.state);
+    this.lifecycle.onState(this.state);
     for (const alert of result.alerts) this.onAlert(alert);
     this.syncDepartureBanner(prev);
     this.syncAssumedBanner();
@@ -227,7 +329,8 @@ export class RoutexApp {
     this.feedbackUntil = 0;
     this.ui = { ...this.ui, card: 0, overview: false };
     if (next.name === 'PLANNING') this.ui = { ...this.ui, page: 'journey' };
-    if (next.name === 'IDLE') {
+    // Under the boot card (a restored journey that ended while the splash is up) leaveBoot decides.
+    if (next.name === 'IDLE' && this.ui.page !== 'boot') {
       if (prev.name === 'PLANNING' && next.lastError) this.ui = { ...this.ui, ...errorPage(next.lastError) };
       else if (prev.name === 'PLANNING' || prev.name === 'READY') this.ui = { ...this.ui, page: 'destinations' };
       else this.ui = { ...this.ui, page: 'home' };
@@ -292,6 +395,24 @@ export class RoutexApp {
         return;
       case 'turn_around':
         this.deps.log('alert=turn_around');
+        return;
+      case 'resumed': {
+        // #30 (hud-design §8, §11 P7): `Ruta reanudada` 4 s; on S8 (stop to confirm) and S9/S10
+        // (got off?) `Ruta reanudada · comprueba la parada`.
+        const d = alert.data ?? {};
+        const check = Number(d.check ?? 0) === 1;
+        this.deps.log(`resume from=${String(d.from ?? '-')} to=${this.state.name} cold=${String(d.cold ?? '-')} fix=${String(d.fix ?? '-')} check=${check ? 1 : 0}`);
+        if (this.ui.page === 'boot') {
+          // Not lost under the splash: shown (4 s) when the boot card leaves.
+          this.resumedBannerPending = { check };
+          return;
+        }
+        this.banners = pushBanner(this.banners, { id: RESUMED_BANNER, priority: 7, msg: msg(check ? 'alert.resumedCheck' : 'alert.resumed'), color: 2, durationMs: RESUMED_BANNER_MS }, now);
+        return;
+      }
+      case 'route_ended':
+        this.deps.log(`alert=route_ended reason=${String(alert.data?.reason ?? '-')}`);
+        this.routeEnded();
         return;
       case 'reroute_wait':
         this.banners = pushBanner(this.banners, { id: REROUTE_WAIT_BANNER, priority: 4, msg: msg('walk.rerouteWait', { n: Number(alert.data?.n ?? 1) }), color: 4, durationMs: REROUTE_WAIT_MS }, now);
@@ -480,6 +601,7 @@ export class RoutexApp {
   private onTick(now: number): void {
     this.dispatch({ type: 'tick', now });
     this.runner.onTick(now);
+    this.lifecycle.onTick(now);
     this.deps.location.pump?.(now, locationContext(this.state));
     const before = activeBanner(this.banners);
     this.banners = tickBanners(this.banners, now);
@@ -489,6 +611,8 @@ export class RoutexApp {
   }
 
   private onFix(fix: Fix): void {
+    if (this.lifecycle.hasExited) return;
+    this.lifecycle.onFix(this.deps.clock.now());
     this.dispatch({ type: 'fix', now: this.deps.clock.now(), fix });
     if (this.pendingDestination && planOrigin(this.state, this.now(), this.cfg)) {
       const place = this.pendingDestination;
@@ -516,7 +640,19 @@ export class RoutexApp {
     if (this.bootTimer) clearTimeout(this.bootTimer);
     this.bootTimer = null;
     if (this.ui.page !== 'boot') return;
-    this.go({ page: hasAnyPlace(this.places, this.recents) ? 'home' : 'firstRun' });
+    if (this.state.name !== 'IDLE') {
+      // A restored journey (§18.3): the S12 resuming card while PAUSED, else the reconciled screen (S11 if it arrived).
+      const pending = this.resumedBannerPending;
+      this.resumedBannerPending = null;
+      if (pending && isActive(this.state.name)) {
+        this.banners = pushBanner(this.banners, { id: RESUMED_BANNER, priority: 7, msg: msg(pending.check ? 'alert.resumedCheck' : 'alert.resumed'), color: 2, durationMs: RESUMED_BANNER_MS }, this.deps.clock.now());
+      }
+      this.go({ page: 'journey' });
+      return;
+    }
+    // After an expired restore the user has used Routex before: S1 with the note, not first run.
+    if (this.routeEndedPending) this.showHomeNote();
+    else this.go({ page: hasAnyPlace(this.places, this.recents) ? 'home' : 'firstRun' });
   }
 
   /**
@@ -592,6 +728,7 @@ export class RoutexApp {
   }
 
   handleCommand(command: HudCommand): void {
+    if (this.lifecycle.hasExited) return;
     if (command.type !== 'none') {
       const extra = command.type === 'click' && command.listIndex !== undefined ? ` list=${command.listIndex}` : command.type === 'menu' ? ` item=${command.itemID}` : '';
       this.deps.log(`input=${command.type}${extra} page=${this.ui.page}`);
@@ -630,14 +767,19 @@ export class RoutexApp {
         this.onMenu(command.itemID);
         return;
       case 'foregroundEnter':
-        // Also fires when the contextual menu opens: cancels a held click, tears nothing down.
+        // Also fires when the contextual menu opens: cancels a held click, tears nothing down,
+        // never rebuilds (runtime/lifecycle.ts).
         if (this.cancelPendingClick()) this.deps.log('click cancelled by foregroundEnter');
+        this.lifecycle.foregroundEnter();
+        return;
+      case 'foregroundExit':
+        // Also fires when the menu closes: the journey is saved now; nothing is torn down.
+        this.lifecycle.foregroundExit();
         return;
       case 'systemExit':
-        if (isActive(this.state.name)) this.runner.run([{ type: 'persist' }]);
+        this.lifecycle.systemExit(command.abnormal === true);
         return;
       default:
-        // Foreground events also fire when the menu opens/closes: never tear anything down.
         return;
     }
   }
@@ -711,7 +853,7 @@ export class RoutexApp {
   }
 
   private onHomeItem(index: number): void {
-    const items = isActive(this.state.name) ? ['resume', 'saved', 'recent', 'search', 'end'] : ['saved', 'recent', 'search'];
+    const items = hasJourney(this.state.name) ? ['resume', 'saved', 'recent', 'search', 'end'] : ['saved', 'recent', 'search'];
     switch (items[Math.min(index, items.length - 1)]) {
       case 'resume':
         this.go({ page: 'journey' });
@@ -742,7 +884,10 @@ export class RoutexApp {
       this.go({ overview: false });
       return;
     }
-    if (s.name === 'WALK' || s.name === 'REROUTING') {
+    // After a suspension gap (non-cold PAUSED) the paused state's screen is up: its click applies
+    // (the engine reconciles first, navigation-engine §18.3).
+    const shown = s.name === 'PAUSED' && s.paused && !s.paused.cold ? s.paused.from : s.name;
+    if (shown === 'WALK' || shown === 'REROUTING') {
       // Click = overview (hud-design S4); within 50 m of the destination it confirms arrival.
       const before = this.state;
       const result = step(before, { type: 'confirm', now: this.now() }, this.cfg);
@@ -804,7 +949,7 @@ export class RoutexApp {
         this.feedback(); // alert detail arrives with slice 10
         return;
       case 5:
-        if (isActive(s.name)) this.go({ page: 'endConfirm' });
+        if (hasJourney(s.name)) this.go({ page: 'endConfirm' });
         else this.feedback();
         return;
       default:
@@ -848,6 +993,7 @@ export class RoutexApp {
 }
 
 const DEPARTURE_BANNER = 'departure';
+const RESUMED_BANNER = 'resumed';
 const ASSUMED_BANNER = 'assumed';
 const ROUTE_BANNER = 'route';
 const GPS_BANNER = 'gps';
