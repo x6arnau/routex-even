@@ -22,7 +22,8 @@ import { createFixtureProviders, FixtureData, loadScenario, loadTrace } from './
 import { parseDevParams, type DevParams } from './params';
 import { withPlaceholderMaps } from './placeholder-map';
 import { replayScenario } from './scenario-runner';
-import { setPreferLift } from '../store/settings';
+import { setPreferLift, updateSettings } from '../store/settings';
+import { devSearch } from './param-store';
 import { seedPlaces } from './seed';
 import { loadJourneyFixture, seedJourney } from './seed-journey';
 import { DEV_SENTINEL } from './sentinel';
@@ -76,7 +77,8 @@ function placeholderDecorator(): (view: HudScreenView) => Promise<HudScreenView>
 }
 
 export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang: Lang): Promise<DevSetup> {
-  const params = parseDevParams(window.location.search);
+  // URL params, over the ones saved by the Settings dev panel (QR sideload).
+  const params = parseDevParams(devSearch(store));
   const devLang = params.lang ?? lang;
 
   if (params.smoke) {
@@ -111,6 +113,8 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
   }
   if (params.seedPlaces) seedPlaces(store, params.seedPlaces, fixtures?.scenario);
   if (params.preferLift) setPreferLift(store, true);
+  // `lang=` seeds the language setting (the HUD and the phone UI read the setting, slice 8).
+  if (params.lang) updateSettings(store, { language: params.lang });
 
   // fixtures=client without a scenario still answers from the default scenario's fixtures
   // (without its fake-clock start); no fixtures param and no scenario → the Worker client.

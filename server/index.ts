@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { errorResponse } from './lib/envelope';
 import { HttpError, notFound } from './lib/errors';
 import { requestContext } from './lib/middleware';
+import { registerGeocode } from './routes/geocode';
 import { registerHealth } from './routes/health';
 import { registerPlan } from './routes/plan';
 import { registerRealtime } from './routes/realtime';
@@ -17,6 +18,7 @@ registerPlan(v1);
 registerRealtime(v1);
 registerStations(v1);
 registerWalk(v1);
+registerGeocode(v1);
 
 const app = new Hono<AppEnv>();
 app.use('*', requestContext);

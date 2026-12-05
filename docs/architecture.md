@@ -80,19 +80,19 @@ Scope reminders:
 | Shared types | `shared/` | Client and Worker | — | Normalized wire types (see [api-contract](./api-contract.md)) |
 | Worker | `server/` | Cloudflare | Hono, `shared/types.ts` | Proxy, normalization, caching, rate limiting, secrets |
 
-### 2.1 Phone UI (React + even-toolkit)
+### 2.1 Phone UI (React + even-toolkit) — implemented in slice 8
 
-The scaffold's `App.tsx` uses `even-toolkit/web` (`AppShell`, `ScreenHeader`, `Card`). Screens are routed with `react-router` (already a dependency).
+`App.tsx` is an even-toolkit `AppShell` with a header (glasses-link dot) and a bottom tab bar (Search, Places, Route, Settings; Licences opens from Settings). Screens are routed with `react-router` 7 (`HashRouter`, already a dependency): the packaged app loads `index.html` from the Even app's local package, where no server rewrites deep links, so the route lives in the URL fragment. The phone copy is `src/i18n/phone.ts` (ES/EN, separate from the HUD tables so the HUD glyph rules do not apply to it); the language follows the setting, else the phone.
 
-| Screen | File (planned) | Purpose |
+| Screen | File | Purpose |
 |---|---|---|
-| Search | `src/phone/search.tsx` | Destination search: ICGC autocomplete + Worker POIs, merged. Picking a result plans a route |
-| Places | `src/phone/places.tsx` | Home, Work, up to 8 favourites; last 10 recents. These are what S1/S2 show on the glasses |
-| RoutePreview | `src/phone/route-preview.tsx` | Up to 3 itineraries with service alerts; "Start" hands the choice to the glasses runtime |
-| Settings | `src/phone/settings.tsx` | Language (ES/EN), phone compass opt-in (needs a user tap), minimap on/off, keep-awake; dev-only panel for mock GPS |
-| Licences | `src/phone/licences.tsx` | Attributions: TMB (+ date of last update), FGC (CC BY 4.0), ICGC, OpenStreetMap, OpenFreeMap, Transitous, ATM |
+| Search | `src/phone/search.tsx` | Destination search: ICGC autocomplete (direct) + Worker POIs (Photon), merged (`src/data/geocode.ts`): ≥ 3 characters, 300 ms debounce, stale answers dropped, the first source shown as soon as it answers, complete answers cached for the session, Retry on error, a notice when one source failed. Picking a result plans the route on the glasses and opens Route; "Save" stores it as Home, Work or a favourite. `?save=home\|work\|favourite` makes it the Places picker. With an empty box it lists your places |
+| Places | `src/phone/places.tsx` | Home, Work, up to 8 favourites; last 10 recents (set / change through the picker, remove, clear). These are what S1/S2 show on the glasses |
+| RoutePreview | `src/phone/route-preview.tsx` | Mirrors the glasses: PLANNING (Cancel), READY with ≤ 3 itineraries (lines, walk, changes, times, service alerts, source credit) and "Start on glasses", the active journey with "End route" (confirmed), planning errors with Retry |
+| Settings | `src/phone/settings.tsx` | Language (Phone / Español / English), lift preference, phone compass opt-in (asks the iOS motion permission in the tap); Licences link; dev-only panel (`src/dev/dev-panel.tsx`) mirroring the dev URL params. Minimap on/off and keep-awake are not settings in v1 (keep-alive runs during a journey, runtime/lifecycle.ts; the minimap arrives with slice 9) |
+| Licences | `src/phone/licences.tsx` (+ `licences-data.ts`) | MIT, attributions per NOTICE provider (TMB + update date, FGC CC BY 4.0 + date, ATM, ICGC geocoder and ContextMaps, OpenStreetMap ODbL, FOSSGIS Valhalla/OSRM, Transitous, Photon), coverage limits, not-for-emergencies |
 
-The phone UI never talks to the SDK directly. It dispatches commands to the store (for example "plan to this place", "start itinerary 2") and the glasses runtime reacts. The glasses must keep working with only glasses/ring input after the phone locks (review rule), so nothing on the journey path may depend on React being mounted.
+The phone UI never talks to the SDK directly. It writes the shared store (`store/app-store.ts`: places, recents, settings) and sends commands on the in-page **phone bus** (`store/phone-bus.ts`): `plan` (a Place), `choose` (an itinerary id), `cancel`, `end`, `placesChanged`, `settingsChanged`. On the glasses side `runtime/phone-link.ts` hands them to `RoutexApp.handlePhone`, which uses the HUD's own engine events (`destinationSelected` through the same fresh-fix / gpsWait path as S2, `routeChosen` with the stored prefs, `back`, menu 5), re-reads places, switches the HUD language and starts or stops the compass listener. After every engine step the runtime publishes a small snapshot (state, destination, READY options with their source and fetch time, error, service alerts, search bias rounded to 3 decimals, and `compassBlocked` when an iOS compass stays silent after a restart); the bus drops unchanged snapshots, so the phone re-renders on changes, not ticks. The glasses must keep working with only glasses/ring input after the phone locks (review rule), so nothing on the journey path depends on React being mounted: with no phone UI the bus simply has no listeners.
 
 ### 2.2 Glasses HUD (plain TypeScript)
 
@@ -122,7 +122,7 @@ These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is 
 
 ---
 
-## 3. Source layout (canonical; slices 0–7 implemented, the rest planned)
+## 3. Source layout (canonical; slices 0–8 implemented, the rest planned)
 
 File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
 
@@ -139,17 +139,21 @@ apps/routex/
 │   ├── polyline.ts               polyline6 codec
 │   ├── geo.ts                    haversine, bearings, Catalunya bbox
 │   ├── lines.ts                  line-name normalization, V1 allow-list helpers, summary chain
-│   └── maneuvers.ts              OTP steps → Maneuver, navigation-engine §5.2 normalization, §5.5 derived turns (Douglas–Peucker + bearings)
+│   ├── maneuvers.ts              OTP steps → Maneuver, navigation-engine §5.2 normalization, §5.5 derived turns (Douglas–Peucker + bearings)
+│   └── photon.ts                 Photon GeoJSON → Place[] (filters, same-name dedupe), shared by the Worker route and the dev fixture geocoder
 ├── src/
-│   ├── main.tsx                  React entry; mounts App and side-effect-imports ./glasses-main
-│   ├── App.tsx                   AppShell + router for the phone screens
-│   ├── app.css                   Tailwind + even-toolkit theme
+│   ├── main.tsx                  React entry: phone geocoder (ICGC + Worker POIs), DEV phone hooks, HashRouter + App; side-effect-imports ./glasses-main
+│   ├── App.tsx                   AppShell, header, tab bar and routes of the phone screens
+│   ├── app.css                   Tailwind + even-toolkit theme tokens (@theme), contrast overrides
 │   ├── phone/
-│   │   ├── search.tsx            destination search (ICGC + POIs), stale-response dropping, plan on pick
+│   │   ├── context.tsx           PhoneProvider: shared store, phone bus snapshot (useSyncExternalStore), settings, language
+│   │   ├── ui.tsx                shared bits: focusable h1, live status, labelled switch, kind / line badges
+│   │   ├── search.tsx            destination search (ICGC + POIs, debounce, stale drop), plan on pick, save, Places picker
 │   │   ├── places.tsx            Home/Work/favourites (≤8) and recents (≤10) management
-│   │   ├── route-preview.tsx     itinerary cards (≤3), alerts, "Start" → journey store
-│   │   ├── settings.tsx          language, compass opt-in, minimap, keep-awake, dev mock-GPS panel (dev builds only)
-│   │   └── licences.tsx          data and map attributions
+│   │   ├── route-preview.tsx     PLANNING / READY options (≤3, alerts, credit) / active journey; Start → phone bus `choose`
+│   │   ├── settings.tsx          language, lift preference, compass opt-in; dev panel (dev builds only)
+│   │   ├── licences.tsx          MIT + data attributions (licences-data.ts: entries, data dates)
+│   │   └── licences-data.ts      provider credits (data-sources wording), DATA_DATES
 │   ├── glasses-main.ts           bootstrap only: bridge wait, dependencies (clock, location, providers, store, session), DEV-gated dev harness
 │   ├── runtime/
 │   │   ├── app.ts                RoutexApp: engine state + HUD UI state, input → engine events, alerts → banners, render requests
@@ -159,7 +163,8 @@ apps/routex/
 │   │   ├── lifecycle.ts          FOREGROUND_* hints, SYSTEM_EXIT / ABNORMAL_EXIT, 10 s location watchdog, even-toolkit keep-alive while a journey exists (§8)
 │   │   ├── pollers.ts            real-time polls derived from the engine state on every tick (S6/S7/S9 every 20/15 s, on board 60 s), one in flight per key
 │   │   ├── location-mode.ts      engine location mode (off/oneShot/high/station/medium) → LocationSource; rearm(); mock context from state (PAUSED: the resumed state's)
-│   │   └── render-loop.ts        coalescing single-flight renders: screen change now, text ≤ 1/s
+│   │   ├── render-loop.ts        coalescing single-flight renders: screen change now, text ≤ 1/s
+│   │   └── phone-link.ts         phone bus ↔ RoutexApp: commands → handlePhone, journey snapshot out, language + compass from the settings
 │   ├── glasses/
 │   │   ├── types.ts              ScreenId, per-screen view models (HudScreenView), HudRenderState, layout/menu descriptors
 │   │   ├── utils.ts              pretext measuring, UTF-8 byte limits, alignRow/alignThree/centerLine, wrap, street abbreviations
@@ -206,17 +211,22 @@ apps/routex/
 │   │   └── overview.ts           576×248 north-up frame split into 4 tiles of 288×124, changed-tile detection
 │   ├── data/
 │   │   ├── providers.ts          provider interfaces (section 4), Providers bag, ProviderError, unavailable placeholder
-│   │   ├── worker-client.ts      Worker HTTP client: ISO time from the injected clock, timeouts, one retry, supersede, ApiError → ProviderError
-│   │   └── geocode-icgc.ts       ICGC autocompletar / invers, direct from the WebView
+│   │   ├── worker-client.ts      Worker HTTP client: ISO time from the injected clock, timeouts, one retry, supersede, ApiError → ProviderError; `poi` (/geocode/poi, bias rounded 0.01° and dropped outside the bbox, no retry)
+│   │   ├── geocode-icgc.ts       ICGC autocompletar / invers, direct from the WebView (focus rounded to 3 decimals); merge + ranking + 50 m dedupe
+│   │   ├── data-dates.ts         DATA_DATES (TMB / FGC / OSM data dates) for the HUD boot card and the Licences screen
+│   │   └── geocode.ts            phone geocoder (ICGC + POIs in parallel, first answer shown at once, session cache) and GeocodeSearch (≥ 3 chars, 300 ms debounce, abort, stale drop)
 │   ├── store/
 │   │   ├── storage.ts            typed localStorage wrapper, key registry, schema versions, safe writes
 │   │   ├── journey-store.ts      active journey: load (corrupt / expired → discarded), eager debounced saves, synchronous flush, clear (slice 7)
-│   │   ├── places.ts             saved places and recents
-│   │   └── settings.ts           user settings (slice 6: `preferLift`, passed to the engine with routeChosen; the phone screen is slice 8)
+│   │   ├── places.ts             saved places and recents (+ the phone CRUD: Home/Work slots, favourites ≤ 8, recents)
+│   │   ├── settings.ts           user settings: language, preferLift (engine prefs at routeChosen), compass opt-in
+│   │   ├── app-store.ts          the page's one Store (phone UI and glasses runtime share it)
+│   │   └── phone-bus.ts          in-page phone ↔ glasses bus: commands, journey snapshot (React- and SDK-free)
 │   ├── location/
 │   │   ├── types.ts              LocationSource {start, stop, once, onFix, pump?}, LocationContext
 │   │   ├── location.ts           SDK getAppLocation / startAppLocationUpdates wrapper: try/catch + own timeout per call
-│   │   └── mock-gps.ts           dev only (DEV_SENTINEL): static / trace / route modes, pull-based from the ticker (§11.1)
+│   │   ├── mock-gps.ts           dev only (DEV_SENTINEL): static / trace / route modes, pull-based from the ticker (§11.1)
+│   │   └── compass.ts            phone compass (F17 opt-in): permission in the user's tap, DeviceOrientation → heading, throttled
 │   ├── dev/                      dev-only (DEV_SENTINEL; reached via `if (import.meta.env.DEV) await import(...)`)
 │   │   ├── harness.ts            reads the dev params, returns the runtime overrides (clock, mock GPS, fixture providers, checkpoint)
 │   │   ├── params.ts, smoke.ts, gallery.ts, placeholder-map.ts
@@ -227,12 +237,18 @@ apps/routex/
 │   │   ├── fixture-client.ts     providers from tests/fixtures/** (lazy import.meta.glob, no fetch); latency/hold/fail/net=offline; /walk: recorded route, else a synthetic rejoin of the planned leg, else a straight line (`derived`)
 │   │   ├── synth-arrivals.ts     synthetic arrivals: boarding train at leg.start, then every 4 min; L9/L10 scheduled
 │   │   │                         (fixture-client.ts serves a recorded expected/realtime answer instead while the clock is ≤ 10 min from its capture)
-│   │   └── scenario-runner.ts    replays a scenario through the real engine to a checkpoint (in-app `checkpoint=`, gallery snapshots)
+│   │   ├── scenario-runner.ts    replays a scenario through the real engine to a checkpoint (in-app `checkpoint=`, gallery snapshots)
+│   │   ├── param-store.ts        dev panel params (`routex.devParams`) merged under the URL's
+│   │   ├── phone-dev.ts          phone dev hooks before React mounts: fixture geocoder, `phoneRoute=`, `phoneScript=`
+│   │   ├── fixture-geocode.ts    phone search from tests/fixtures/{icgc,photon} with the production mappers
+│   │   ├── phone-script.ts       scripted phone-UI runs for the HUD scenarios (`phone shot=` protocol)
+│   │   └── dev-panel.tsx         Settings dev panel (React, lazy, dev builds only)
 │   └── i18n/
 │       ├── en.ts                 English strings (key source)
 │       ├── es.ts                 Spanish strings (typed Record<MessageKey, string>)
 │       ├── index.ts              t(), Msg (key + typed params), resolveLang
-│       └── format.ts             distance, duration, Madrid clock, countdown, `~`, cardinals, line badges
+│       ├── format.ts             distance, duration, Madrid clock, countdown, `~`, cardinals, line badges
+│       └── phone.ts              phone UI copy (ES/EN, own key set; phone glyphs allowed), pt()
 ├── server/                       (tsconfig.json: ES2022 + @cloudflare/workers-types)
 │   ├── index.ts                  Hono app: /v1 routes, request log + CORS middleware, 404 + error envelopes
 │   ├── types.ts                  Env bindings, Hono context
@@ -247,7 +263,7 @@ apps/routex/
 │   │   ├── realtime.ts           GET /realtime/metro/:stationCode, GET /realtime/fgc/:stopId
 │   │   ├── stations.ts           GET /stations/:stationId/exits, GET /stations/:stationId/transfers
 │   │   ├── alerts.ts             GET /alerts
-│   │   └── geocode.ts            GET /geocode/poi
+│   │   └── geocode.ts            GET /geocode/poi (slice 8: validation, 24 h cache keyed by normalized text + 0.01° bias)
 │   ├── providers/
 │   │   ├── tmb-planner.ts        TMB planner (OTP-style) → Itinerary[]
 │   │   ├── transitous.ts         Transitous /api/v6/plan fallback → Itinerary[] (stops → TMB/FGC StationIds, v1 lines only)
@@ -258,7 +274,7 @@ apps/routex/
 │   │   ├── fgc-gtfsrt.ts         FGC GTFS-RT trip updates → compact snapshot (inferred lines, headsigns) → Arrival[]; alerts in slice 10
 │   │   ├── fgc-exits.ts          FGC exits from the bundled OSM extract (server/data/osm-exits.json; no network at runtime)
 │   │   ├── atm-alerts.ts         ATM / T-mobilitat GTFS-RT alerts
-│   │   └── photon.ts             Photon POI search
+│   │   └── photon.ts             Photon POI search (1 req/s slot, ≤ 1 s wait, 4 s timeout, User-Agent; mapper in shared/photon.ts)
 │   └── lib/
 │       ├── cache.ts              memory LRU + Cache API + optional KV tiers, hashed keys, TTL table, negative cache, last-good copies, 30 s error marker
 │       ├── cors.ts               CORS headers (+ Expose-Headers)
@@ -281,7 +297,7 @@ apps/routex/
 │   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios; `--realtime` records iMetro, the FGC feed and the `rt` plan sets; `--walk` / `--transitous` record the FOSSGIS routers and Transitous (≥ 1.1 s apart, Routex User-Agent, no keys)
 │   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts, fgc-coverage.ts (manual live probe of FGC line coverage), build-osm-exits.ts (one Overpass query → osm-exits.json)
 │   └── lib/                      dev-vars.ts (reads .dev.vars, redacts), scrub.ts
-└── tests/                        unit/ (engine, HUD, client), worker/ (adapters, routes, cache; recorded fixtures), hud/ (simulator), fixtures/
+└── tests/                        unit/ (engine, HUD, client), phone/ (phone UI, jsdom), worker/ (adapters, routes, cache; recorded fixtures), hud/ (simulator), fixtures/
 ```
 
 Notes:
@@ -352,7 +368,7 @@ export interface StationProvider {
 // ---------- Geocoding ----------
 export interface GeocodeQuery {
   text: string;
-  focus?: LatLon;         // rounded to ~0.01° before it leaves the device
+  focus?: LatLon;         // rounded before it leaves the device: ICGC 3 decimals (~100 m), Photon / Worker 0.01° (~1 km)
   limit?: number;         // ICGC `size` ≤ 40; UI uses 5
 }
 export interface GeocodeProvider {
@@ -375,7 +391,7 @@ export interface AlertsProvider {
 | `WalkProvider` | `worker-client.ts` | `valhalla.ts` → fallback `osrm-foot.ts` | `GET /walk` |
 | `RealtimeProvider` | `worker-client.ts` | `tmb-imetro.ts`, `fgc-gtfsrt.ts` | `GET /realtime/metro/:stationCode`, `GET /realtime/fgc/:stopId` |
 | `StationProvider` | `worker-client.ts` | `tmb-transit.ts`, `fgc-exits.ts` | `GET /stations/:stationId/exits`, `/transfers` |
-| `GeocodeProvider` | `geocode-icgc.ts` (direct) + `worker-client.ts` (POIs) | `photon.ts` | `GET /geocode/poi` |
+| `GeocodeProvider` | `geocode.ts` (`createGeocoder`: `geocode-icgc.ts` direct + `worker-client.ts` `poi`, merged) | `photon.ts` (mapper in `shared/photon.ts`) | `GET /geocode/poi` |
 | `AlertsProvider` | `worker-client.ts` | `fgc-gtfsrt.ts` (alerts feed) + `atm-alerts.ts` | `GET /alerts` |
 
 ---
@@ -449,12 +465,12 @@ sequenceDiagram
   participant T as TMB planner
   participant X as Transitous
   participant R as Runtime (glasses-main)
-  P->>G: autocompletar(text, focus≈0.01°) [debounce 300 ms, seq#]
-  P->>WC: GET /geocode/poi?q&lat&lon (parallel)
+  P->>G: autocompletar(text, focus 3 decimals) [debounce 300 ms, seq#, previous aborted]
+  P->>WC: GET /geocode/poi?q&lat&lon (0.01°, parallel)
   WC->>W: (Photon, cached 24 h)
   G-->>P: Place[] (drop if seq# stale)
   W-->>P: Place[]
-  P->>R: journeyStore.dispatch(PLAN, to=Place)
+  P->>R: phoneBus.send({type: 'plan', place}) → RoutexApp.handlePhone
   R->>R: engine IDLE→PLANNING, HUD S3 loading
   R->>WC: GET /plan?from&to&time&arriveBy=false
   WC->>W: cache miss
@@ -692,10 +708,11 @@ All values are JSON with a schema version field (`v`). `store/storage.ts` is the
 | `routex.activeJourney` | `journey-store.ts` | `v` (2), `startedAt`, `savedAt`, `journey`: the engine state minus transient fields (chosen `Itinerary` with polyline6 geometry and replaced walk legs, state + leg index, walk progress, ride anchor and δ, target, chosen entrance/exit, station data, alert dedupe, last fixes; [navigation engine §18.1](./navigation-engine.md#181-what-is-persisted)) | Every meaningful change, debounced 500 ms; walking progress at most every 10 s; synchronously on `FOREGROUND_EXIT` and `SYSTEM_EXIT` / `ABNORMAL_EXIT` | < 300 KB (a real journey is ~10–20 KB) |
 | `routex.places` | `places.ts` | Home, Work, up to 8 favourites (`Place` + label) | On change | small |
 | `routex.recents` | `places.ts` | Last 10 destinations (most recent first, deduplicated within ~50 m) | When a journey starts | small |
-| `routex.settings` | `settings.ts` | Language, compass opt-in, minimap on/off, keep-awake, lift preference `preferLift` (slice 6, read at routeChosen); dev mock-GPS settings (dev builds only) | On change | small |
+| `routex.settings` | `settings.ts` | `language` (`auto` \| `es` \| `en`), `compass` opt-in (F17), `preferLift` (slice 6, read at routeChosen); unknown fields kept | On change (phone Settings) | small |
+| `routex.devParams` | `dev/param-store.ts` (dev builds only) | `query`: dev URL params saved by the Settings dev panel, merged under the page URL's at launch (QR sideload) | On "Save and reload" | small |
 | `routex.tileCache` | `map/tiles.ts` | Tile-cache metadata: schema, source, count, approximate bytes, last prune time (no tile data) | After cache writes / prunes | small |
 
-- **Why localStorage:** it survives suspend, kill and app updates and is cleared on uninstall (monorepo guide). Phone UI and HUD share the same WebView, so both see the same values.
+- **Why localStorage:** it survives suspend, kill and app updates and is cleared on uninstall (monorepo guide). Phone UI and HUD share the same WebView and the same `Store` instance (`store/app-store.ts`), so both see the same values; the phone re-reads it whenever the runtime publishes a snapshot.
 - **Bridge storage** (`bridge.setLocalStorage`) is not used in v1.
 - **Setup is never asked twice.** If Home is missing, S12 explains "Open Routex on your phone to save Home" once and S1 still works with recents and search.
 
@@ -975,7 +992,7 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified; the header was 11
 | `typecheck` | `tsc --noEmit && tsc -p server --noEmit` | Client + Worker |
 | `build` / `build:prod` | typecheck + `vite build [--mode prod]` + `check-bundle` (prod also runs `check-app-json` first). `build` also runs `check-prod-bundle`: a `--mode prod` build with a dummy Worker URL into `.cache/` checked with `check-bundle --prod`, so a local Worker address in client code fails before deploy | Bundle guards |
 | `pack` | `npm run build:prod && evenhub pack app.json dist -o routex.ehpk --sdk-ver 0.0.16` | Keeps `--sdk-ver` matched to the pinned SDK |
-| `test` / `test:worker` | `vitest run --project unit` / `--project worker` | Unit and Worker suites |
+| `test` / `test:unit` / `test:phone` / `test:worker` | `vitest run --project unit --project phone` / `--project unit` / `--project phone` / `--project worker` | Unit (node), phone UI components (jsdom + Testing Library) and Worker suites |
 | `test:hud`, `sim:smoke`, `screens` | `tsx tests/hud/run-hud.ts …` | Simulator scenarios |
 | `fixtures:record` | `tsx scripts/record-fixtures.ts` (`-- --realtime`: iMetro + FGC GTFS-RT + the `rt` plan sets only; `-- --goldens-only`) | Re-record TMB fixtures and goldens (needs `.dev.vars`) |
 | `data:tmb` / `data:fgc` | `tsx scripts/data/build-tmb-stations.ts` / `build-fgc-index.ts` | Rebuild `server/data/*.json` |
@@ -984,7 +1001,7 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified; the header was 11
 | `check:app-json` | `tsx scripts/check-app-json.ts` | Manifest rules; fails while the Worker origin is `REPLACE_ME` |
 | `deploy:worker` | `wrangler deploy` | Production Worker (secrets via `wrangler secret put`) |
 
-- **Dependencies added in slice 3:** `hono`; dev: `wrangler`, `@cloudflare/workers-types`, `concurrently`, `fflate` (FGC GTFS unzip at build time). Map rendering (slice 9) adds `@mapbox/vector-tile@3` + `pbf`.
+- **Dependencies added in slice 3:** `hono`; dev: `wrangler`, `@cloudflare/workers-types`, `concurrently`, `fflate` (FGC GTFS unzip at build time). Slice 8 dev (exact pins): `jsdom@31.0.1`, `@testing-library/react@16.3.3`, `@testing-library/dom@10.4.2`. Map rendering (slice 9) adds `@mapbox/vector-tile@3` + `pbf`.
 - Check current versions with `npm view` before pinning. The SDK stays an exact pin (`0.0.16`).
 
 ---|---|---|
@@ -1027,12 +1044,16 @@ Active only when `import.meta.env.DEV` is true: `glasses-main.ts` reaches `src/d
 | `seedJourney` | Write a saved journey before boot from `tests/fixtures/journeys/<id>.json` (`src/dev/seed-journey.ts`, slice 7): a recipe `{ scenario, checkpoint, savedAgoS }` is replayed through the real engine, saved with the real serializer and the fake clock starts `savedAgoS` later (relative times: seeds never age); `{ raw }` is stored as is (`corrupt`). The recipe's scenario also selects the fixture client when `scenario` is absent |
 | `sysExitAfter` | Real seconds after the first `FOREGROUND_EXIT` host event (the contextual menu closing) at which the harness feeds a `SYSTEM_EXIT_EVENT` through the app's own event handler (the simulator cannot send one); logs `dev sysExit armed inS=` |
 | `reset` | Remove `activeJourney`, `places`, `recents` and `settings` before any seed. The HUD runner always adds `reset=1` (the simulator's WebView profile can keep localStorage between launches) |
+| `lang` | `es` \| `en`: seeds the language **setting** (slice 8: the HUD and the phone UI read the setting) |
+| `geocode` | Phone search answers: `fixtures` (recorded ICGC + Photon answers in `tests/fixtures/{icgc,photon}`, `src/dev/fixture-geocode.ts`; default with `fixtures=client` or a scenario) or `live`. `fail=icgc:<CODE>` / `poi:<CODE>` / `geocode:<CODE>` fail one side or both |
+| `phoneRoute` | Open a phone screen at launch: `search`, `places`, `route`, `settings`, `licences` (`src/dev/phone-dev.ts`) |
+| `phoneScript` | Drive the phone UI through the DOM for the HUD scenarios (`src/dev/phone-script.ts`: `search`, `places`, `settings`, `licences`, `tour`); logs `phone shot=<name>` before each WebView capture |
 
 The same set is listed in [testing §4.1](./testing.md#41-mock-gps-replay-dev-only). (Simple Transit's `ff` is called `speed` here.)
 
 - Determinism: the mock GPS is **pull-based**. The ticker (`src/runtime/ticker.ts`) emits one engine tick per fake second on the second boundary and pumps the mock at that instant, so a run replays identically whatever the timer jitter or `speed`. Date and timers are never patched (the SDK wraps timers).
 - Example: `evenhub-simulator "http://localhost:5173/?scenario=espanya-sagrada&mockGps=route&speed=12&seedPlaces=demo" --automation-port 9898`.
-- `scripts/qr.mjs` builds a bare `http://<lan-ip>:5173` URL, so for QR sideload the same settings will come from the **dev panel in Settings** (slice 8, persisted under `routex.settings`, dev builds only).
+- `scripts/qr.mjs` builds a bare `http://<lan-ip>:5173` URL, so for QR sideload the same params come from the **dev panel in Settings** (slice 8, dev builds only): saved under `routex.devParams` and merged under the URL's at the next launch (`src/dev/param-store.ts`, `effectiveDevSearch`; `reset`, `smoke`, `gallery` and `phoneScript` are never taken from storage).
 - Both `location.ts` and `mock-gps.ts` implement one `LocationSource` interface (`start`, `stop`, `once`, `onFix`, plus `pump` for pull-based sources). The engine cannot tell them apart.
 
 ### 11.2 Simulator automation
@@ -1042,7 +1063,7 @@ Following the [simulator](../../../docs/simulator.md) doc:
 1. `npm run dev`, then `evenhub-simulator <url-with-mock-params> --automation-port 9898`.
 2. Read boot logs from `GET /api/console` (they are emitted once).
 3. Drive the flow with `POST /api/input` (`click`, `up`, `down`, `double_click`, `long_press`, `long_press_release`, `context_menu`).
-4. Capture `GET /api/screenshot/glasses` (576×288 RGBA PNG) for each S-screen and compare against reference images.
+4. Capture `GET /api/screenshot/glasses` (576×288 RGBA PNG) for each S-screen and compare against reference images; `GET /api/screenshot/webview` (RGB PNG, 900×1170 in 0.9.5) captures the phone UI (`ctx.webShot` in the HUD runner, slice 8).
 
 - The simulator has no GPS, no permissions and no background lifecycle. It does send `FOREGROUND_ENTER` / `FOREGROUND_EXIT` when the contextual menu opens / closes; it never sends `SYSTEM_EXIT` / `ABNORMAL_EXIT` (dev `sysExitAfter=`) and its localStorage may survive a relaunch (slice 7 observation; the HUD runner resets it).
 - Simulator 0.9.5 **does render image containers** (smoke test 2026-12-04, [testing §4.0](./testing.md#40-simulator-095-verified-behaviour-smoke-test-2026-12-04)); `getAppLocation` throws there. **Image timings, locked-phone behaviour and heading must still be validated on hardware** (QR sideload, then a beta build).
@@ -1073,7 +1094,7 @@ Following the [simulator](../../../docs/simulator.md) doc:
 | Data | Leaves the device to | Precision | Stored |
 |---|---|---|---|
 | Origin/destination for `/plan`, current position for `/walk` | Worker → TMB / Transitous / Valhalla / OSRM | As needed for routing | Not stored by Routex. Worker cache keys are hashed and expire per the TTL table in §9.3 (walk last-good copies up to 24 h, POI up to 7 d) |
-| Search text + focus point | ICGC (direct); Worker → Photon (POIs), Nominatim (explicit-submit fallback, text only) | Focus rounded to ~0.01° (~1 km) | POI cache 24 h, hashed key |
+| Search text + focus point | ICGC (direct); Worker → Photon (POIs); Nominatim (explicit-submit fallback, text only; not implemented in v1) | ICGC focus rounded to 3 decimals (~100 m); Photon bias to 0.01° (~1 km); the search box text is never logged | POI cache 24 h, hashed key |
 | Map tiles | ICGC / OpenFreeMap | Tile coordinates (≈ area) | Device-only tile cache |
 | Saved places, recents, active journey | Nowhere | — | Device `localStorage` only |
 

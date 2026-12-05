@@ -61,15 +61,22 @@ export interface StationProvider {
 // ---------- Geocoding ----------
 export interface GeocodeQuery {
   text: string;
-  /** Rounded to ~0.01° before it leaves the device. */
+  /** The user's position; rounded before it leaves the device (ICGC 3 decimals, Photon 0.01°, privacy.md). */
   focus?: LatLon;
   /** ICGC `size` ≤ 40; UI uses 5. */
   limit?: number;
 }
 
 export interface GeocodeProvider {
+  /** Merged ICGC (addresses, toponyms, stations) + Worker POIs (Photon), deduplicated within ~50 m. */
   search(q: GeocodeQuery, opts?: RequestOptions): Promise<Place[]>;
+  /** ICGC `invers`; null if nothing nearby. */
   reverse(at: LatLon, opts?: RequestOptions): Promise<Place | null>;
+}
+
+/** Worker `GET /geocode/poi` (Photon POIs, api-contract §8.2). `near` is sent rounded to 0.01°. */
+export interface PoiProvider {
+  search(text: string, near?: LatLon, opts?: RequestOptions): Promise<ApiEnvelope<Place[]>>;
 }
 
 // ---------- Service alerts ----------
@@ -86,6 +93,8 @@ export interface Providers {
   stations: StationProvider;
   alerts: AlertsProvider;
   geocode?: GeocodeProvider;
+  /** Worker POI search (the phone search merges it with ICGC; src/data/geocode.ts). */
+  poi?: PoiProvider;
   /** Short name for logs, e.g. `fixtures`, `worker`, `unavailable`. */
   name: string;
 }

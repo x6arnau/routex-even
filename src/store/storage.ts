@@ -12,6 +12,8 @@ export const STORAGE_KEYS = {
   recents: 'routex.recents',
   settings: 'routex.settings',
   tileCache: 'routex.tileCache',
+  /** Dev builds only: URL dev params saved by the Settings dev panel (QR sideload, testing §4.1). */
+  devParams: 'routex.devParams',
 } as const;
 
 export type StorageKeyName = keyof typeof STORAGE_KEYS;
@@ -23,6 +25,7 @@ export const SCHEMA_VERSION: Record<StorageKeyName, number> = {
   recents: 1,
   settings: 1,
   tileCache: 1,
+  devParams: 1,
 };
 
 /** The subset of the Web Storage API used (a Map-backed fake implements it in tests). */

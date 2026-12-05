@@ -1,5 +1,7 @@
 // Dev-only URL parameters (testing.md §4.1, superseded table in the v1 plan).
 // The simulator has no reload/navigate endpoint, so every scenario is selected at launch.
+// The phone Settings dev panel (src/dev/dev-panel.tsx) saves the same params in storage for the
+// QR sideload, where the URL is fixed: `effectiveDevSearch` merges them (the URL wins).
 // This module is only reached through `if (import.meta.env.DEV) await import(...)`.
 import { DEV_SENTINEL } from './sentinel';
 
@@ -49,7 +51,15 @@ export interface DevParams {
   images: 'on' | 'off' | 'fail';
   imageHealthIgnore: boolean;
   smoke: boolean;
+  /** Phone UI screen to open at launch (`search`, `places`, `route`, `settings`, `licences`). */
   phoneRoute?: string;
+  /**
+   * Phone search answers: `fixtures` (tests/fixtures/{icgc,photon}, no network; the default with
+   * fixtures=client or a scenario) or `live` (ICGC direct + the Worker's /geocode/poi).
+   */
+  geocode: 'fixtures' | 'live';
+  /** Scripted phone-UI run for the HUD scenarios (src/dev/phone-script.ts): `search`, `places`, `settings`, `licences`… */
+  phoneScript?: string;
   /** Seeds the lift preference (settings `preferLift`, navigation-engine §9.2 / §13). */
   preferLift: boolean;
 }
@@ -117,6 +127,54 @@ export function parseDevParams(search: string): DevParams {
     imageHealthIgnore: q.get('imageHealth') === 'ignore',
     smoke: flag(q, 'smoke'),
     phoneRoute: q.get('phoneRoute') ?? undefined,
+    geocode: q.get('geocode') === 'live' ? 'live' : q.get('geocode') === 'fixtures' ? 'fixtures' : q.get('fixtures') === 'client' || scenario ? 'fixtures' : 'live',
+    phoneScript: q.get('phoneScript') ?? undefined,
     preferLift: flag(q, 'preferLift'),
   };
+}
+
+/**
+ * Every setting-like param parseDevParams reads, in display order, one field each in the panel.
+ * The one-shot actions (`reset`, `smoke`, `gallery` + `item`, `phoneScript`) are not settings and
+ * are never taken from storage; anything else can go in the panel's "Other params" field.
+ */
+export const PANEL_PARAMS = [
+  'scenario', 'mockGps', 'speed', 'fixtures', 'geocode', 'seedPlaces', 'seedJourney', 'checkpoint', 'lang',
+  'lat', 'lng', 'acc', 'now', 'gpsGap', 'offroute', 'offrouteHold', 'reverse', 'walkSpeed', 'seed', 'hold',
+  'latency', 'net', 'fail', 'alerts', 'tiles', 'heading', 'images', 'imageHealth', 'preferLift', 'sysExitAfter', 'phoneRoute',
+] as const;
+
+const PANEL_SET = new Set<string>(PANEL_PARAMS);
+
+/** The stored params the panel has no field for, as a query string (the "Other params" field). */
+export function panelExtra(stored: string | null | undefined): string {
+  const q = new URLSearchParams(stored ?? '');
+  for (const k of [...q.keys()]) if (PANEL_SET.has(k)) q.delete(k);
+  return q.toString();
+}
+
+/**
+ * The query the panel saves: its fields (empty = unset) plus the "Other params" field, so keys
+ * without a field of their own survive a save. A leading `?` in the extra text is accepted.
+ */
+export function panelQuery(values: Readonly<Record<string, string>>, extra: string): string {
+  const out = new URLSearchParams();
+  for (const k of PANEL_PARAMS) {
+    const v = values[k]?.trim();
+    if (v) out.set(k, v);
+  }
+  for (const [k, v] of new URLSearchParams(extra.trim().replace(/^\?/, ''))) if (k && v !== '' && !PANEL_SET.has(k)) out.set(k, v);
+  return out.toString();
+}
+
+/**
+ * Stored panel params + the page URL's (the URL wins per name). `reset`, `smoke`, `gallery` and
+ * `phoneScript` are never taken from storage: they are one-shot actions, not settings.
+ */
+export function effectiveDevSearch(stored: string | null | undefined, urlSearch: string): string {
+  const merged = new URLSearchParams(stored ?? '');
+  for (const k of ['reset', 'smoke', 'gallery', 'phoneScript']) merged.delete(k);
+  for (const [k, v] of new URLSearchParams(urlSearch)) merged.set(k, v);
+  const out = merged.toString();
+  return out ? `?${out}` : '';
 }

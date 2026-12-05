@@ -33,6 +33,7 @@ export const TTL = {
   walk: { fresh: 10 * MIN, lastGood: DAY },
   exits: { fresh: 7 * DAY, lastGood: 30 * DAY, negative: HOUR },
   transfers: { fresh: 7 * DAY, lastGood: 30 * DAY, negative: HOUR },
+  poi: { fresh: DAY, lastGood: 7 * DAY, negative: DAY },
   upstreamError: 30,
   minute: MIN,
 } as const;

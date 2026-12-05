@@ -18,6 +18,17 @@ export default defineConfig({
           setupFiles: ['tests/worker/setup.ts'],
         },
       },
+      {
+        // Phone UI components (src/phone, slice 8): jsdom + @testing-library/react.
+        test: {
+          name: 'phone',
+          environment: 'jsdom',
+          include: ['tests/phone/**/*.test.tsx'],
+          setupFiles: ['tests/phone/setup.ts'],
+          // even-toolkit's dist uses extensionless ESM imports: let Vite transform it.
+          server: { deps: { inline: ['even-toolkit'] } },
+        },
+      },
     ],
   },
 });

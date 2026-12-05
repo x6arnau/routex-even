@@ -76,3 +76,72 @@ export function destinationEntries(places: PlacesData, recents: readonly Place[]
 export function hasAnyPlace(places: PlacesData, recents: readonly Place[]): boolean {
   return !!places.home || !!places.work || places.favourites.length > 0 || recents.length > 0;
 }
+
+// ─────────────────────────── Phone Places screen (F12, slice 8) ───────────────────────────
+// Every write goes through savePlaces / the recents key; the phone then tells the glasses
+// runtime (phone-bus `placesChanged`) so S1/S2 are rebuilt from the same store.
+
+export type SavedSlot = 'home' | 'work';
+
+let idSeq = 0;
+/** `saved:<uuid>` (shared/types Place.id). */
+export function newSavedId(): string {
+  const uuid = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now().toString(36)}-${(idSeq++).toString(36)}`;
+  return `saved:${uuid}`;
+}
+
+/** A search result (or any place) as a saved place: its own id, `saved` kind, `user` source. */
+export function asSavedPlace(place: Place, name?: string): Place {
+  const label = name?.trim() || place.name;
+  return {
+    id: newSavedId(),
+    name: label,
+    label: place.label || label,
+    location: place.location,
+    ...(place.municipality ? { municipality: place.municipality } : {}),
+    kind: 'saved',
+    source: 'user',
+  };
+}
+
+export function setSlot(store: Store, slot: SavedSlot, place: Place): PlacesData {
+  const data = { ...loadPlaces(store), [slot]: place };
+  savePlaces(store, data);
+  return data;
+}
+
+export function clearSlot(store: Store, slot: SavedSlot): PlacesData {
+  const { [slot]: _gone, ...rest } = loadPlaces(store);
+  const data: PlacesData = { ...rest, v: 1, favourites: rest.favourites };
+  savePlaces(store, data);
+  return data;
+}
+
+export type AddFavouriteResult = { ok: true; data: PlacesData } | { ok: false; reason: 'full' | 'duplicate'; data: PlacesData };
+
+/** Adds a favourite (≤ MAX_FAVOURITES; a place within RECENT_DEDUPE_M of one already saved is a duplicate). */
+export function addFavourite(store: Store, place: Place): AddFavouriteResult {
+  const data = loadPlaces(store);
+  if (data.favourites.some((p) => p.id === place.id || approxDistanceM(p.location, place.location) <= RECENT_DEDUPE_M)) return { ok: false, reason: 'duplicate', data };
+  if (data.favourites.length >= MAX_FAVOURITES) return { ok: false, reason: 'full', data };
+  const next: PlacesData = { ...data, favourites: [...data.favourites, place] };
+  savePlaces(store, next);
+  return { ok: true, data: next };
+}
+
+export function removeFavourite(store: Store, id: string): PlacesData {
+  const data = loadPlaces(store);
+  const next: PlacesData = { ...data, favourites: data.favourites.filter((p) => p.id !== id) };
+  savePlaces(store, next);
+  return next;
+}
+
+export function removeRecent(store: Store, id: string): Place[] {
+  const items = loadRecents(store).filter((p) => p.id !== id);
+  store.write('recents', { items });
+  return items;
+}
+
+export function clearRecents(store: Store): void {
+  store.write('recents', { items: [] });
+}

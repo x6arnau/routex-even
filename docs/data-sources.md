@@ -382,8 +382,9 @@ Institut Cartogràfic i Geològic de Catalunya. Docs: <https://openicgc.github.i
 | Quota / policy | None published; ICGC may slow or block on excessive use or misuse | Verified | <https://www.icgc.cat/en/ICGC/Public-Information/Transparency/Re-use-information> |
 | Licence | ICGC data CC BY 4.0, always cite ICGC (Verified, re-use page); the geocoder output's own licence is not stated (Unverified, treated as CC BY 4.0) | Verified / Unverified | same |
 | Strength | Official addresses, street numbers, toponyms, metro stations. Weak on POIs (Photon covers those) | Verified (probe) | `https://eines.icgc.cat/geocodificador/autocompletar` probe 2026-12-04 |
-| Our usage | `autocompletar` with `layers=address,topo1,topo2`, `size=5`, focus on the user's position, debounced 300 ms; `cerca` on submit; `invers` to label the current position | Design | — |
-| Cache | In-memory per session (query → results), no persistent cache | Design | — |
+| Our usage | `autocompletar` with `layers=address,topo1,topo2`, `size=5` (per layer: up to 15 features), `focus.point` = the glasses' last fix **rounded to 3 decimals**, ≥ 3 characters, debounced 300 ms, the previous request aborted and late answers dropped (`src/data/geocode-icgc.ts`, `geocode.ts`, slice 8). `invers` is implemented in the client (`reverse`) but no screen uses it yet; `cerca` on submit is not implemented (autocomplete covers v1) | Implemented (slice 8) | — |
+| Response details | `distancia` is in **km**; `etiqueta` of an address ends with ` - [primer portal]` (stripped for the label); `layer` `address` / `topo1` / `topo2` (`addendum.tipus` e.g. `Barri`, `Equipament`) | Verified (recorded answer `tests/fixtures/icgc/autocompletar-sagrada-familia.json`, 2026-12-05) | same |
+| Cache | In-memory per page session, no persistent cache: complete merged answers (ICGC + Photon, neither failed) keyed by normalised text + focus rounded to 3 decimals, ≤ 50 entries, least recently used evicted (`src/data/geocode.ts` `createGeocoder`). Answers with a failed source are not cached, so the next keystroke retries it | Implemented (slice 8) | — |
 
 Privacy: the WebView sends the typed text and the focus point (user position) to ICGC. The privacy policy must list ICGC.
 
@@ -406,7 +407,9 @@ komoot's public Photon instance (OSM-based). Called from the Worker via `GET /ge
 | Cache TTL | 24 h | Design | — |
 | Later | Self-host with the Spain dump `photon-db-spain-1.0-latest.tar.bz2` | Verified (exists) | <https://download1.graphhopper.com/public/europe/spain/index.html> |
 
-The phone merges ICGC and Photon results and removes duplicates within ~50 m.
+The phone merges ICGC and Photon results and removes duplicates within ~50 m (`mergePlaces`, slice 8): places containing every typed word (accent-insensitive) first, then by 1 km distance bucket, inside a bucket stations, landmarks (tourism, historic, leisure, places of worship…), places, addresses, other POIs; at most 8. ICGC and Photon run in parallel and either alone is enough: when ICGC fails the Photon list is shown with a "some results may be missing" note (the fallback), and vice versa; only both failing shows the error with Retry.
+
+**Implemented (slice 8):** `GET /v1/geocode/poi` (`server/routes/geocode.ts`, `server/providers/photon.ts`, mapper `shared/photon.ts`): Routex User-Agent, 1 request/s slot (wait ≤ 1 s), 4 s timeout, 24 h cache / 7 d last-good / 24 h negative cache. Live smoke 2026-12-05 through `wrangler dev`: `q=sagrada familia` (bias 41.39,2.17) → 8 places, MISS then HIT for ` Sagrada  Familia` with bias 41.391,2.168 (same normalized key). Recorded answer: `tests/fixtures/photon/search-sagrada-familia.json`.
 
 ---
 
@@ -526,7 +529,7 @@ The boot card doubles as the attribution splash ([HUD S12](./hud-design.md#s12-s
 | `Rutas a pie: FOSSGIS` | `Walking routes: FOSSGIS` |
 | `Licencias: móvil > Licencias` | `Licences: phone > Licences` |
 
-The full forms (FGC CC BY 4.0 and its date, "© OpenStreetMap contributors", Valhalla/OSRM) are on the phone Licences screen. When the Transitous fallback produced the plan, S3 `routeOptions` `detail` line 2 reads `Fuente: Transitous · act. {hh:mm}` / `Source: Transitous · upd. {hh:mm}`.
+The full forms (FGC CC BY 4.0 and its date, "© OpenStreetMap contributors", Valhalla/OSRM) are on the phone Licences screen. When the Transitous fallback produced the plan, S3 `routeOptions` `detail` line 2 reads `Fuente: Transitous · act. {hh:mm}` / `Source: Transitous · upd. {hh:mm}`. The phone route preview credits the same way, with the plan's fetch time (`JourneySnapshot.planFetchedAt`, the engine's `planFetchedAt`): `Fuente: TMB · act. {hh:mm}` / `Source: TMB · upd. {hh:mm}`, `Source: Transitous · upd. {hh:mm} · © OpenStreetMap contributors`, `Source: TMB · Transitous · upd. {hh:mm}` (`src/i18n/phone.ts` `route.source.*`).
 
 ### Glasses: overview credit (S5 `overview`)
 
@@ -541,7 +544,7 @@ The S4 minimap carries no text credit (no room); the splash plus the Licences sc
 
 ### Phone: Licences screen (`src/phone/licences.tsx`)
 
-One entry per provider, with the strings below, a link, and (where required) the last-update date.
+One entry per provider, with the strings below, a link, and (where required) the last-update date. **Implemented (slice 8, `src/phone/licences-data.ts`):** TMB, FGC, ATM, ICGC geocoder, ICGC ContextMaps, OpenStreetMap, walking routes (FOSSGIS), Transitous and Photon, with these strings. Dates (`src/data/data-dates.ts` `DATA_DATES`, shared with the HUD boot card; `tests/unit/data/data-dates.test.ts` fails when they drift from the data files): TMB `{tmbDate}` = `server/data/stations.json` `meta.tmb.dataDate` (the Transit `DATA` field), also on the HUD boot card; FGC `{fgcDate}` = the FGC GTFS build of `server/data/fgc-patterns.json`; ATM is live data, credited with "time of each request" (its feed has no single static date); the OpenStreetMap entry also names the FGC exits extract and its date (`osm-exits.json` `meta.osmBase`). OpenFreeMap and Nominatim are added when the code uses them (OpenFreeMap with the map slice 9; Nominatim is not implemented in v1). The screen also states the coverage limits and that Routex is not for emergencies.
 
 | Provider | EN | ES | Link |
 |---|---|---|---|

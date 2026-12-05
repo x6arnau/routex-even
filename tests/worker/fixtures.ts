@@ -9,6 +9,7 @@ const valhalla = import.meta.glob<unknown>('../fixtures/valhalla/*.json', { eage
 const osrm = import.meta.glob<unknown>('../fixtures/osrm/*.json', { eager: true, import: 'default' });
 const transitous = import.meta.glob<unknown>('../fixtures/transitous/*.json', { eager: true, import: 'default' });
 const transit = import.meta.glob<unknown>('../fixtures/tmb/transit/*.json', { eager: true, import: 'default' });
+const photon = import.meta.glob<unknown>('../fixtures/photon/*.json', { eager: true, import: 'default' });
 
 const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 const plannerByName = new Map(Object.entries(planner).map(([k, v]) => [base(k), v]));
@@ -17,6 +18,7 @@ const byName = (files: Record<string, unknown>) => new Map(Object.entries(files)
 const valhallaByName = byName(valhalla);
 const osrmByName = byName(osrm);
 const transitousByName = byName(transitous);
+const photonByName = byName(photon);
 
 /** Recorded walk sets (tests/fixtures/{valhalla,osrm}/route-<id>.json). */
 export const WALK_SETS = ['provenca-pedrera', 'espanya-hotel'] as const;
@@ -30,6 +32,8 @@ function recorded(map: Map<string, unknown>, file: string): unknown {
 export const valhallaRaw = (id: string) => recorded(valhallaByName, `route-${id}.json`);
 export const osrmRaw = (id: string) => recorded(osrmByName, `route-${id}.json`);
 export const transitousRaw = (id: string) => recorded(transitousByName, `plan-${id}.json`);
+/** Recorded Photon answers (tests/fixtures/photon/search-<id>.json). */
+export const photonRaw = (id: string) => recorded(photonByName, `search-${id}.json`);
 export const walkMeta = (dir: 'valhalla' | 'osrm', id: string) =>
   (dir === 'valhalla' ? valhallaByName : osrmByName).get(`route-${id}.meta.json`) as { capturedAt: string; from: { lat: number; lon: number }; to: { lat: number; lon: number } };
 export const transitousMeta = (id: string) => transitousByName.get(`plan-${id}.meta.json`) as { capturedAt: string; requestTime: string };
@@ -75,6 +79,8 @@ export interface UpstreamMock {
   valhalla: (url: URL) => Response | Promise<Response>;
   osrm: (url: URL) => Response | Promise<Response>;
   transitous: (url: URL) => Response | Promise<Response>;
+  /** Photon (default: 599). */
+  photon: (url: URL) => Response | Promise<Response>;
   /** Override the planner answer. */
   planner: (url: URL) => Response | Promise<Response>;
   /** Override transit answers (default: recorded fixtures, 404 when missing). */
@@ -89,6 +95,7 @@ export function mockUpstream(planSet = 'ft1'): UpstreamMock {
     valhalla: () => json({ error: 'unexpected upstream' }, 599),
     osrm: () => json({ error: 'unexpected upstream' }, 599),
     transitous: () => json({ error: 'unexpected upstream' }, 599),
+    photon: () => json({ error: 'unexpected upstream' }, 599),
     planner: () => json(plannerRaw(planSet)),
     transit: (file) => {
       const hit = transitLookup(file);
@@ -102,6 +109,7 @@ export function mockUpstream(planSet = 'ft1'): UpstreamMock {
     if (url.hostname === 'valhalla1.openstreetmap.de') return mock.valhalla(url);
     if (url.hostname === 'routing.openstreetmap.de') return mock.osrm(url);
     if (url.hostname === 'api.transitous.org') return mock.transitous(url);
+    if (url.hostname === 'photon.komoot.io') return mock.photon(url);
     if (url.pathname === '/v1/planner/plan') return mock.planner(url);
     let m = url.pathname.match(/^\/v1\/transit\/estacions\/(\d+)\/accessos$/);
     if (m) return mock.transit(`accessos-${m[1]}.json`, url);
