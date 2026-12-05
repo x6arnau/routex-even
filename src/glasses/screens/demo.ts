@@ -23,3 +23,20 @@ export const DEMO = {
   l5Stops: ['Diagonal', 'Verdaguer', 'Sagrada Família'],
   tmbDate: '01/12/2026',
 } as const;
+
+/**
+ * Example service-alert texts, in the HUD language: the Worker answers alerts in the requested
+ * language first (api-contract §2.9) and the ATM feed carries es / en / ca translations, so an
+ * English HUD shows English alert text. Wording follows the `alerts=demo` fixture.
+ */
+export const DEMO_ALERTS = {
+  l5NoService: { es: 'sin servicio en Sagrada Família', en: 'no service at Sagrada Família' },
+  l5Interrupted: { es: 'Servicio interrumpido entre Sagrada Família y Diagonal', en: 'Service interrupted between Sagrada Família and Diagonal' },
+  l3NoService: { es: 'sin servicio', en: 'no service' },
+  reducedFrequency: { es: 'frecuencia reducida', en: 'reduced frequency' },
+  l4Works: {
+    es: 'Obras entre Verdaguer y Urquinaona. Trenes cada 8 min hasta el 14/12. Usa la L5 o la L2 como alternativa entre Verdaguer y Passeig de Gràcia.',
+    en: 'Works between Verdaguer and Urquinaona. Trains every 8 min until 14/12. Use L5 or L2 instead between Verdaguer and Passeig de Gràcia.',
+  },
+  liftVerdaguer: { es: 'ascensor fuera de servicio en Verdaguer', en: 'lift out of service at Verdaguer' },
+} as const satisfies Record<string, { es: string; en: string }>;

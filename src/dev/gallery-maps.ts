@@ -3,7 +3,8 @@
 // espanya-sagrada plan fixture and the recorded tiles (tests/fixtures/tiles): the S4 minimap a
 // third of the way along the first walk, S6 near its end with the entrance, the S5 overview of
 // the whole trip (zoom 0, route only at that scale) or, for the walk-only variant, of that walk
-// with its streets. Frames are cached per screen / heading mode / marker state.
+// with its streets; the `zoom1` variant draws the same trip at zoom 1. Frames are cached per
+// screen / heading mode / marker state / zoom.
 // Only reached through `if (import.meta.env.DEV) await import(...)`.
 import type { Itinerary, LatLon } from '../../shared/types';
 import { bearingAt, decodeGeom, pointAt, type LineGeom } from '../engine/geo';
@@ -22,7 +23,7 @@ function remaining(geom: LineGeom, s: number): LatLon[] {
   return [pointAt(geom, s), ...geom.points.filter((_, i) => geom.cum[i] > s)];
 }
 
-export async function galleryMapDecorator(): Promise<(view: HudScreenView) => Promise<HudScreenView>> {
+export async function galleryMapDecorator(): Promise<(view: HudScreenView, variant?: string) => Promise<HudScreenView>> {
   const load = Object.values(PLAN)[0];
   const it = (await load()).data[0];
   const walk = it.legs[0];
@@ -30,7 +31,7 @@ export async function galleryMapDecorator(): Promise<(view: HudScreenView) => Pr
   const loader = new TileLoader({ fetcher: fixtureTileFetcher(), store: new MemoryTileStore(200) });
   const cache = new Map<string, HudScreenView>();
 
-  return async (view) => {
+  return async (view, variant) => {
     if ((view.screen === 'walk' || view.screen === 'approach') && view.minimap && !view.minimap.png) {
       const key = `${view.screen}:${view.headingSource}:${view.minimap.status}`;
       const hit = cache.get(key);
@@ -51,7 +52,8 @@ export async function galleryMapDecorator(): Promise<(view: HudScreenView) => Pr
       return filled;
     }
     if (view.screen === 'overview' && view.tiles.some((t) => !t.png)) {
-      const key = `overview:${view.walkOnly ? 'walk' : 'trip'}`;
+      const zoom = variant === 'zoom1' ? 1 : 0;
+      const key = `overview:${view.walkOnly ? 'walk' : 'trip'}:${zoom}`;
       const hit = cache.get(key);
       if (hit && hit.screen === 'overview') return { ...view, tiles: hit.tiles };
       const s = geom.length * 0.3;
@@ -64,7 +66,7 @@ export async function galleryMapDecorator(): Promise<(view: HudScreenView) => Pr
         stale: false,
         legs,
         destination: view.walkOnly ? geom.points[geom.points.length - 1] : it.legs[it.legs.length - 1].to.location,
-        zoom: 0,
+        zoom,
         credit: 'icgc',
       };
       const vp = overviewViewport(input);

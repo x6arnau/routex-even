@@ -52,6 +52,8 @@ export interface DevParams {
   lang?: 'es' | 'en';
   gallery: boolean;
   galleryItem?: string;
+  /** `items=<screen:variant>,…`: only these gallery items, in this order (README screenshots). */
+  galleryIds?: string[];
   /** `off`: text-only from the start, no probes; `fail`: image sends fail (see imagesFailN). */
   images: 'on' | 'off' | 'fail';
   /** With images=fail: only the first N image sends fail (default: all). */
@@ -73,12 +75,23 @@ export interface DevParams {
   phoneScript?: string;
   /** Seeds the lift preference (settings `preferLift`, navigation-engine §9.2 / §13). */
   preferLift: boolean;
+  /**
+   * `storeShot=1` (slice 11, `npm run screens -- --out`): the phone UI as a production build shows
+   * it, for README / store screenshots: no dev panel and no dev server line in Settings.
+   */
+  storeShot: boolean;
 }
 
 function num(value: string | null): number | undefined {
   if (value === null || value.trim() === '') return undefined;
   const n = Number(value);
   return Number.isFinite(n) ? n : undefined;
+}
+
+/** Comma list → trimmed non-empty entries; `undefined` when absent or empty. */
+function list(value: string | null): string[] | undefined {
+  const out = (value ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return out.length ? out : undefined;
 }
 
 function flag(q: URLSearchParams, name: string): boolean {
@@ -134,6 +147,7 @@ export function parseDevParams(search: string): DevParams {
     lang: langRaw === 'es' || langRaw === 'en' ? langRaw : undefined,
     gallery: flag(q, 'gallery'),
     galleryItem: q.get('item') ?? undefined,
+    galleryIds: list(q.get('items')),
     images: imagesRaw === 'off' || imagesRaw === 'fail' ? imagesRaw : 'on',
     imagesFailN: num(q.get('imagesFailN')),
     imageProbeS: num(q.get('imageProbeS')),
@@ -144,12 +158,13 @@ export function parseDevParams(search: string): DevParams {
     geocode: q.get('geocode') === 'live' ? 'live' : q.get('geocode') === 'fixtures' ? 'fixtures' : q.get('fixtures') === 'client' || scenario ? 'fixtures' : 'live',
     phoneScript: q.get('phoneScript') ?? undefined,
     preferLift: flag(q, 'preferLift'),
+    storeShot: flag(q, 'storeShot'),
   };
 }
 
 /**
  * Every setting-like param parseDevParams reads, in display order, one field each in the panel.
- * The one-shot actions (`reset`, `smoke`, `gallery` + `item`, `phoneScript`) are not settings and
+ * The one-shot actions (`reset`, `smoke`, `gallery` + `item` / `items`, `phoneScript`, `storeShot`) are not settings and
  * are never taken from storage; anything else can go in the panel's "Other params" field.
  */
 export const PANEL_PARAMS = [
@@ -182,12 +197,12 @@ export function panelQuery(values: Readonly<Record<string, string>>, extra: stri
 }
 
 /**
- * Stored panel params + the page URL's (the URL wins per name). `reset`, `smoke`, `gallery` and
- * `phoneScript` are never taken from storage: they are one-shot actions, not settings.
+ * Stored panel params + the page URL's (the URL wins per name). `reset`, `smoke`, `gallery`,
+ * `phoneScript` and `storeShot` are never taken from storage: they are one-shot actions, not settings.
  */
 export function effectiveDevSearch(stored: string | null | undefined, urlSearch: string): string {
   const merged = new URLSearchParams(stored ?? '');
-  for (const k of ['reset', 'smoke', 'gallery', 'phoneScript']) merged.delete(k);
+  for (const k of ['reset', 'smoke', 'gallery', 'phoneScript', 'storeShot']) merged.delete(k);
   for (const [k, v] of new URLSearchParams(urlSearch)) merged.set(k, v);
   const out = merged.toString();
   return out ? `?${out}` : '';

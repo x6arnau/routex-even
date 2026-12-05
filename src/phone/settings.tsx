@@ -3,7 +3,9 @@
 // the glasses switch language at once, read `preferLift` at the next routeChosen, and start or
 // stop the compass listener. The compass switch asks for the motion permission inside the tap
 // (iOS requires a user gesture) and stays off when it is refused or unsupported.
-// Dev builds add the dev panel (src/dev/dev-panel.tsx, lazy, never in production bundles).
+// Dev builds add the dev panel (src/dev/dev-panel.tsx, lazy, never in production bundles) and
+// say the server is the local dev proxy; with `storeShot=1` (src/dev/phone-dev.ts) both are left
+// out, so screenshots show only what a production build shows.
 import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
 import { workerConfig } from '../config';
@@ -18,8 +20,15 @@ const LANGUAGES: readonly LanguageSetting[] = ['auto', 'es', 'en'];
 // Folded to `null` in production builds: the dev panel chunk is never emitted (check-bundle).
 const DevPanel = import.meta.env.DEV ? lazy(() => import('../dev/dev-panel')) : null;
 
+/** Dev-only screenshot mode; `import.meta.env.DEV` folds this to `false` in production builds. */
+function storeShot(): boolean {
+  return import.meta.env.DEV && document.documentElement.dataset.routexStoreShot === '1';
+}
+
 export function SettingsScreen() {
   const { t, settings, saveSettings } = usePhone();
+  // The production line shows the deployed Worker URL, which a dev build does not know.
+  const shotMode = storeShot();
   const journey = useJourney();
   const [compassNote, setCompassNote] = useState<string | null>(null);
 
@@ -101,11 +110,11 @@ export function SettingsScreen() {
           </span>
         </Link>
         <p className="text-[13px] tracking-[-0.13px] text-text-dim">{t('settings.notEmergency')}</p>
-        <p className="text-[13px] tracking-[-0.13px] text-text-dim">{t('settings.server', { label: workerConfig.label })}</p>
+        {!shotMode && <p className="text-[13px] tracking-[-0.13px] text-text-dim">{t('settings.server', { label: workerConfig.label })}</p>}
         <p className="text-[13px] tracking-[-0.13px] text-text-dim">{t('settings.stored')}</p>
       </div>
 
-      {DevPanel && (
+      {DevPanel && !shotMode && (
         <Suspense fallback={null}>
           <DevPanel />
         </Suspense>

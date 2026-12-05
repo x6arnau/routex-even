@@ -6,7 +6,7 @@ import { LAYOUT_CARD_LOADING, LAYOUT_ROUTE_OPTIONS, listItemPx } from '../layout
 import type { HudRenderState, RouteOptionsView, RouteOptionView } from '../types';
 import { fitLine, LIST_ITEM_BYTES } from '../utils';
 import { build, header, line, lines, sourceLine, type ScreenModule, type ScreenVariant } from './common';
-import { DEMO, madrid, T0 } from './demo';
+import { DEMO, DEMO_ALERTS, madrid, T0 } from './demo';
 
 export function routeItemText(lang: Lang, option: RouteOptionView): string {
   const body = option.lines.length
@@ -55,7 +55,7 @@ export function renderRouteOptions(view: RouteOptionsView, lang: Lang): HudRende
 }
 
 /** Named example view models (gallery, page-budget tests). A function, so production builds drop the data. */
-export function VARIANTS(): ScreenVariant<RouteOptionsView>[] {
+export function VARIANTS(lang: Lang = 'es'): ScreenVariant<RouteOptionsView>[] {
   const OPTIONS: RouteOptionView[] = [
     { durationS: 31 * 60, lines: ['L3', 'L5'], walkS: 7 * 60, walkM: 560, arrival: madrid(18, 36) },
     { durationS: 33 * 60, lines: ['L3', 'L2'], walkS: 8 * 60, walkM: 640, arrival: madrid(18, 38) },
@@ -69,7 +69,7 @@ export function VARIANTS(): ScreenVariant<RouteOptionsView>[] {
     {
       name: 'options',
       title: 'S3 Route options',
-      view: { ...base, variant: 'options', options: OPTIONS, alert: { lines: ['L1'], header: 'frecuencia reducida' } },
+      view: { ...base, variant: 'options', options: OPTIONS, alert: { lines: ['L1'], header: DEMO_ALERTS.reducedFrequency[lang] } },
     },
     {
       name: 'walkOnly',
@@ -100,7 +100,7 @@ export function VARIANTS(): ScreenVariant<RouteOptionsView>[] {
         variant: 'replan',
         updatedAt: madrid(18, 20),
         options: [{ ...OPTIONS[0], alert: true }, OPTIONS[1], { ...OPTIONS[2], alert: false }],
-        alert: { lines: ['L5'], header: 'Servicio interrumpido entre Sagrada Família y Diagonal' },
+        alert: { lines: ['L5'], header: DEMO_ALERTS.l5Interrupted[lang] },
       },
     },
   ];

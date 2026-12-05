@@ -5,7 +5,7 @@ import { formatArrival, lineBadge, minutesUntil } from '../../i18n/format';
 import type { HudRenderState, PlatformView } from '../types';
 import type { ScreenModule, ScreenVariant } from './common';
 import { sourceLine } from './common';
-import { DEMO, madrid } from './demo';
+import { DEMO, DEMO_ALERTS, madrid } from './demo';
 import { exitKindText } from './approach';
 import { renderTransit } from './transit';
 
@@ -57,7 +57,7 @@ export function renderPlatform(view: PlatformView, lang: Lang): HudRenderState {
 // ─────────────────────────── VARIANTS ───────────────────────────
 
 /** Named example view models (gallery, page-budget tests). A function, so production builds drop the data. */
-export function VARIANTS(): ScreenVariant<PlatformView>[] {
+export function VARIANTS(lang: Lang = 'es'): ScreenVariant<PlatformView>[] {
   const NOW = madrid(18, 13);
 
   const BASE: PlatformView = {
@@ -107,7 +107,7 @@ export function VARIANTS(): ScreenVariant<PlatformView>[] {
       view: {
         ...BASE,
         alertFlag: true,
-        banner: { msg: msg('alert.serviceReroute', { lines: 'L3', header: 'sin servicio' }), color: 4 },
+        banner: { msg: msg('alert.serviceReroute', { lines: 'L3', header: DEMO_ALERTS.l3NoService[lang] }), color: 4 },
       },
     },
     {

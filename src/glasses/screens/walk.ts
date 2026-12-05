@@ -4,7 +4,7 @@ import { msg, t, type Lang } from '../../i18n';
 import { formatClock, lineBadge, scheduledMark } from '../../i18n/format';
 import type { HudRenderState, RenderFlags, WalkFamilyView, WalkView } from '../types';
 import type { ScreenModule, ScreenVariant } from './common';
-import { DEMO, madrid } from './demo';
+import { DEMO, DEMO_ALERTS, madrid } from './demo';
 import { instructionText, renderWalkFamily, thenText } from './walk-family';
 
 function cardText(view: WalkView, lang: Lang): string {
@@ -48,7 +48,7 @@ export function walkBase(): WalkFamilyView {
 }
 
 /** Named example view models (gallery, page-budget tests). A function, so production builds drop the data. */
-export function VARIANTS(): ScreenVariant<WalkView>[] {
+export function VARIANTS(lang: Lang = 'es'): ScreenVariant<WalkView>[] {
   const WALK_BASE = walkBase();
 
   const walk = (patch: Partial<WalkView>): WalkView => ({ ...WALK_BASE, screen: 'walk', ...patch });
@@ -120,6 +120,14 @@ export function VARIANTS(): ScreenVariant<WalkView>[] {
       name: 'turnAround',
       title: 'S4 Walk: turn around',
       view: walk({ banner: { msg: msg('walk.turnAround'), color: 4 }, turnAround: true }),
+    },
+    {
+      name: 'alertBanner',
+      title: 'S4 Walk: service alert banner (P2)',
+      view: walk({
+        alertFlag: true,
+        banner: { msg: msg('alert.serviceReroute', { lines: 'L5', header: DEMO_ALERTS.l5NoService[lang] }), color: 4 },
+      }),
     },
     {
       name: 'noHeading',

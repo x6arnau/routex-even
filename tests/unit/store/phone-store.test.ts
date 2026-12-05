@@ -133,7 +133,7 @@ describe('dev params (slice 8 additions)', () => {
   it('the dev panel has a field for every setting-like URL param parseDevParams reads', () => {
     const src = readFileSync(new URL('../../../src/dev/params.ts', import.meta.url), 'utf8');
     const read = new Set([...src.matchAll(/q\.(?:get|has)\('([A-Za-z]+)'\)/g)].map((m) => m[1]));
-    for (const oneShot of ['reset', 'smoke', 'gallery', 'item', 'phoneScript']) read.delete(oneShot);
+    for (const oneShot of ['reset', 'smoke', 'gallery', 'item', 'items', 'phoneScript', 'storeShot']) read.delete(oneShot);
     for (const k of read) expect(PANEL_PARAMS as readonly string[]).toContain(k);
   });
 
@@ -144,6 +144,13 @@ describe('dev params (slice 8 additions)', () => {
     expect(panelQuery(values, panelExtra(stored))).toBe('scenario=ft3-gracia&gpsGap=60-120&custom=7&reset=1');
     // A field key typed in "Other params" never overrides its field; a leading ? is fine.
     expect(panelQuery({ scenario: 'a' }, '?scenario=b&x=1')).toBe('scenario=a&x=1');
+  });
+
+  it('storeShot=1 (README / store phone screenshots) is a one-shot, never taken from storage', () => {
+    expect(parseDevParams('?storeShot=1').storeShot).toBe(true);
+    expect(parseDevParams('').storeShot).toBe(false);
+    expect(effectiveDevSearch('storeShot=1&scenario=ft5', '')).toBe('?scenario=ft5');
+    expect(effectiveDevSearch('', '?storeShot=1')).toBe('?storeShot=1');
   });
 
   it('the dev panel params merge under the URL; one-shot actions never come from storage', () => {

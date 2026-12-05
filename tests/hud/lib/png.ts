@@ -38,7 +38,8 @@ export function alphaLevels(buf: Buffer, rect: Rect): number[] {
   return [...set].sort((a, b) => a - b);
 }
 
-/** Opaque copy: RGB(0, alpha, 0) on black, readable on GitHub's light theme. */
+/** Opaque copy: RGB(0, alpha, 0) on black, readable on GitHub's light theme. Written as 8-bit RGB
+ *  (no alpha channel) at the highest deflate level: about half the size of the RGBA original. */
 export function flattenOnBlack(buf: Buffer): Buffer {
   const png = decodePng(buf);
   const out = new PNG({ width: png.width, height: png.height });
@@ -49,5 +50,14 @@ export function flattenOnBlack(buf: Buffer): Buffer {
     out.data[i + 2] = 0;
     out.data[i + 3] = 255;
   }
-  return PNG.sync.write(out);
+  return PNG.sync.write(out, { colorType: 2, deflateLevel: 9 });
+}
+
+/**
+ * The smaller of `buf` and its 8-bit RGB re-encoding at the highest deflate level (for opaque
+ * PNGs such as WebView screenshots; the simulator's own encoding is often already smaller).
+ */
+export function smallestOpaque(buf: Buffer): Buffer {
+  const rgb = PNG.sync.write(decodePng(buf), { colorType: 2, deflateLevel: 9 });
+  return rgb.length < buf.length ? rgb : buf;
 }

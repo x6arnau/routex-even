@@ -90,6 +90,8 @@ export function VARIANTS(): ScreenVariant<OverviewView>[] {
 
   return [
     { name: 'map', title: 'S5 Overview map', view: BASE },
+    // Same view as `map`: the images differ (the dev gallery draws this one at zoom 1).
+    { name: 'zoom1', title: 'S5 Overview map: zoomed in (zoom 1)', view: BASE },
     {
       name: 'walkOnly',
       title: 'S5 Overview: walk-only trip',

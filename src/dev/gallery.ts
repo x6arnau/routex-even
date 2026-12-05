@@ -3,6 +3,8 @@
 // are ignored: on S1–S3 they move the firmware list highlight. Each item logs
 //   [routex] gallery <i>/<n> id=<screen>:<variant> title=<human title>
 // only after the session queue drained (frame complete), so the runner can screenshot right away.
+// `items=<screen:variant>,…` restricts the gallery to those items, in that order (the README
+// screenshot set, tests/hud/readme-screens.ts); an unknown id is logged and skipped.
 import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
 import { InputMapper } from '../glasses/input';
 import { rlog } from '../glasses/log';
@@ -17,7 +19,15 @@ import type { DevParams } from './params';
 import { DEV_SENTINEL } from './sentinel';
 
 export async function runGallery(bridge: EvenAppBridge, lang: Lang, params: DevParams): Promise<void> {
-  const items = galleryItems();
+  const all = galleryItems(lang);
+  const byId = new Map(all.map((it) => [`${it.screen}:${it.variant}`, it]));
+  const items = params.galleryIds
+    ? params.galleryIds.flatMap((id) => {
+        const it = byId.get(id);
+        if (!it) rlog(`gallery unknown item=${id}`);
+        return it ? [it] : [];
+      })
+    : all;
   const n = items.length;
   const sprites = await preloadArrowSprites();
   const session = new HudSession(bridge, { ignoreImageHealth: params.imageHealthIgnore });
@@ -34,7 +44,7 @@ export async function runGallery(bridge: EvenAppBridge, lang: Lang, params: DevP
     const item = items[i];
     let view = views.get(i);
     if (!view) {
-      view = await maps(item.view);
+      view = await maps(item.view, item.variant);
       views.set(i, view);
     }
     await session.render(renderScreen(view, lang, { ...item.flags, sprites }));
