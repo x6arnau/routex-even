@@ -142,6 +142,7 @@ export const en = {
   'alert.run': 'Run to make it · train in {n}min',
   'alert.runLine': 'Run to make it · {badge} in {n}min',
   'alert.otherRoute': 'Other route available · Menu: Reroute',
+  'alert.replanFailed': 'No other route · keep this one',
   'alert.missed': "You'll miss it · next {hh:mm}",
   'alert.nextChosen': 'Next: {badge} {hh:mm} ({n}min)',
   'alert.missedNoNext': "You'll miss it · no later train known",

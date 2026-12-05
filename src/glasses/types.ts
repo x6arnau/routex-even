@@ -140,6 +140,8 @@ export interface RouteOptionView {
 export interface RouteOptionsView extends ViewBase {
   screen: 'routeOptions';
   variant: 'loading' | 'options' | 'replan';
+  /** Loading card of a mid-journey re-plan (#8b): title `Otra ruta a {place}`. */
+  replan?: boolean;
   place: string;
   options: RouteOptionView[];
   /** Most severe alert touching any option (detail line 1). */

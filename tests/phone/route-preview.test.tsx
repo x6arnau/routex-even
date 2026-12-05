@@ -59,6 +59,15 @@ describe('phone RoutePreview', () => {
     expect(h.commands).toEqual([{ type: 'choose', itineraryId: options[radios.length > 1 ? 1 : 0].id }]);
   });
 
+  it('READY with the alerts source down: "Alerts unavailable" (F13), no alert text', () => {
+    const h = renderScreen(<RoutePreviewScreen />, '/route');
+    act(() => h.bus.publish({ state: 'READY', destination: dest, options, planSource: 'tmb-planner', planFetchedAt: 0, alertsUnavailable: true }));
+    expect(screen.getByTestId('alerts-unavailable').textContent).toBe('Alerts unavailable');
+    expect(screen.queryByText(/Service alert on/)).toBeNull();
+    act(() => h.bus.publish({ alertsUnavailable: undefined }));
+    expect(screen.queryByTestId('alerts-unavailable')).toBeNull();
+  });
+
   it('READY from Transitous credits it', () => {
     const h = renderScreen(<RoutePreviewScreen />, '/route');
     act(() => h.bus.publish({ state: 'READY', destination: dest, options: options.slice(0, 1), planSource: 'transitous', planFetchedAt: Date.parse('2026-12-05T17:05:00Z') }));
