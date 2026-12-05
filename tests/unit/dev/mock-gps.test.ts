@@ -57,6 +57,10 @@ describe('mock GPS', () => {
     expect(fixes.slice(0, 40).every((f) => f === null)).toBe(true);
     const first = fixes[40] as Fix;
     expect(haversineM({ lat: first.latitude, lon: first.longitude }, exitLeg.from.location)).toBeLessThan(10);
+    // With a chosen exit (`at`), the user comes up there.
+    const door = { lat: exitLeg.from.location.lat + 0.0006, lon: exitLeg.from.location.lon };
+    const atDoor = collect(3, { surfaceAfterS: 40 }, { phase: 'surfacing', leg: exitLeg, since: T0, key: 's', at: door }, 60)[40] as Fix;
+    expect(haversineM({ lat: atDoor.latitude, lon: atDoor.longitude }, door)).toBeLessThan(10);
   });
 
   it('honours gpsGap, heading=off and the off-route excursion', () => {

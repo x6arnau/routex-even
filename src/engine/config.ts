@@ -2,7 +2,12 @@
 // replay harness can override them (`{ ...DEFAULT_CONFIG, APPROACH_M: 200 }`).
 // Units are in the names: _S seconds, _M metres, _MPS metres per second, _DEG degrees.
 
-import { ENTRANCE_MATCH_M as SHARED_ENTRANCE_MATCH_M, EXIT_LOOKAHEAD_M as SHARED_EXIT_LOOKAHEAD_M, EXIT_TIE_M as SHARED_EXIT_TIE_M } from '../../shared/exits';
+import {
+  APPROACH_BACK_M as SHARED_APPROACH_BACK_M,
+  ENTRANCE_MATCH_M as SHARED_ENTRANCE_MATCH_M,
+  EXIT_LOOKAHEAD_M as SHARED_EXIT_LOOKAHEAD_M,
+  EXIT_TIE_M as SHARED_EXIT_TIE_M,
+} from '../../shared/exits';
 
 export const DEFAULT_CONFIG = {
   // §3.1 Fix acceptance
@@ -107,6 +112,8 @@ export const DEFAULT_CONFIG = {
   APPROACH_M: 300,
   APPROACH_EXIT_M: 400,
   ENTRANCE_MATCH_M: SHARED_ENTRANCE_MATCH_M,
+  /** §9.2 step 2: the approach side is read from the walk route point this far before its end. */
+  APPROACH_BACK_M: SHARED_APPROACH_BACK_M,
   ENTRANCE_REROUTE_M: 30,
   REALTIME_POLL_S: 20,
   REALTIME_POLL_FAST_S: 15,
@@ -114,9 +121,19 @@ export const DEFAULT_CONFIG = {
   // §10 Waiting and boarding
   UNDERGROUND_RADIUS_M: 60,
   UNDERGROUND_LOST_S: 15,
+  /**
+   * §10.1 underground rule without any fix after the last good one (no degraded fix, nothing
+   * rejected): only if that last good fix was this close to the door. Silence farther away is a
+   * user standing still, not one gone down the stairs.
+   */
+  UNDERGROUND_DOOR_M: 20,
   STATION_ACCESS_S: 90,
   BOARD_GRACE_S: 30,
   UNDO_BOARD_S: 120,
+  /** §10.3 row 3: a good fix this fast… */
+  BOARD_MOVING_MIN_MPS: 6,
+  /** …within this distance of the SUBWAY leg's geometry confirms boarding (above-ground stretches). */
+  BOARD_MOVING_NEAR_M: 100,
   // §11 On board
   DWELL_S: 20,
   ONBOARD_POLL_S: 60,
@@ -126,11 +143,18 @@ export const DEFAULT_CONFIG = {
   GET_READY_STOPS: 2,
   // §12 Transfers
   TRANSFER_INDOOR_MAX_M: 250,
+  /** §12.3 lower bound of the automatic TRANSFER → WAITING (#24). */
   TRANSFER_MIN_S: 60,
+  /**
+   * §12.3 / api-contract §7.2: the change time when nothing is known (no walk leg, no TransferInfo
+   * row, e.g. /transfers failed underground). Feeds S9 timing and #24.
+   */
+  TRANSFER_DEFAULT_S: 180,
   TRANSFER_TIME_FACTOR: 1.2,
   // §13 Exit
   EXIT_LOOKAHEAD_M: SHARED_EXIT_LOOKAHEAD_M,
   EXIT_TIE_M: SHARED_EXIT_TIE_M,
+  /** §9.2 / §13: an access with a lift within this much extra distance is shown (S10 `Ascensor: …`) or, with the lift preference, chosen. */
   EXIT_LIFT_EXTRA_M: 100,
   EXIT_RADIUS_M: 80,
   EXIT_FIX_ACCURACY_M: 30,

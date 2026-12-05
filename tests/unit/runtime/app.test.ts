@@ -12,6 +12,8 @@ import { replayScenario } from '../../../src/dev/scenario-runner';
 import type { LocationSource } from '../../../src/location/types';
 import type { Fix, JourneyState } from '../../../src/engine/types';
 import { createStore, memoryBackend } from '../../../src/store/storage';
+import { DEFAULT_CONFIG } from '../../../src/engine/config';
+import { rideEstimate, rideOffsets } from '../../../src/engine/timing';
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
@@ -264,6 +266,36 @@ describe('RoutexApp', () => {
       return { ...t, replayed };
     }
     const count = (logs: string[], re: RegExp) => logs.filter((l) => re.test(l)).length;
+
+    it('assumed boarding on resume raises get_ready in the same step: get_ready shows, then the assumed undo banner', async () => {
+      const data = new FixtureData(await loadScenario('espanya-sagrada'));
+      const replayed = replayScenario(data, 'platform-l3');
+      const t = await setup({ startMs: replayed.now, speed: 1 });
+      const leg = replayed.state.itinerary!.legs[replayed.state.legIndex];
+      const offsets = rideOffsets(leg);
+      // A departure long enough ago that, boarded then, 2 stops are left now (resume after a pause).
+      let ago = 0;
+      for (let x = 0; x < leg.end - leg.start; x += 5_000) {
+        if (rideEstimate({ t0: replayed.now - x, deltaMs: 0 }, offsets, replayed.now, DEFAULT_CONFIG).stopsRemaining === DEFAULT_CONFIG.GET_READY_STOPS) {
+          ago = x;
+          break;
+        }
+      }
+      expect(ago).toBeGreaterThan(DEFAULT_CONFIG.BOARD_GRACE_S * 1000);
+      const target = { legIndex: replayed.state.legIndex, at: replayed.now - ago, realtime: false, locked: true };
+      t.app.load({ ...replayed.state, target }, { page: 'journey' });
+      // The tick before the checkpoint's realtime answer lands (it would retarget to a live train).
+      t.app.dispatch({ type: 'tick', now: t.clock.now() });
+      await flush();
+      expect(t.logs).toContain('alert=boarded_assumed undo=120s');
+      expect(t.logs.filter((l) => l === 'assumed-banner=1')).toHaveLength(1);
+      expect(t.last().textContents.banner).toContain('Get ready');
+      t.advance(7_000); // get_ready lasts 6 s
+      (t.app as unknown as { onTick(now: number): void }).onTick(t.clock.now());
+      await flush();
+      expect(t.last().textContents.banner).toMatch(/Next train/);
+      expect(t.logs.filter((l) => l === 'assumed-banner=1')).toHaveLength(1);
+    });
 
     it('a loaded checkpoint fetches its station at once, with the clock frozen (no tick)', async () => {
       const t = await loaded('approach');

@@ -1,7 +1,10 @@
 // Engine location mode → LocationSource calls (navigation-engine §2.1, §17; architecture §8.1):
 //   off      stream stopped
 //   oneShot  stream stopped, one getAppLocation now
-//   high     1 s interval, 5 m filter, high accuracy (WALK, AT_STATION, EXITING)
+//   high     1 s interval, 5 m filter, high accuracy (WALK, EXITING)
+//   station  1 s interval, no distance filter, high accuracy (AT_STATION: a phone standing still
+//            above ground keeps reporting good fixes, so the §10.1 underground rule only sees
+//            silence or degraded fixes once the user has gone down)
 //   medium   5 s interval, medium accuracy (WAITING, ON_BOARD, TRANSFER: only to detect surfacing)
 // Also derives the LocationContext a pull-based source (dev mock) needs from the engine state.
 import { DEFAULT_CONFIG } from '../engine/config';
@@ -10,6 +13,7 @@ import type { Fix, JourneyState, LocationMode } from '../engine/types';
 import type { LocationContext, LocationSource, LocationStartOptions } from '../location/types';
 
 export const HIGH: LocationStartOptions = { accuracy: 'high', intervalMs: 1_000, distanceFilterM: 5 };
+export const STATION: LocationStartOptions = { accuracy: 'high', intervalMs: 1_000, distanceFilterM: 0 };
 export const MEDIUM: LocationStartOptions = {
   accuracy: 'medium',
   intervalMs: DEFAULT_CONFIG.LOCATION_UNDERGROUND_INTERVAL_S * 1000,
@@ -42,6 +46,9 @@ export class LocationModeController {
       case 'high':
         await this.source.start(HIGH);
         return;
+      case 'station':
+        await this.source.start(STATION);
+        return;
       case 'medium':
         await this.source.start(MEDIUM);
         return;
@@ -63,7 +70,7 @@ export function locationContext(state: JourneyState): LocationContext {
     case 'TRANSFER':
       return { phase: 'underground', since, key: `under:${state.legIndex}` };
     case 'EXITING':
-      return { phase: 'surfacing', since: state.exitingStartedAt ?? since, key: `surf:${state.legIndex}`, ...(leg ? { leg } : {}) };
+      return { phase: 'surfacing', since: state.exitingStartedAt ?? since, key: `surf:${state.legIndex}`, ...(leg ? { leg } : {}), ...(state.exit ? { at: state.exit.location } : {}) };
     default:
       return { phase: 'idle', since, key: 'idle' };
   }

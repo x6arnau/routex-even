@@ -1,6 +1,6 @@
 // LocationSource: one interface for the SDK stream (location.ts) and the dev mock (dev/…/mock-gps),
 // so the runtime and the engine cannot tell them apart (architecture §11.1).
-import type { Leg } from '../../shared/types';
+import type { LatLon, Leg } from '../../shared/types';
 import type { Fix } from '../engine/types';
 
 export type { Fix };
@@ -20,6 +20,8 @@ export interface LocationContext {
   since: number;
   /** Stable id of the leg/phase, so a new leg restarts the walk. */
   key: string;
+  /** surfacing: where the user comes up (the chosen exit), else the leg start. */
+  at?: LatLon;
 }
 
 export interface LocationSource {

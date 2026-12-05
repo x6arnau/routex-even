@@ -19,6 +19,12 @@
 // feedback). P7 `startHint` at the start of a leg without heading. Logs: `route-banner=<key|none>`,
 // `alert=off_route n= t=`, `alert=reroute_failed code=`, `alert=turn_around`, `alert=repeat`,
 // `start-hint=<0|1>`, `card=<n>` on swipes.
+//
+// Stations (slice 6): `entrance name= kind= lift= source= pref=` (S6), `boarded=<assumed|confirmed>`
+// (S8), `transfer in-station from= to= walkMin= hint= source= next=` (S9), `exit name= kind= lift=
+// source= pref= then=<walk|street-transfer>` (S10), `alert=get_off_next`, `alert=boarded_assumed
+// undo=<s>s`, `alert=underground by=<gps|time>`, `assumed-banner=<0|1>`. P5 `¿No subiste? Menú:
+// Siguiente tren` while an assumed boarding can still be undone (menu item 3, UNDO_BOARD_S).
 import type { Place } from '../../shared/types';
 import type { Providers } from '../data/providers';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
@@ -35,6 +41,7 @@ import { msg, type Lang, type MessageKey, type Msg } from '../i18n';
 import { formatClock, lineBadge, minutesUntil } from '../i18n/format';
 import type { LocationSource } from '../location/types';
 import { addRecent, destinationEntries, hasAnyPlace, loadPlaces, loadRecents, type PlacesData } from '../store/places';
+import { journeyPrefs } from '../store/settings';
 import type { Store } from '../store/storage';
 import { monotonicNow, type Clock } from './clock';
 import { LocationModeController, locationContext } from './location-mode';
@@ -97,6 +104,8 @@ export class RoutexApp {
   private gpsKey: MessageKey | null = null;
   /** The P7 start-of-leg hint without a heading is up (logged on change). */
   private startHint = false;
+  /** The assumed-boarding undo window is open (S8 P5 banner wanted; logged on change). */
+  private assumedOn = false;
   private readonly cfg: EngineConfig;
   private readonly runner: EffectRunner;
   private readonly locationMode: LocationModeController;
@@ -171,6 +180,8 @@ export class RoutexApp {
       this.deps.log(`arrivals key=${key} n=${entry.arrivals.length} realtime=${entry.arrivals.filter((x) => x.realtime).length}${entry.stale ? ' stale=1' : ''}`);
     }
     this.syncDepartureBanner();
+    this.syncAssumedBanner();
+    this.logStation(state);
     // The loaded state's real-time polls start now, not at the next tick (a frozen checkpoint
     // clock never ticks): the station shown is fetched once, as on entering its state.
     this.runner.pollers.sync(state, this.deps.clock.now(), this.cfg);
@@ -188,10 +199,18 @@ export class RoutexApp {
       return;
     }
     this.state = result.state;
+    if (prev.name === 'EXITING' && result.state.name === 'WALK') {
+      // #25 by a fix near the exit / walk leg, the click, or EXIT_TIMEOUT_S (HUD scenarios assert which).
+      this.deps.log(`surfaced by=${event.type === 'fix' ? 'fix' : event.type === 'confirm' ? 'click' : event.type === 'tick' ? 'timeout' : event.type}`);
+    }
     if (result.state.name !== prev.name) this.onTransition(prev, result.state);
+    else if ((result.state.name === 'EXITING' && prev.exit?.id !== result.state.exit?.id) || (result.state.name === 'AT_STATION' && prev.entrance?.id !== result.state.entrance?.id)) {
+      this.logStation(result.state); // the door was chosen when the station data arrived
+    }
     this.runner.run(result.effects);
     for (const alert of result.alerts) this.onAlert(alert);
     this.syncDepartureBanner(prev);
+    this.syncAssumedBanner();
     this.syncRouteBanner();
     this.syncGpsBanner();
     this.syncStartHint();
@@ -202,6 +221,7 @@ export class RoutexApp {
 
   private onTransition(prev: JourneyState, next: JourneyState): void {
     this.deps.log(`state=${next.name}`);
+    this.logStation(next);
     this.banners = createBannerQueue();
     // The click feedback of the previous screen does not carry over to the new one.
     this.feedbackUntil = 0;
@@ -229,6 +249,16 @@ export class RoutexApp {
         this.banners = pushBanner(this.banners, { id: 'approach', priority: 5, msg: msg('approach.enterVia', { entrance: entrance.name, kind: { msg: msg(kind) } }), color: 4, durationMs: 4_000 }, now);
         return;
       }
+      case 'get_off_next':
+        // The P1 banner itself comes from the S8 view (bordered rebuild, hud-design S8).
+        this.deps.log(`alert=get_off_next leg=${alert.legIndex ?? '-'}`);
+        return;
+      case 'boarded_assumed':
+        this.deps.log(`alert=boarded_assumed undo=${String(alert.data?.undoS ?? '-')}s`);
+        return;
+      case 'underground':
+        this.deps.log(`alert=underground by=${String(alert.data?.by ?? '-')}`);
+        return;
       case 'get_ready':
         this.banners = pushBanner(this.banners, { id: 'getReady', priority: 5, msg: msg('alert.getReady', { n: Number(alert.data?.stops ?? 2) }), color: 3, durationMs: 6_000 }, now);
         return;
@@ -321,6 +351,68 @@ export class RoutexApp {
     if (activeBanner(this.banners) !== before) this.renderLoop.request(true);
   }
 
+  /**
+   * P5 `¿No subiste? Menú: Siguiente tren` (hud-design S8 assumed boarding): while boarding is
+   * assumed and menu item 3 can still undo it (UNDO_BOARD_S); cleared by a click, a stop advance
+   * or the end of the window. It yields to any other P1–P5 banner (e.g. the get_ready hint
+   * raised in the same step on a short ride or on resume): pushing it then would pre-empt and
+   * drop that timed banner. It is (re)shown once nothing of P1–P5 is up, for the time left.
+   */
+  private syncAssumedBanner(): void {
+    const s = this.state;
+    const now = this.deps.clock.now();
+    const ride = s.ride;
+    const leftMs = ride ? this.cfg.UNDO_BOARD_S * 1000 - (now - ride.boardedAt) : 0;
+    const on = s.name === 'ON_BOARD' && ride?.boarded === 'assumed' && leftMs > 0;
+    if (on !== this.assumedOn) {
+      this.assumedOn = on;
+      this.deps.log(`assumed-banner=${on ? 1 : 0}`);
+    }
+    const shown = this.banners.current?.item.id === ASSUMED_BANNER || this.banners.waiting.some((w) => w.id === ASSUMED_BANNER);
+    if (!on) {
+      if (!shown) return;
+      this.banners = clearBanner(this.banners, ASSUMED_BANNER, now);
+      this.renderLoop.request(true);
+      return;
+    }
+    const cur = this.banners.current?.item;
+    if (shown || (cur && cur.priority <= 5)) return;
+    this.banners = pushBanner(this.banners, { id: ASSUMED_BANNER, priority: 5, msg: msg('alert.assumedBoarding'), color: 4, durationMs: leftMs }, now);
+    this.renderLoop.request(true);
+  }
+
+  /**
+   * Station details on S6 / S8 / S9 / S10 for the logs (HUD scenarios assert them; names only,
+   * never coordinates): the entrance or exit chosen (kind, lift, source), how boarding happened,
+   * and the transfer (in-station row, walk minutes, hint).
+   */
+  private logStation(s: JourneyState): void {
+    const door = (e: JourneyState['entrance']) =>
+      e ? `name=${e.name} kind=${e.kind} lift=${e.kind === 'elevator' || e.accessible ? 1 : 0} source=${e.source}` : 'name=- kind=- lift=0 source=-';
+    const pref = s.prefs?.preferLift ? 1 : 0;
+    switch (s.name) {
+      case 'AT_STATION':
+        this.deps.log(`entrance ${door(s.entrance)} pref=${pref}`);
+        return;
+      case 'ON_BOARD':
+        this.deps.log(`boarded=${s.ride?.boarded ?? '-'}`);
+        return;
+      case 'TRANSFER': {
+        const view = this.currentView();
+        if (view.screen !== 'transfer') return;
+        this.deps.log(`transfer in-station from=${view.fromLine} to=${view.toLine} walkMin=${view.walkMin} hint=${view.hint ? 1 : 0} source=${view.source} next=${view.arrivals.length}${s.alightAssumed ? ' offCheck=1' : ''}`);
+        return;
+      }
+      case 'EXITING': {
+        const after = legAt(s, s.legIndex + 1);
+        this.deps.log(`exit ${door(s.exit)} pref=${pref} then=${after?.mode === 'SUBWAY' ? 'street-transfer' : 'walk'}${s.alightAssumed ? ' offCheck=1' : ''}`);
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
   /** P4 walk banner from the engine state (see the header); one id, replaced in place. */
   private syncRouteBanner(): void {
     const key = routeBannerKey(this.state);
@@ -391,6 +483,8 @@ export class RoutexApp {
     this.deps.location.pump?.(now, locationContext(this.state));
     const before = activeBanner(this.banners);
     this.banners = tickBanners(this.banners, now);
+    // A banner the assumed-boarding one yielded to may just have ended: it comes back now.
+    this.syncAssumedBanner();
     if (activeBanner(this.banners) !== before) this.renderLoop.request(true);
   }
 
@@ -641,7 +735,7 @@ export class RoutexApp {
     const s = this.state;
     if (s.name === 'READY') {
       const option = s.options?.[Math.min(index, (s.options?.length ?? 1) - 1)];
-      if (option) this.dispatch({ type: 'routeChosen', now: this.now(), itineraryId: option.id });
+      if (option) this.dispatch({ type: 'routeChosen', now: this.now(), itineraryId: option.id, prefs: journeyPrefs(this.deps.store) });
       return;
     }
     if (this.ui.overview) {
@@ -754,6 +848,7 @@ export class RoutexApp {
 }
 
 const DEPARTURE_BANNER = 'departure';
+const ASSUMED_BANNER = 'assumed';
 const ROUTE_BANNER = 'route';
 const GPS_BANNER = 'gps';
 const START_HINT_BANNER = 'startHint';
