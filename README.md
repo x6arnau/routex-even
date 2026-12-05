@@ -78,7 +78,7 @@ Extras (also in v1):
 
 ## Project status
 
-Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), and the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3). Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
+Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3), live arrivals and "only just" (4), and walking guidance with rerouting: smoothing, off-route detection, turn-around, heading, the Valhalla → OSRM `/v1/walk` route and the Transitous `/v1/plan` fallback (5). Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
 
 Open checks 1–5 were answered on 2026-12-04 with the TMB keys ([results](docs/data-sources.md#results-2026-12-04)): the planner returns FGC L6/L7/L8/L12 legs with `mode=SUBWAY,WALK` and full OTP walking `steps`; `accessos`/`fisics` match planner stops; iMetro has no L9/L10 trains; TMB metro alerts are in the ATM feed; FGC GTFS-RT covers both networks. Still open (hardware, beta build):
 
