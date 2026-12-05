@@ -116,7 +116,7 @@ Implementation notes (slice 2; slice 4 adds `state.departure` (§14 status with 
 | `READY` | ≤ 3 options shown; user picks one | S3 `routeOptions` | One-shot |
 | `WALK` | Walking a `WALK` leg (to a station, between stations, or to the destination) | S4 `walk` (S5 `overview` on click) | High, 1 s, 5 m filter |
 | `REROUTING` | Off route; new `/walk` in flight (a `/plan` re-plan is the `replan` sub-state, #11) | S4 `walk` + "Recalculating" banner | High |
-| `AT_STATION` | Within 300 m of the boarding station entrance | S6 `approach` | High |
+| `AT_STATION` | Within 300 m of the boarding station entrance | S6 `approach` | High, 1 s, **no** distance filter (`station` mode: a phone standing still above ground keeps reporting, so silence means underground, §10.1) |
 | `WAITING` | On the platform (assumed or confirmed) | S7 `platform` | Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`), only to detect surfacing |
 | `ON_BOARD` | Riding a `SUBWAY` leg | S8 `onBoard` | Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`), only to detect surfacing |
 | `TRANSFER` | Changing lines inside a station | S9 `transfer` | Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`), only to detect surfacing |
@@ -189,11 +189,12 @@ stateDiagram-v2
 | 9 | `REROUTING` | `walkResult` | — | `WALK` | Replace leg geometry + steps; reset snapping and maneuver stages; re-run departure check ([§14](#14-only-just--run)); `persist` |
 | 10 | `REROUTING` | `walkError` / timeout `REROUTE_TIMEOUT_S` | — | `WALK` | Keep old leg; show direct-bearing arrow to `leg.to`; back-off next attempt |
 | 11 | `REROUTING` / `WALK` | departure check | planned departure missed **and** no next train on the line within `MAX_WAIT_S`, or detour adds > `REPLAN_WALK_GROWTH_S` | (unchanged) | `fetchPlan(from = current pos, to = destination)`, rate-limited `REPLAN_MIN_INTERVAL_S`; set `replan = { status: 'pending' }`; on `planResult` set `replan = { status: 'ready', itineraries }` and raise alert `other_route` (P2). The S3 re-plan list is shown only from menu item 2; choosing an option replaces the itinerary and re-enters the matching state. The old itinerary stays active (guidance continues) until then |
-| 12 | `WALK` | `fix` / `tick` | next leg `SUBWAY` and remaining distance to entrance ≤ `APPROACH_M` | `AT_STATION` | Select entrance ([§9](#9-station-approach)); `startRealtime(station, line, REALTIME_POLL_S)`; alert `approach` |
+| 12 | `WALK` | `fix` / `tick` | next leg `SUBWAY` and remaining distance to entrance ≤ `APPROACH_M` | `AT_STATION` | Select entrance ([§9](#9-station-approach)); `startRealtime(station, line, REALTIME_POLL_S)`; alert `approach`; `setLocationMode(station)` (no distance filter, §10.1) |
 | 13 | `WALK` | `fix` | last leg and arrival condition ([§15](#15-arrival-detection)) | `ARRIVED` | `stopRealtime`; `setLocationMode(off)` after `ARRIVED_GPS_OFF_S`; `persist(cleared)` |
-| 14 | `AT_STATION` | `fix` | distance to entrance > `APPROACH_EXIT_M` | `WALK` | `stopRealtime` |
+| 14 | `AT_STATION` | `fix` | distance to entrance > `APPROACH_EXIT_M` | `WALK` | `stopRealtime`; `setLocationMode(high)` (back to the 5 m filter) |
 | 15 | `AT_STATION` | `confirm` | — | `WAITING` | Lock target departure; keep realtime polling |
-| 16 | `AT_STATION` | `fix` / `tick` | underground heuristic ([§10.1](#101-at_station--waiting)) | `WAITING` | As #15 |
+| 16 | `AT_STATION` | `tick` | underground or time heuristic ([§10.1](#101-at_station--waiting)) | `WAITING` | As #15; alert `underground`; `waitingBy = gps \| time` |
+| 16b | `WAITING` (reached by #16, no click) | `fix` | good fix with accuracy ≤ `EXIT_FIX_ACCURACY_M` farther than `UNDERGROUND_RADIUS_M` from both the entrance and the station point | `AT_STATION` | The user never went down: S6 again, the train tracked (unlocked), location mode `station` |
 | 17 | `WAITING` | `confirm` | — | `ON_BOARD` | Anchor timeline at `now` (boarded = confirmed); `stopRealtime(board station)`; start sparse on-board poll |
 | 18 | `WAITING` | `tick` / `arrivals` | target train departed + `BOARD_GRACE_S` | `ON_BOARD` | Anchor timeline at target departure (boarded = assumed); same as #17 |
 | 19 | `WAITING` | `menu(3)` Next train | — | `WAITING` | Retarget to the next arrival on the same line + direction |
@@ -502,9 +503,16 @@ Inputs: `Leg.entrance` (if the planner/Worker supplies it) and `StationExit[]` f
 1. If `Leg.entrance` is set, use it.
 2. Otherwise take the walking route end `E` (last point of the walk leg geometry):
    - **Primary:** the access nearest to `E`, if within `ENTRANCE_MATCH_M` (60 m). Walk routers usually end at an access node.
-   - **Else (route ends at the station centroid):** pick the access minimizing `d(user, access)` among accesses whose bearing from the station centroid is within ±90° of the user's approach bearing (bearing from the user's position 50 m back along the route to `E`). Fall back to plain nearest-to-user.
+   - **Else (route ends at the station centroid):** pick the access minimizing `d(user, access)` among the accesses on the side the user approaches from: bearing from the station centroid within ±90° of the bearing from the centroid to the route point 50 m before `E` (`APPROACH_BACK_M`). Fall back to plain nearest-to-user. *(Slice 6: the earlier wording "within ±90° of the user's approach bearing" selected the far side of the station; the intent is the near side.)*
 3. If the chosen access is > `ENTRANCE_REROUTE_M` (30 m) from `E`, emit one `fetchWalk(user → access)` (counts toward the reroute rate limit) so the arrow leads to the door actually shown.
 4. Show `name` and a kind label (stairs / escalator / lift); show the lift label when `kind = elevator` or `accessible = true`.
+5. **Lift preference** (setting `preferLift` in `routex.settings`, default off; passed with `routeChosen` as `prefs`): when the chosen access has no lift, an access with one whose distance from the user is at most `EXIT_LIFT_EXTRA_M` (100 m) more replaces it. Information only, not step-free routing (product-spec L01).
+
+Implementation notes (slice 6; `selectEntrance` / `entranceWalk` in `engine/journey.ts`, the rule in `shared/exits.ts` `pickEntrance`, shared with the Worker's `/plan`):
+
+- The user's position is the smoothed position, else the last fix, else the walk start. `Leg.entrance` (the planner named it) is used as is; the lift preference still applies when the station's exits are known.
+- The step-3 `/walk` is asked once per entrance (`entranceWalk = { id, req }`), on entering `AT_STATION` or when the station data arrives later, only with a position. It sets the reroute rate-limit clock (`reroute.lastAt`). Its answer is applied as a walk *from here*: re-timed from now and without the egress `exit_station` first step.
+- FGC stations use the OSM exits (`server/data/osm-exits.json`, api-contract §7.1).
 
 Open check 2: what TMB `accessos` / `fisics` contain and whether they map to planner station ids. Until confirmed, the selection only relies on `location`, `kind` and `accessible`.
 
@@ -532,8 +540,10 @@ GPS is unavailable or poor underground, so the engine combines time, real-time d
 
 Any of:
 - **Click** ("Estoy en el andén / I'm on the platform").
-- **Underground heuristic:** last good fix within `UNDERGROUND_RADIUS_M` (60 m) of the chosen entrance, then `gps = 'lost'` or degraded for ≥ `UNDERGROUND_LOST_S` (15 s).
+- **Underground heuristic:** last good fix within `UNDERGROUND_RADIUS_M` (60 m) of the chosen entrance, then `gps = 'lost'` or degraded for ≥ `UNDERGROUND_LOST_S` (15 s), with a positive sign of going down (see the notes).
 - **Time heuristic:** last good fix within 60 m of the entrance and `STATION_ACCESS_S` (90 s) have passed since.
+
+Implementation notes (slice 6, #16; `undergroundBy` in `engine/journey.ts`): evaluated on every `tick` in `AT_STATION`; "the entrance" is the chosen entrance, else the walk route's end. The underground rule is "no good fix for 15 s while the last good one is within 60 m" **and** positive evidence of going down: a degraded fix, or one rejected for accuracy (or rejected as a jump with accuracy > `FIX_MAX_ACCURACY_M`), after that good fix (`undergroundSignAt`, cleared by a good fix); or, with no fix at all, the last good fix within `UNDERGROUND_DOOR_M` (20 m) of the door. Silence alone 20–60 m out is a user standing still (a red light, waiting for someone), not one gone down (slice 6 review). To make silence meaningful, `AT_STATION` runs the location stream with **no distance filter** (`station` mode: 1 s, high accuracy, `distanceFilter: 0`); `WALK` / `EXITING` keep the 5 m filter. A `WAITING` reached by #16 without a click is undone by #16b (an accurate good fix back on the street, > 60 m from the door and the station point; a platform fix lies near the station point). The time heuristic counts from the first good fix of the current run inside the 60 m radius (`nearEntranceSince`, reset by a good fix outside it): 90 s spent at the door, e.g. a phone that keeps reporting a cached position underground. Both raise the engine alert `underground` (`by: gps | time`). Underground GPS never drives the walking logic: #14 (back to `WALK` beyond 400 m) needs a **good** fix, off-route runs only in `WALK` / `REROUTING`, arrival needs two good fixes, #25 needs accuracy ≤ 30 m, and in `WAITING` / `ON_BOARD` / `TRANSFER` only good fixes are used (§10.3, §11.2).
 
 ### 10.2 Target departure
 
@@ -549,6 +559,8 @@ Any of:
 
 - **Undo:** while `boarded = assumed` and within `UNDO_BOARD_S` (120 s), menu item 3 "Next train" returns to `WAITING` targeting the next arrival ("I missed it").
 - The S8 screen shows a subtle "assumed" marker until a confirming signal (click or stop-advance) arrives.
+
+Implementation notes (slice 6): #18 raises the engine alert `boarded_assumed` (`undoS`); while the undo is possible the HUD shows the P5 banner `¿No subiste? Menú: Siguiente tren` (hud-design S8). Train-speed boarding (row 3) uses `BOARD_MOVING_MIN_MPS` (6 m/s) and `BOARD_MOVING_NEAR_M` (100 m) from the SUBWAY leg's geometry, good fixes only. A click or a GPS stop advance (§11.2) turns `assumed` into `confirmed`.
 
 ---
 
@@ -572,7 +584,7 @@ The ride is a sequence of stops `S_0` (board) … `S_n` (alight) from `Leg.inter
 | **FGC GTFS-RT** | Same rule through `/realtime/fgc/:stopId` for the next stop |
 | **GPS** (opportunistic) | A good fix within `ONBOARD_STOP_SNAP_M` (150 m) of `S_i` with `i > k` sets `k = i` and re-anchors |
 
-Slice 4 implements the sparse poll and the halfway, ±120 s-clamped δ update for iMetro and FGC alike (`onBoardCorrection`); GPS snapping arrives with slice 6.
+Implementation (slices 4 and 6; `onBoardCorrection`, `onBoardSnap`, `reanchorNextStop`): the sparse poll and the halfway δ update for iMetro and FGC alike; "our train" is the matching arrival nearest `est_(k+1)` inside the ±`ONBOARD_MAX_CORRECTION_S` window, and each half step is clamped to ±`ONBOARD_MAX_CORRECTION_S` as well (with the default window the half step is at most 60 s). An answer with no matching train (`[]` for L9/L10, another direction) leaves δ alone. GPS snapping: a good fix within `ONBOARD_STOP_SNAP_M` of a stop ahead (the nearest wins) sets `k` and re-anchors; a degraded fix is ignored. A click while boarding is assumed only confirms it; otherwise it is "we are at the next stop" (`k ← k + 1`).
 
 This sparse on-board poll is an explicit exception to the rule that real-time polling runs at 15–20 s only in S6/S7/S9: it is one station, once a minute, and only if the request succeeds quickly (underground coverage is not guaranteed). Open check 3 (iMetro line coverage) applies; on uncovered lines only timetable + click are used.
 
@@ -590,9 +602,13 @@ This sparse on-board poll is an explicit exception to the rule that real-time po
 - Optional early hint at 2 stops remaining ("Prepárate / Get ready"), lower priority.
 - Side effect: prefetch exit data and the final `/walk` while the network is likely available.
 
+Implementation notes (slice 6; `prefetchEgress`): when the next leg is a street walk (not an in-station transfer), the alert fetches the alighting station's data if its exits are still unknown, picks the exit (§13) and asks the egress `/walk` from it when the leg needs one (§13 step 5). The request is recorded with its exit (`egressWalk = { legIndex, exitId, req, applied? }`). `EXITING` does not ask again for the same exit only while that request is **pending or was applied**; a prefetch that failed (likely underground) is asked again at alight, and a different exit by then (late or changed station data) asks again. Station data arriving while already on S10 picks the exit and asks the egress `/walk` from it the same way. The S8 rebuild with the bordered banner is the P1 presentation (hud-design S8).
+
 ### 11.5 Reaching the alighting stop
 
 `now ≥ est_n` or a click while the get-off alert is showing ("Ya bajé / I'm off"). Auto-advance happens at `est_n + ALIGHT_GRACE_S` (30 s) if no click. Next state per the transition table: `TRANSFER` or `EXITING`.
+
+**Passed stop (testing A7, slice 6):** when a tick arrives after the auto-advance time and the get-off alert never fired (the app was paused across both), the engine moves on to `TRANSFER` / `EXITING` with `alightAssumed` and no late alert; S9 / S10 then show `¿Ya bajaste? Clic: sí` and the first click only confirms it. A pause that ends between the alert time and the stop shows the alert on resume.
 
 ---
 
@@ -616,7 +632,9 @@ The `TransferInfo` shape is not fixed yet; the engine treats its text as opaque 
 
 ### 12.3 Leaving `TRANSFER`
 
-To `WAITING` on click ("En el andén / On the platform") or after `max(TRANSFER_MIN_S, transferLegDuration · TRANSFER_TIME_FACTOR)` (60 s, 1.2×), whichever is first.
+To `WAITING` on click ("En el andén / On the platform") or after `max(TRANSFER_MIN_S, transferLegDuration · TRANSFER_TIME_FACTOR)` (60 s, 1.2×), whichever is first. With nothing known (no walk leg, no `TransferInfo` row) `transferLegDuration` is `TRANSFER_DEFAULT_S` (180 s, api-contract §7.2 default).
+
+Implementation notes (slice 6): the `TransferInfo` row is the one for (`fromLine`, `toLine`) whose `toStationId` is the next leg's boarding station, else any row of the pair (`transferInfoFor`). With no in-station walk leg (two SUBWAY legs back to back), the row's `minTransferS` stands in for `transferLegDuration` (else `TRANSFER_DEFAULT_S`, 180 s: e.g. `/transfers` failed underground; it also drives the S9 timing and only-just status). An out-of-station change (§12.1 false) is `EXITING` (S10, exit chosen toward the walk) → `WALK` with its own `/walk` (§13 step 5, or `/walk` of a leg without steps) → `AT_STATION` at the next station. The Worker answers `/stations/:id/transfers` from TMB `corresp` merged with the curated `server/data/transfers.json` (api-contract §7.2), fetched at `routeChosen` for every station of the itinerary.
 
 ---
 
@@ -626,9 +644,11 @@ When the next leg is a street `WALK` (to the destination or to another station):
 
 1. If `Leg.exit` is supplied, use it.
 2. Otherwise compute the target point `P`: the point `EXIT_LOOKAHEAD_M` (80 m) along the next walk leg's geometry (or its end if shorter). This captures the direction of travel even when the planner's walk leg starts at the platform.
-3. Choose the access minimizing `d(access, P)`. If two candidates are within `EXIT_TIE_M` (20 m) of each other in score, prefer the one closer to the final destination.
-4. **Lift label:** show "(ascensor / lift)" when the chosen access has `kind = elevator` or `accessible = true`. If the chosen access is not accessible but one within `EXIT_LIFT_EXTRA_M` (100 m) extra walking is, S10 may show it as a secondary line ("Ascensor: Provença (+60 m)"). This is information only, not step-free routing.
+3. Choose the access minimizing `d(access, P)`. If two candidates are within `EXIT_TIE_M` (20 m) of each other in score, prefer the one closer to the final destination (then the lower id).
+4. **Lift label:** show "(ascensor / lift)" when the chosen access has `kind = elevator` or `accessible = true` (`accessible` means a lift on the wire: OSM `wheelchair=yes` without a lift, i.e. a ramp or level access, does not set it; api-contract §7.1). If the chosen access is not accessible but one within `EXIT_LIFT_EXTRA_M` (100 m) extra walking is, S10 may show it as a secondary line ("Ascensor: Provença (+60 m)"). This is information only, not step-free routing. With the **lift preference** (§9.2 step 5) that access is chosen instead: an access with a lift whose distance to `P` is at most `EXIT_LIFT_EXTRA_M` more than the best one's.
 5. Request `/walk` from the chosen access to the walk leg's end (prefetched at the get-off alert when possible) so walking guidance starts at the right door.
+
+Implementation notes (slice 6; `selectExit`, `egressNeedsWalk`): step 5 asks for the `/walk` (unless a request from the same exit is pending or was applied, `egressWalk`) when the walk leg has no steps, or when the engine picked the exit (no `Leg.exit`: the planner did not name it, e.g. OSM exits of FGC stations) and it is more than `ENTRANCE_REROUTE_M` (30 m) from where the planned walk starts; a `Leg.exit` named by the planner keeps the planner's steps (they start at that access). The view cuts a long exit name, never the `(ascensor)` label.
 
 S10 copy: "Sal por: Provença (ascensor) / Exit via: Provença (lift)".
 
@@ -712,7 +732,7 @@ A click on S4 within 50 m of the destination also confirms arrival. ARRIVED show
 | Page rebuild | On screen change only | — | `rebuildPageContainer` (~165 ms, flickers); re-send `menuObject` every time |
 | Minimap image | ≤ 1 per 3 s, only if moved > 4 px or heading > 6° | `WALK`, `REROUTING`, `AT_STATION` | Serialized `updateImageRawData`; skipped while a send is pending |
 | Overview images | On open, then ≤ 1 per 10 s (assumption) | S5 | 2×2 grid, changed tiles only |
-| Location updates | 1 s interval, 5 m distance filter, High accuracy; Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`) in `WAITING`/`ON_BOARD`/`TRANSFER` | Active states | Off in `IDLE`/`ARRIVED`; one-shot fixes in `PLANNING`/`READY` |
+| Location updates | 1 s interval, 5 m distance filter, High accuracy (`AT_STATION`: no distance filter, §10.1); Medium, 5 s (`LOCATION_UNDERGROUND_INTERVAL_S`) in `WAITING`/`ON_BOARD`/`TRANSFER` | Active states | Off in `IDLE`/`ARRIVED`; one-shot fixes in `PLANNING`/`READY` |
 | Real-time arrivals | 15–20 s | `AT_STATION`, `WAITING`, `TRANSFER` (S6/S7/S9) | Worker TTL 15 s |
 | On-board real-time | 60 s, one station ahead | `ON_BOARD` | Sparse exception, see [§11.2](#112-corrections) |
 | Service alerts | 60 s | `READY`, active states | Worker TTL 60 s |
@@ -830,12 +850,15 @@ All defaults live in one `engine/config.ts` object (`DEFAULT_CONFIG`) so tests a
 | `APPROACH_M` | 300 | m | §9.1 | Brief |
 | `APPROACH_EXIT_M` | 400 | m | §9.1 | Hysteresis |
 | `ENTRANCE_MATCH_M` | 60 | m | §9.2 | — |
+| `APPROACH_BACK_M` | 50 | m | §9.2 | The approach side is read from the walk route point this far before its end (shared with the Worker, `shared/exits.ts`) |
 | `ENTRANCE_REROUTE_M` | 30 | m | §9.2 | — |
 | `REALTIME_POLL_S` | 20 (15 when < 3 min) | s | §9.3 | Brief; SubwayQuickExit 20 s |
 | `UNDERGROUND_RADIUS_M` | 60 | m | §10.1 | — |
 | `UNDERGROUND_LOST_S` | 15 | s | §10.1 | — |
+| `UNDERGROUND_DOOR_M` | 20 | m | §10.1 | With no fix at all after the last good one, the underground rule needs that fix this close to the door (silence farther out = standing still; slice 6 review) |
 | `STATION_ACCESS_S` | 90 | s | §10.1, §14 | Entrance → platform estimate |
 | `BOARD_GRACE_S` | 30 | s | §10.3 | — |
+| `BOARD_MOVING_MIN_MPS` / `BOARD_MOVING_NEAR_M` | 6 / 100 | m/s, m | §10.3 | A good fix this fast this close to the SUBWAY leg = on board (slice 6) |
 | `UNDO_BOARD_S` | 120 | s | §10.3 | — |
 | `DWELL_S` | 20 | s | §11 | Typical metro dwell (assumption) |
 | `ONBOARD_POLL_S` | 60 | s | §11.2 | Sparse |
@@ -843,11 +866,12 @@ All defaults live in one `engine/config.ts` object (`DEFAULT_CONFIG`) so tests a
 | `ONBOARD_STOP_SNAP_M` | 150 | m | §11.2 | — |
 | `ALIGHT_GRACE_S` | 30 | s | §11.5 | — |
 | `TRANSFER_INDOOR_MAX_M` | 250 | m | §12.1 | Heuristic |
-| `TRANSFER_MIN_S` | 60 | s | §12.3 | — |
+| `TRANSFER_MIN_S` | 60 | s | §12.3 | Lower bound of #24 |
+| `TRANSFER_DEFAULT_S` | 180 | s | §12.3 | Change time when nothing is known (no walk leg, no `TransferInfo` row); api-contract §7.2 default |
 | `TRANSFER_TIME_FACTOR` | 1.2 | × | §12.3 | — |
 | `EXIT_LOOKAHEAD_M` | 80 | m | §13 | — |
 | `EXIT_TIE_M` | 20 | m | §13 | — |
-| `EXIT_LIFT_EXTRA_M` | 100 | m | §13 | — |
+| `EXIT_LIFT_EXTRA_M` | 100 | m | §9.2, §13 | Secondary `Ascensor:` line; with the lift preference, the extra distance a lift access may add |
 | `EXIT_RADIUS_M` | 80 | m | §2.3 #25 | — |
 | `EXIT_FIX_ACCURACY_M` | 30 | m | §2.3 #25 | — |
 | `EXIT_TIMEOUT_S` | 180 | s | §2.3 #25 | — |

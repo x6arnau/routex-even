@@ -44,7 +44,7 @@ All paths are relative to `${VITE_WORKER_URL}` and carry the `/v1` prefix ([§2.
 | `GET /v1/walk?from&to&lang` | `WalkRoute` | Valhalla FOSSGIS → OSRM FOSSGIS foot → (client derives) | 10 min | 12/min |
 | `GET /v1/realtime/metro/:stationCode` | `Arrival[]` | TMB iMetro → (client: itinerary schedule) | 15 s | 30/min |
 | `GET /v1/realtime/fgc/:stopId` | `Arrival[]` | FGC GTFS-RT trip updates → (client: itinerary schedule) | 15 s | 30/min |
-| `GET /v1/stations/:stationId/exits` | `StationExit[]` | TMB Transit `accessos` → OSM extract | 7 d | 60/min |
+| `GET /v1/stations/:stationId/exits` | `StationExit[]` | TMB Transit `accessos` (TMB); bundled OSM extract (FGC) | 7 d | 60/min |
 | `GET /v1/stations/:stationId/transfers` | `TransferInfo[]` | TMB Transit `corresp` + curated table | 7 d | 60/min |
 | `GET /v1/alerts?lines&lang` | `ServiceAlert[]` | FGC GTFS-RT alerts + ATM GTFS-RT alerts | 60 s | 60/min |
 | `GET /v1/geocode/poi?q&lat&lon` | `Place[]` | Photon | 24 h | 30/min |
@@ -852,9 +852,9 @@ User-Agent: ${UPSTREAM_USER_AGENT}
    - **Slice 5:** Open check 1 answered this (the TMB Planner returns FGC L6/L7/L8/L12 legs with `mode=SUBWAY,WALK`, Verified 2026-12-04), so the merge is **not implemented**: Transitous is called only when TMB fails or returns no v1 itinerary, and `source` is never `merged` today (the client already credits `merged` as `TMB · Transitous`).
 3. **Merge and rank** ([§4.2](#42-response)), dedupe by `Itinerary.id`, keep 3.
 4. **Map stations** to `StationId` / `realtimeId` with the station index ([§9](#9-station-identifier-mapping)). An unmapped station keeps `stationId` undefined; the HUD then hides exits and live arrivals for it.
-5. **Attach `entrance` / `exit`** to SUBWAY legs ([architecture §5.2](./architecture.md#52-planning-a-route)), for every planner (TMB and the Transitous fallback): read the station's exits through the same code as `/stations/:id/exits` (cache first, fetch on miss, 1.5 s budget for the whole step; `attachStationExits` in `server/routes/plan.ts`). TMB stations only until slice 6 (FGC exits).
+5. **Attach `entrance` / `exit`** to SUBWAY legs ([architecture §5.2](./architecture.md#52-planning-a-route)), for every planner (TMB and the Transitous fallback): read the station's exits through the same code as `/stations/:id/exits` (cache first, fetch on miss, 1.5 s budget for the whole step; `attachStationExits` in `server/routes/plan.ts`). TMB stations only: FGC legs carry no `entrance` / `exit`, and the client picks them from `/stations/FGC:<id>/exits` (the OSM extract, slice 6) with the same shared rule, so the result is the same without changing the recorded plan goldens.
    - The planner's `ENTER_STATION` / `EXIT_STATION` step names the access: same name, else the nearest access within 60 m (`matchExit`).
-   - **No such step** (Transitous always: MOTIS walk steps are `CONTINUE` / `STAIRS` only), on the access walk from the origin and the egress walk to the destination (not on a walk between two SUBWAY legs): the engine's geometric rule, shared as `pickEntrance` / `pickExit` in `shared/exits.ts` ([navigation-engine §9.2](./navigation-engine.md), [§13](./navigation-engine.md)): `entrance` = the access nearest the walk route's end if within `ENTRANCE_MATCH_M` (60 m), else the one nearest the walk's start; `exit` = the access nearest the point `EXIT_LOOKAHEAD_M` (80 m) along the following walk (ties within 20 m → closer to its end). *(Slice 5 review: the earlier "closest to the start / end of the street walk" wording is superseded so the Worker and the engine agree.)*
+   - **No such step** (Transitous always: MOTIS walk steps are `CONTINUE` / `STAIRS` only), on the access walk from the origin and the egress walk to the destination (not on a walk between two SUBWAY legs): the engine's geometric rule, shared as `pickEntrance` / `pickExit` in `shared/exits.ts` ([navigation-engine §9.2](./navigation-engine.md), [§13](./navigation-engine.md)): `entrance` = the access nearest the walk route's end if within `ENTRANCE_MATCH_M` (60 m), else the one nearest the walk's start among the accesses on the approach side of the station (bearing from the station within ±90° of the bearing to the route point 50 m before its end), else the one nearest the walk's start; `exit` = the access nearest the point `EXIT_LOOKAHEAD_M` (80 m) along the following walk (ties within 20 m → closer to the final destination, then id). The user's lift preference (slice 6) is applied by the client only. *(Slice 5 review: the earlier "closest to the start / end of the street walk" wording is superseded so the Worker and the engine agree.)*
    - Exits not available in time → fields omitted; the client fetches `/exits` later and applies the same rule (`selectEntrance` / `selectExit` call the same helpers).
 6. Compute `summary` (`' » '`-joined lines), `walkDistanceM` and `id`.
 
@@ -1170,7 +1170,7 @@ Static station data, fetched by the client on READY for every station of the cho
 |---|---|---|---|
 | `stationId` | path | `StationId`, URL-encoded (`TMB%3A6660216`) | `^(TMB:\d{1,10}\|FGC:[A-Z]{2})$`; unknown → `404 NOT_FOUND` |
 
-`200` → `ApiEnvelope<StationExit[]>` sorted by `name` (Catalan collation). `source: tmb-transit | osm-exits`. `sourceUpdatedAt` = the newest Transit `DATA` date of the accesses (fallback: the station index's TMB data date), or the build date of the FGC index / OSM extract. FGC stations answer `data: []` until the OSM extract lands (slice 6).
+`200` → `ApiEnvelope<StationExit[]>` sorted by `name` (Catalan collation). `source: tmb-transit | osm-exits`. `sourceUpdatedAt` = the newest Transit `DATA` date of the accesses (fallback: the station index's TMB data date), or the OSM data date of the extract (`meta.osmBase`, else its build date) for FGC. FGC stations are answered from the bundled extract with no upstream call (`X-Cache: BYPASS`); a station OSM has no entrance for answers `data: []`.
 
 **Example** — `GET /v1/stations/TMB%3A6660216/exits` (Sagrada Família). Shape as served; the real answer (4 accesses, recorded 2026-12-04) is in `tests/fixtures/expected/stations/TMB-6660216.exits.json`, e.g. `TMB:6660216:21601` "Mallorca - Marina" (`mixed`: lift + stairs, `accessible: true`).
 
@@ -1206,23 +1206,24 @@ The S10 copy for exit 2 is "Salida: Provença (ascensor)" / "Exit via: Provença
 
 The TMB static GTFS entrances (`stops.txt` `location_type=2`) are a second TMB source to evaluate at Open check 2 ([data-sources](./data-sources.md)).
 
-**OSM upstream** (FGC stations, and TMB fallback): a build-time extract of `railway=subway_entrance` nodes from the Geofabrik Catalunya PBF (osmium), matched to the nearest station within 150 m, bundled with the Worker as `server/data/osm-exits.json` ([data-sources](./data-sources.md#osm-subway-entrance-extract-fgc-exits)).
+**OSM upstream** (FGC stations): `server/data/osm-exits.json`, built once at build time by `scripts/data/build-osm-exits.ts` with **one Overpass query** (railway entrances and lifts within 200 m of every FGC station, plus the `entrance=*` nodes of station buildings; ADR-005 bans Overpass only at runtime), matched to the nearest FGC station within 200 m, and also to every other FGC station within 100 m and at most 40 m farther (interchange complexes share their accesses: Pl. Molina L7 and Sant Gervasi L6), and bundled with the Worker (`server/providers/fgc-exits.ts`, [data-sources](./data-sources.md#osm-subway-entrance-extract-fgc-exits)). Coverage of the 2026-12-05 build: 22 of the 24 stations of L6/L7/L8/L12 (92 %), 47 of all 100 FGC stations.
 
 | OSM tag | `StationExit` field |
 |---|---|
 | node id | `id` = `OSM:node/<id>` |
-| `name`, else `ref`, else compass point from the station centroid (`N`, `NE`, …) | `name` (the HUD renders "Salida NE" / "Exit NE") |
-| `elevator=yes`, or a `highway=elevator` node at the same spot | `kind: 'elevator'` |
+| `name` (unless it only repeats the station name), else `ref`, else `addr:street`, else compass point from the station (`N`, `NE`, …); a name repeated within a station gets each door's compass point from the group's mean position (`Gal·la Placídia E` / `Gal·la Placídia W`), else from the station, else a letter (`X A`); repeated compass names take the 16-wind point (`NNW` / `WNW`). Never a number (it would read as a street number) | `name` (the HUD renders "Sal por: NE (escalera)" / "Exit via: NE (stairs)") |
+| `elevator=yes`, `highway=elevator` on the node, or a street-level `highway=elevator` node (not `indoor=yes` / `location=underground`, not itself an entrance) within 20 m of an entrance not tagged `wheelchair=no` | `kind: 'elevator'`, `accessible: true` unless `wheelchair=no` |
 | `conveying=*` | `kind: 'escalator'` |
 | otherwise | `kind: 'stairs'` (Assumption: most untagged entrances are stairs) |
-| `wheelchair=yes` / `no` | `accessible` |
-| — | `source: 'OSM'` |
+| `wheelchair=yes` / `no` / `limited` (no lift) | `accessible` omitted / `false` / `false`. `accessible: true` means a lift (`StationExit.accessible`, the HUD `(ascensor / lift)` label); OSM `wheelchair=yes` alone is step-free (ramp, level access), not a lift, so it is not claimed |
+| `operator` / `network` naming TMB and not FGC | skipped (an interchange's metro entrance) |
+| — | `source: 'OSM'`; envelope `source: 'osm-exits'` (credit "© OpenStreetMap contributors", ODbL, §2.13) |
 
 | Situation | Response |
 |---|---|
 | TMB ok | `200`, `source: tmb-transit` |
-| TMB station, TMB fails | OSM extract → `200`, `source: osm-exits` (from slice 6); if OSM has none, last-good (30 d, `stale: true`, `X-Cache: STALE`); else `502` |
-| FGC station | OSM extract → `200`, `source: osm-exits` (may be `data: []`) |
+| TMB station, TMB fails | last-good (30 d, `stale: true`, `X-Cache: STALE`); else `502`. (The OSM fallback for TMB stations of the design is not implemented: the extract covers FGC stations only.) |
+| FGC station | OSM extract → `200`, `source: osm-exits`, `X-Cache: BYPASS` (may be `data: []`) |
 | Station known but no exits anywhere | `200`, `data: []`; negative cache 1 h. The HUD shows "Sal hacia <street>" / "Exit towards <street>" |
 
 ### 7.2 `GET /v1/stations/:stationId/transfers`
@@ -1434,7 +1435,7 @@ No parameters, no upstream calls, not cached. Lets the phone Settings screen and
 | FGC GTFS `parent_station` | 2 letters | Station | `PR`, `PC` | `StationId` `FGC:PR`, `FGC:PC` | **Observed** via Transitous |
 | FGC GTFS-RT `stop_id` | same as GTFS | Platform | `BT1`, `PN2` (style) | match key in [§6.2](#62-get-v1realtimefgcstopid-fgc-gtfs-rt) | **Unverified** (looks like FGC codes) |
 | Transitous FGC `stopId` | `es-Ferrocarriles-de-la-Generalitat-de-Cataluña_<id>` | Platform / station | `…_PR1`, parent `…_PR` | strip up to the last `_` | **Observed** |
-| OSM `railway=subway_entrance` | node id | Entrance | — | `StationExit.id` `OSM:node/<id>`; station by nearest match ≤ 150 m | Design |
+| OSM `railway=subway_entrance` / `train_station_entrance`, station-building `entrance=*` | node id | Entrance | — | `StationExit.id` `OSM:node/<id>`; station by nearest match ≤ 200 m (`server/data/osm-exits.json`) | Implemented (slice 6) |
 
 Matching fallback when an id cannot be mapped (e.g. a new station): match by normalized name (lower case, accents and `Barcelona - ` prefix removed) **and** distance ≤ 150 m. Unmatched → `stationId` omitted and the event logged.
 
@@ -1460,7 +1461,7 @@ Matching fallback when an id cannot be mapped (e.g. a new station): match by nor
 | `lang` | `/walk`, `/alerts` | Upstream text language |
 | `TransferInfo` shape | [§3](#3-types-sharedtypests) | The brief named the type without fields |
 | `shared/polyline.ts` | planned layout | One encoder for client and Worker |
-| `server/data/{stations,fgc-patterns,transfers}.json` (+ `osm-exits.json`, slice 6) | Worker | Station index, FGC stop-sequence patterns, curated transfers (OSM exits later); see [§9](#9-station-identifier-mapping) |
+| `server/data/{stations,fgc-patterns,transfers,osm-exits}.json` | Worker | Station index, FGC stop-sequence patterns, curated transfers, FGC exits from OSM (ODbL); see [§9](#9-station-identifier-mapping) |
 | `BUILD` Worker var | `/v1/health` `data.build` | Which Worker build answers (`dev` locally) |
 
 **Main assumptions** (each is also marked inline):

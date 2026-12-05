@@ -1,0 +1,241 @@
+{
+  "meta": {
+    "source": "OpenStreetMap via the Overpass API (build time, scripts/data/build-osm-exits.ts)",
+    "licence": "ODbL-1.0",
+    "attribution": "© OpenStreetMap contributors",
+    "osmBase": "2026-12-05T01:05:18Z",
+    "builtAt": "2026-12-05T01:58:11.977Z",
+    "radiusM": 200,
+    "stations": 100,
+    "stationsWithExits": 47,
+    "exits": 130,
+    "v1Stations": 24,
+    "v1StationsWithExits": 22
+  },
+  "byStation": {
+    "FGC:AL": [
+      {"id":9445951494,"name":"E","lat":41.3531,"lng":2.08614},
+      {"id":10902111797,"name":"W","lat":41.353063,"lng":2.084576}
+    ],
+    "FGC:BG": [
+      {"id":2215046959,"name":"N","lat":41.789301,"lng":0.814728,"wheelchair":true},
+      {"id":11389706146,"name":"Noguera Pallaresa","lat":41.78929,"lng":0.814628,"wheelchair":true}
+    ],
+    "FGC:BN": [
+      {"id":10881225405,"name":"Via Augusta-Ganduxer NE","lat":41.397863,"lng":2.135929,"wheelchair":true,"lift":true},
+      {"id":10881994946,"name":"Via Augusta-Ganduxer NW","lat":41.397871,"lng":2.135703,"wheelchair":false},
+      {"id":10881994947,"name":"Via Augusta-Ganduxer S","lat":41.397711,"lng":2.13573,"wheelchair":false}
+    ],
+    "FGC:BT": [
+      {"id":13361931092,"name":"NW","lat":41.500956,"lng":2.090368}
+    ],
+    "FGC:CF": [
+      {"id":13577964751,"name":"Ptge. Fraser Lawton E","lat":41.542637,"lng":2.101016,"wheelchair":false},
+      {"id":13577964752,"name":"Ptge. Fraser Lawton W","lat":41.542652,"lng":2.100891,"wheelchair":true,"lift":true}
+    ],
+    "FGC:CO": [
+      {"id":10902051112,"name":"W","lat":41.351432,"lng":2.070755,"lift":true},
+      {"id":362758057,"name":"WNW","lat":41.351587,"lng":2.070764,"wheelchair":true}
+    ],
+    "FGC:CT": [
+      {"id":5361759873,"name":"NE","lat":41.555197,"lng":2.100661},
+      {"id":9412644624,"name":"NW","lat":41.55499,"lng":2.100344,"wheelchair":true,"lift":true},
+      {"id":5361759874,"name":"SW","lat":41.554796,"lng":2.099943,"wheelchair":true}
+    ],
+    "FGC:EN": [
+      {"id":10889063982,"name":"W","lat":41.570182,"lng":2.015307,"wheelchair":true,"lift":true}
+    ],
+    "FGC:EP": [
+      {"id":6356668682,"name":"Balmes","lat":41.405658,"lng":2.139331,"wheelchair":false},
+      {"id":6356668683,"name":"Joaquim Folguera E","lat":41.405835,"lng":2.138946,"wheelchair":true,"lift":true},
+      {"id":6356668684,"name":"Joaquim Folguera W","lat":41.405779,"lng":2.138629,"wheelchair":false}
+    ],
+    "FGC:EU": [
+      {"id":6691873240,"name":"Fira Gran Via","lat":41.35671,"lng":2.125953,"lift":true},
+      {"id":6691873312,"name":"Plaça Europa","lat":41.357279,"lng":2.124461,"lift":true}
+    ],
+    "FGC:GO": [
+      {"id":9871355799,"name":"Avinguda d'Amèrica N","lat":41.355048,"lng":2.115303,"wheelchair":true,"lift":true},
+      {"id":2972006273,"name":"Avinguda d'Amèrica S","lat":41.354812,"lng":2.115283},
+      {"id":2972006281,"name":"Avinguda de Carmen Amaya NW","lat":41.355215,"lng":2.117012,"wheelchair":false},
+      {"id":9871355797,"name":"Avinguda de Carmen Amaya SE","lat":41.355172,"lng":2.117047,"wheelchair":true,"lift":true},
+      {"id":2972006277,"name":"Avinguda de Vilanova E","lat":41.354979,"lng":2.116172},
+      {"id":9871355798,"name":"Avinguda de Vilanova W","lat":41.354956,"lng":2.115916,"wheelchair":true,"lift":true}
+    ],
+    "FGC:GR": [
+      {"id":5485540701,"name":"Gal·la Placídia E","lat":41.399836,"lng":2.152427,"wheelchair":false},
+      {"id":5308271841,"name":"Gal·la Placídia W","lat":41.399826,"lng":2.15214,"wheelchair":true,"lift":true},
+      {"id":5485540667,"name":"Via Augusta - Marià Cubí","lat":41.399652,"lng":2.151863,"wheelchair":false}
+    ],
+    "FGC:IC": [
+      {"id":951428769,"name":"N","lat":41.361156,"lng":2.130154,"wheelchair":true}
+    ],
+    "FGC:LE": [
+      {"id":3944849798,"name":"NW A","lat":41.620704,"lng":0.632743},
+      {"id":3946181517,"name":"NW B","lat":41.620453,"lng":0.633118},
+      {"id":4901903696,"name":"NW C","lat":41.620383,"lng":0.633211},
+      {"id":4902204135,"name":"NW D","lat":41.620784,"lng":0.632884},
+      {"id":14399495911,"name":"NW E","lat":41.6205,"lng":0.63294}
+    ],
+    "FGC:LH": [
+      {"id":1672838200,"name":"Avinguda Carrilet NW","lat":41.357954,"lng":2.102463,"lift":true},
+      {"id":4442979810,"name":"Avinguda Carrilet SE","lat":41.357738,"lng":2.102682},
+      {"id":3189340725,"name":"Prat de la Riba","lat":41.359414,"lng":2.102417}
+    ],
+    "FGC:LP": [
+      {"id":1465896569,"name":"NE","lat":41.427616,"lng":2.091918,"wheelchair":true},
+      {"id":14029336029,"name":"NW","lat":41.427533,"lng":2.091473,"wheelchair":true,"lift":true},
+      {"id":13661898157,"name":"WNW","lat":41.427467,"lng":2.091432,"wheelchair":true,"lift":true}
+    ],
+    "FGC:MA": [
+      {"id":13728560036,"name":"S","lat":41.732018,"lng":1.832969}
+    ],
+    "FGC:MB": [
+      {"id":13580709588,"name":"W","lat":41.731478,"lng":1.827494,"wheelchair":true}
+    ],
+    "FGC:MC": [
+      {"id":9420096759,"name":"ESE","lat":41.478852,"lng":1.926201},
+      {"id":7204816601,"name":"S","lat":41.478926,"lng":1.92537},
+      {"id":7204816623,"name":"SE","lat":41.478762,"lng":1.926256}
+    ],
+    "FGC:MG": [
+      {"id":11435529406,"name":"NE A","lat":41.368107,"lng":2.139681,"wheelchair":false},
+      {"id":11435529407,"name":"NE B","lat":41.368041,"lng":2.139592,"wheelchair":true}
+    ],
+    "FGC:MM": [
+      {"id":1927235401,"name":"S","lat":41.591995,"lng":1.836413}
+    ],
+    "FGC:MN": [
+      {"id":6389248701,"name":"Via Augusta-Muntaner NW","lat":41.398812,"lng":2.142911,"wheelchair":false},
+      {"id":6389248700,"name":"Via Augusta-Muntaner SE","lat":41.398738,"lng":2.143114,"wheelchair":false},
+      {"id":6387316990,"name":"Via Augusta-Santaló N","lat":41.398474,"lng":2.142093,"wheelchair":true,"lift":true},
+      {"id":6389248698,"name":"Via Augusta-Santaló SE","lat":41.398299,"lng":2.142154,"wheelchair":false},
+      {"id":6389248699,"name":"Via Augusta-Santaló W","lat":41.398406,"lng":2.14196,"wheelchair":false}
+    ],
+    "FGC:NA": [
+      {"id":3674479528,"name":"SW","lat":41.58012,"lng":2.013449,"wheelchair":false}
+    ],
+    "FGC:PA": [
+      {"id":5331587814,"name":"NW","lat":41.421024,"lng":1.995388}
+    ],
+    "FGC:PC": [
+      {"id":2927944588,"name":"Balmes-Pelai","lat":41.385831,"lng":2.167018,"wheelchair":false},
+      {"id":1400468976,"name":"Bergara E","lat":41.385766,"lng":2.169622,"wheelchair":false},
+      {"id":13766822573,"name":"Bergara NW","lat":41.38619,"lng":2.168059,"wheelchair":false},
+      {"id":4508722585,"name":"Bergara W","lat":41.385916,"lng":2.167647,"wheelchair":true,"lift":true},
+      {"id":1238021391,"name":"La Rambla","lat":41.385392,"lng":2.170154,"wheelchair":false},
+      {"id":4444242732,"name":"Pelai N","lat":41.385717,"lng":2.169529,"wheelchair":false},
+      {"id":1238021393,"name":"Pelai S","lat":41.385452,"lng":2.169543,"wheelchair":false},
+      {"id":4582874448,"name":"Pelai SE","lat":41.385477,"lng":2.16969,"wheelchair":true,"lift":true},
+      {"id":1400468977,"name":"Ronda Universitat","lat":41.387172,"lng":2.16841,"wheelchair":false}
+    ],
+    "FGC:PD": [
+      {"id":6356691519,"name":"Balmes-Corint E","lat":41.403354,"lng":2.142735,"wheelchair":false},
+      {"id":6356083692,"name":"Balmes-Corint W","lat":41.403356,"lng":2.142655,"wheelchair":true,"lift":true},
+      {"id":12535154980,"name":"Balmes-Pàdua","lat":41.403403,"lng":2.1431,"wheelchair":false}
+    ],
+    "FGC:PE": [
+      {"id":312682353,"name":"Avinguda Paral·lel NW","lat":41.375238,"lng":2.150191,"wheelchair":false},
+      {"id":13172070452,"name":"Avinguda Paral·lel SE","lat":41.375182,"lng":2.150283,"wheelchair":true,"lift":true},
+      {"id":9935237017,"name":"Creu Coberta NE","lat":41.375548,"lng":2.148766,"wheelchair":true,"lift":true},
+      {"id":341158187,"name":"Creu Coberta SW","lat":41.375271,"lng":2.148302,"wheelchair":false},
+      {"id":312682352,"name":"Exposició","lat":41.37481,"lng":2.150053,"wheelchair":false},
+      {"id":3387999487,"name":"Exposició / Gran Via","lat":41.37425,"lng":2.149359,"wheelchair":false},
+      {"id":3387999459,"name":"Exposició / Paral·lel","lat":41.374426,"lng":2.149813,"wheelchair":false},
+      {"id":14011269536,"name":"Gran Via NE","lat":41.374815,"lng":2.148382,"wheelchair":true,"lift":true},
+      {"id":14011269529,"name":"Gran Via SW","lat":41.374627,"lng":2.148202,"wheelchair":false},
+      {"id":10120557038,"name":"Tarragona","lat":41.375776,"lng":2.149518,"wheelchair":true}
+    ],
+    "FGC:PF": [
+      {"id":6095817643,"name":"Avinguda de Vallvidrera","lat":41.408985,"lng":2.111411}
+    ],
+    "FGC:PJ": [
+      {"id":13578203636,"name":"Pg. de la Plaça Major N","lat":41.547712,"lng":2.108573,"wheelchair":true,"lift":true},
+      {"id":13719519021,"name":"Pg. de la Plaça Major S","lat":41.547255,"lng":2.108644,"wheelchair":false}
+    ],
+    "FGC:PM": [
+      {"id":6356084186,"name":"Plaça Molina-Balmes NW","lat":41.401486,"lng":2.147379,"wheelchair":true,"lift":true},
+      {"id":12535101702,"name":"Plaça Molina-Balmes SE","lat":41.401391,"lng":2.14753,"wheelchair":false},
+      {"id":5314614660,"name":"Plaça Molina-Via Augusta NE","lat":41.401318,"lng":2.147073,"wheelchair":false},
+      {"id":7850521430,"name":"Plaça Molina-Via Augusta SW","lat":41.401155,"lng":2.146859,"wheelchair":true,"lift":true},
+      {"id":10793541452,"name":"S","lat":41.401172,"lng":2.146836}
+    ],
+    "FGC:PN": [
+      {"id":13578333701,"name":"E","lat":41.571237,"lng":2.090031,"wheelchair":false}
+    ],
+    "FGC:PR": [
+      {"id":1457984742,"name":"Balmes-Provença NE","lat":41.392631,"lng":2.158555,"wheelchair":false},
+      {"id":1457984768,"name":"Balmes-Provença SW","lat":41.392398,"lng":2.158255,"wheelchair":false},
+      {"id":10896054542,"name":"Balmes-Provença W","lat":41.392503,"lng":2.158259,"wheelchair":true,"lift":true},
+      {"id":1886635517,"name":"Balmes-Rosselló Enric Granados N","lat":41.393365,"lng":2.157126,"wheelchair":false},
+      {"id":5307608501,"name":"Balmes-Rosselló Enric Granados S","lat":41.393231,"lng":2.157118,"wheelchair":true,"lift":true},
+      {"id":1457984639,"name":"Balmes-Rosselló Rambla Catalunya","lat":41.393483,"lng":2.15729,"wheelchair":false},
+      {"id":1457984786,"name":"Rambla Catalunya","lat":41.39442,"lng":2.159091,"wheelchair":false},
+      {"id":1457984771,"name":"Rosselló / FGC","lat":41.394243,"lng":2.158855,"wheelchair":false}
+    ],
+    "FGC:QC": [
+      {"id":2842301500,"name":"NE","lat":41.406426,"lng":2.001971}
+    ],
+    "FGC:RE": [
+      {"id":7110703708,"name":"Duquessa d'Orleans E","lat":41.399122,"lng":2.119396,"wheelchair":true},
+      {"id":7110703707,"name":"Duquessa d'Orleans W","lat":41.39911,"lng":2.119336,"wheelchair":true,"lift":true},
+      {"id":7110703705,"name":"Josep Vicenç Foix","lat":41.398555,"lng":2.118478,"wheelchair":true}
+    ],
+    "FGC:SG": [
+      {"id":10793541452,"name":"NW","lat":41.401172,"lng":2.146836},
+      {"id":6356084186,"name":"Plaça Molina-Balmes NW","lat":41.401486,"lng":2.147379,"wheelchair":true,"lift":true},
+      {"id":12535101702,"name":"Plaça Molina-Balmes SE","lat":41.401391,"lng":2.14753,"wheelchair":false},
+      {"id":5314614660,"name":"Plaça Molina-Via Augusta NE","lat":41.401318,"lng":2.147073,"wheelchair":false},
+      {"id":7850521430,"name":"Plaça Molina-Via Augusta SW","lat":41.401155,"lng":2.146859,"wheelchair":true,"lift":true}
+    ],
+    "FGC:SP": [
+      {"id":5308259396,"name":"NE","lat":41.361112,"lng":2.110218,"wheelchair":false}
+    ],
+    "FGC:SQ": [
+      {"id":13577897716,"name":"N","lat":41.530099,"lng":2.088678,"wheelchair":true}
+    ],
+    "FGC:SR": [
+      {"id":10793625892,"name":"Cardenal de Sentmenat","lat":41.39876,"lng":2.124781,"wheelchair":true},
+      {"id":10793638209,"name":"Via Augusta-Hort de la Vila NW","lat":41.399541,"lng":2.124493,"wheelchair":false},
+      {"id":10793638231,"name":"Via Augusta-Hort de la Vila SE","lat":41.399452,"lng":2.124608,"wheelchair":true,"lift":true},
+      {"id":5308280357,"name":"Via Augusta-Pau Alcover","lat":41.398761,"lng":2.125536,"wheelchair":false}
+    ],
+    "FGC:TB": [
+      {"id":6356669530,"name":"Plaça Kennedy N","lat":41.409997,"lng":2.137097,"wheelchair":true},
+      {"id":6356113187,"name":"Plaça Kennedy S","lat":41.409937,"lng":2.1371,"wheelchair":true,"lift":true}
+    ],
+    "FGC:TR": [
+      {"id":1347204447,"name":"N","lat":41.56055,"lng":2.007607},
+      {"id":1347204529,"name":"NE","lat":41.560253,"lng":2.007851,"wheelchair":true},
+      {"id":1347204601,"name":"S","lat":41.55967,"lng":2.007518}
+    ],
+    "FGC:TT": [
+      {"id":13686846664,"name":"Via Augusta-Doctor Roux NE","lat":41.397856,"lng":2.13059,"wheelchair":true,"lift":true},
+      {"id":10881984669,"name":"Via Augusta-Doctor Roux NW","lat":41.397856,"lng":2.130493,"wheelchair":true},
+      {"id":10881193507,"name":"Via Augusta-Doctor Roux S","lat":41.397684,"lng":2.130494,"wheelchair":false},
+      {"id":12533877244,"name":"Via Augusta-Rosari N","lat":41.397859,"lng":2.131171,"wheelchair":false},
+      {"id":12533877247,"name":"Via Augusta-Rosari SE","lat":41.397685,"lng":2.131169,"wheelchair":false},
+      {"id":10881193508,"name":"Via Augusta-Rosari SW","lat":41.39769,"lng":2.130991,"wheelchair":true,"lift":true}
+    ],
+    "FGC:UN": [
+      {"id":2049475256,"name":"Camí de l'Estació","lat":41.502805,"lng":2.102173},
+      {"id":2981727359,"name":"Carrer de les Alzines","lat":41.503166,"lng":2.102615,"wheelchair":true}
+    ],
+    "FGC:VI": [
+      {"id":5359591635,"name":"Francesc Macià-Sardana","lat":41.72448,"lng":1.834109,"wheelchair":false}
+    ],
+    "FGC:VL": [
+      {"id":1753967972,"name":"NW","lat":41.420292,"lng":2.096822}
+    ],
+    "FGC:VP": [
+      {"id":3672285970,"name":"N","lat":41.563447,"lng":2.019,"wheelchair":true,"lift":true},
+      {"id":3685885320,"name":"SW","lat":41.562986,"lng":2.018748,"wheelchair":true,"lift":true}
+    ],
+    "FGC:VR": [
+      {"id":6095817643,"name":"Avinguda de Vallvidrera","lat":41.408985,"lng":2.111411}
+    ],
+    "FGC:VS": [
+      {"id":12110431956,"name":"Carrer de Queralt","lat":41.414266,"lng":2.105573}
+    ]
+  }
+}

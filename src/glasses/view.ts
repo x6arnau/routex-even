@@ -401,6 +401,7 @@ function transferView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig):
     source: info?.source === 'curated' ? 'curated' : 'TMB',
     ...(realtime && entry && !entry.error ? { updatedAt: entry.fetchedAt } : {}),
     status,
+    ...(state.alightAssumed ? { offCheck: true } : {}),
   };
 }
 
@@ -432,8 +433,20 @@ function exitScreenView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig
     walkM: Math.round(walk.distanceM),
     walkS: Math.round((walk.end - walk.start) / 1000),
     ...(liftAlt ? { liftAlt } : {}),
-    source: exit?.source === 'OSM' ? 'OSM' : 'TMB',
+    source: exitSource(exit, ride),
+    ...(state.alightAssumed ? { offCheck: true } : {}),
   };
+}
+
+/**
+ * S10 credit: the exit's own source; with no exit, where the station's exit data comes from (FGC
+ * stations: the OSM extract, api-contract §7.1; TMB: the TMB access list), so an FGC station OSM
+ * has no entrance for never reads `Fuente: TMB`.
+ */
+export function exitSource(exit: StationExit | null, ride: Leg | undefined): ExitScreenView['source'] {
+  if (exit) return exit.source === 'OSM' ? 'OSM' : 'TMB';
+  const fgc = ride?.agency === 'FGC' || (ride?.to.stationId ?? '').startsWith('FGC:');
+  return fgc ? 'OSM' : 'TMB';
 }
 
 function overviewView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig): OverviewView {

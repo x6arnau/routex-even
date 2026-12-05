@@ -1,0 +1,126 @@
+{
+  "data": [
+    {
+      "id": "OSM:node/312682353",
+      "stationId": "FGC:PE",
+      "name": "Avinguda Paral·lel NW",
+      "location": {
+        "lat": 41.375238,
+        "lon": 2.150191
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/13172070452",
+      "stationId": "FGC:PE",
+      "name": "Avinguda Paral·lel SE",
+      "location": {
+        "lat": 41.375182,
+        "lon": 2.150283
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/9935237017",
+      "stationId": "FGC:PE",
+      "name": "Creu Coberta NE",
+      "location": {
+        "lat": 41.375548,
+        "lon": 2.148766
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/341158187",
+      "stationId": "FGC:PE",
+      "name": "Creu Coberta SW",
+      "location": {
+        "lat": 41.375271,
+        "lon": 2.148302
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/312682352",
+      "stationId": "FGC:PE",
+      "name": "Exposició",
+      "location": {
+        "lat": 41.37481,
+        "lon": 2.150053
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/3387999487",
+      "stationId": "FGC:PE",
+      "name": "Exposició / Gran Via",
+      "location": {
+        "lat": 41.37425,
+        "lon": 2.149359
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/3387999459",
+      "stationId": "FGC:PE",
+      "name": "Exposició / Paral·lel",
+      "location": {
+        "lat": 41.374426,
+        "lon": 2.149813
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/14011269536",
+      "stationId": "FGC:PE",
+      "name": "Gran Via NE",
+      "location": {
+        "lat": 41.374815,
+        "lon": 2.148382
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/14011269529",
+      "stationId": "FGC:PE",
+      "name": "Gran Via SW",
+      "location": {
+        "lat": 41.374627,
+        "lon": 2.148202
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/10120557038",
+      "stationId": "FGC:PE",
+      "name": "Tarragona",
+      "location": {
+        "lat": 41.375776,
+        "lon": 2.149518
+      },
+      "kind": "stairs",
+      "source": "OSM"
+    }
+  ],
+  "source": "osm-exits",
+  "fetchedAt": 1796432718000,
+  "sourceUpdatedAt": 1796432718000
+}

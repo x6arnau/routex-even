@@ -1,0 +1,43 @@
+{
+  "data": [
+    {
+      "id": "OSM:node/5485540701",
+      "stationId": "FGC:GR",
+      "name": "Gal·la Placídia E",
+      "location": {
+        "lat": 41.399836,
+        "lon": 2.152427
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/5308271841",
+      "stationId": "FGC:GR",
+      "name": "Gal·la Placídia W",
+      "location": {
+        "lat": 41.399826,
+        "lon": 2.15214
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/5485540667",
+      "stationId": "FGC:GR",
+      "name": "Via Augusta - Marià Cubí",
+      "location": {
+        "lat": 41.399652,
+        "lon": 2.151863
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    }
+  ],
+  "source": "osm-exits",
+  "fetchedAt": 1796432718000,
+  "sourceUpdatedAt": 1796432718000
+}

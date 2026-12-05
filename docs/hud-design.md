@@ -974,7 +974,7 @@ Totals: 0 image + 7 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIn
 
 **Get-off alert.** Fires once when the train departs the stop before the alighting stop (estimated; at boarding for a one-stop ride). Rebuild with the bordered banner `▼ Bájate en la próxima: Diagonal` (transfer: `▼ Bájate en la próxima · cambia a [L5]`); the flicker plus the border is the attention cue. `foot` becomes `Clic: ya bajé`. At the estimated arrival at the alighting stop the banner text becomes `▼ Bájate aquí: Diagonal` (upgrade). The engine auto-advances 30 s later (`ALIGHT_GRACE_S`) if there is no click. The next screen (S9/S10) is a rebuild anyway, which clears the border.
 
-**Assumed boarding.** When the engine assumed boarding (train left, no click), `foot` reads `¿En el tren? Clic: sí` instead of `Clic: siguiente parada`, and every time carries `~`. The first click (or a stop advance) confirms and restores the normal footer. Menu item 3 within 120 s means "I missed it" → back to S7.
+**Assumed boarding.** When the engine assumed boarding (train left, no click), `foot` reads `¿En el tren? Clic: sí` instead of `Clic: siguiente parada`, and every time carries `~` (the header too: `Lleg. ~18:37`; also for a timetable-only estimate and the get-off check). While menu item 3 can still undo it (`UNDO_BOARD_S`, 120 s) the banner shows the P5 cue `¿No subiste? Menú: Siguiente tren` (`textColor` 4, upgrade). It yields to any other P1–P5 banner (e.g. `Prepárate` raised in the same step on a short ride or on resume, which it would otherwise pre-empt and drop) and comes back for the time left once that one ends. The first click (or a stop advance) confirms, clears the banner and restores the normal footer. Menu item 3 within 120 s means "I missed it" → back to S7 on the next train. (Slice 6; runtime log `assumed-banner=1|0`, HUD scenario `s8-assumed`.)
 
 | Gesture | Result |
 |---|---|
@@ -1044,7 +1044,7 @@ Totals: 0 image + 7 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIn
 
 | Gesture | Result |
 |---|---|
-| Click | "I'm on the platform" → S7 for the next leg. Without a click the engine moves on after max(`TRANSFER_MIN_S` 60 s, 1.2 × transfer leg duration) |
+| Click | "I'm on the platform" → S7 for the next leg. Without a click the engine moves on after max(`TRANSFER_MIN_S` 60 s, 1.2 × transfer leg duration); with no walk leg the `TransferInfo.minTransferS`, else `TRANSFER_DEFAULT_S` 180 s, stands in for the duration |
 | Double-tap | S1 (journey continues) |
 | Swipe down / up | Cycle `detail` cards (guidance / arrival) |
 | Long press | Re-show `Cambia a [L5] → Vall d'Hebron` in the banner + real-time refresh |
@@ -1095,7 +1095,7 @@ y\x  0       64      128     192     256     320     384     448     512   576
 
 Totals: 0 image + 7 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIndex` on every container; capture = `evt`.
 
-**Content.** `title` = `Sal por: {StationExit.name} ({kind})` with `kind` mapped: `stairs` → `escalera`, `escalator` → `escalera mecánica`, `elevator` → `ascensor`, `mixed` → `varias`. `ascensor` is also shown when `accessible = true`. The kind is information only (step-free routing is not in v1). The exit is `Leg.exit` or the engine's pick toward the next walk leg ([navigation engine §13](./navigation-engine.md#13-exit-selection)). `main` = first maneuver of the walk leg (`Luego ↑ C/ de Provença`) + its length and time. `detail` line 1 = `Sigue los carteles de salida`, or, when the chosen exit has no lift but one within 100 m extra walking does, `Ascensor: Provença (+60m)`. `detail` line 2 = `Fuente: TMB` or `Fuente: OSM` (FGC exits come from OSM; `StationExit.name` may then be a ref or a compass point such as `NE`).
+**Content.** `title` = `Sal por: {StationExit.name} ({kind})` with `kind` mapped: `stairs` → `escalera`, `escalator` → `escalera mecánica`, `elevator` → `ascensor`, `mixed` → `varias`. `ascensor` is also shown when `accessible = true` (on the wire that means a lift; an OSM entrance tagged only `wheelchair=yes`, a ramp or level access, is not labelled `ascensor`, api-contract §7.1). The kind is information only (step-free routing is not in v1). The exit is `Leg.exit` or the engine's pick toward the next walk leg ([navigation engine §13](./navigation-engine.md#13-exit-selection)). `main` = first maneuver of the walk leg (`Luego ↑ C/ de Provença`) + its length and time. `detail` line 1 = `Sigue los carteles de salida`, or, when the chosen exit has no lift but one within 100 m extra walking does, `Ascensor: Provença (+60m)`. `detail` line 2 = `Fuente: TMB` or `Fuente: © OSM` (FGC exits come from the OpenStreetMap extract, ODbL; `StationExit.name` may then be a street pair such as `Via Augusta-Doctor Roux NE` (a repeated name carries the door's compass side, never a number that would read as a street number), a ref or a compass point such as `NE`). With no exit data the credit follows the station: `Fuente: © OSM` for an FGC station (its exit data is the OSM extract), `Fuente: TMB` otherwise. A name too long for the line is cut with `...` before the `(ascensor)` label, never the label itself. With the lift preference (settings) the exit is the lift one when it costs at most 100 m more (navigation engine §13).
 
 | Gesture | Result |
 |---|---|
@@ -1106,7 +1106,7 @@ Totals: 0 image + 7 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIn
 
 **Menu:** items 1–5.
 
-**Edge states.** Auto → S4 on a good fix (accuracy ≤ `EXIT_FIX_ACCURACY_M`, 30 m) within `EXIT_RADIUS_M` (80 m) of the exit or the walk leg, or after `EXIT_TIMEOUT_S` (180 s). No exit data → `Sal por cualquier salida`; the walk leg's first maneuver (and an early reroute from the first real fix) does the rest. Next leg is metro at another station (out-of-station change) → S4 walks to it and S6 follows as usual.
+**Edge states.** Auto → S4 on a good fix (accuracy ≤ `EXIT_FIX_ACCURACY_M`, 30 m) within `EXIT_RADIUS_M` (80 m) of the exit or the walk leg, or after `EXIT_TIMEOUT_S` (180 s). Reached without the get-off alert ever showing (the app was paused across the stop, testing A7) → `foot` `¿Ya bajaste? Clic: sí` (the same on S9); the first click confirms. No exit data → `Sal por cualquier salida` (credit `© OSM` on FGC, `TMB` on TMB); the walk leg's first maneuver (and an early reroute from the first real fix) does the rest. Next leg is metro at another station (out-of-station change) → S4 walks to it and S6 follows as usual.
 
 ---
 
@@ -1312,7 +1312,7 @@ There is **one banner slot** (`banner`, row 1) on walk and transit screens. Only
 | 2 | **Route-breaking**: `severe` `ServiceAlert` on a line of a leg not yet done; missed alighting stop; `Otra ruta disponible` (re-plan results, or the departure is lost with no train within 20 min) | S4, S6, S7, S8, S9, S10; S3 item flag `[!]` | Banner `[!] L4: sin servicio · Menú: Recalcular`, `textColor` 4 | Alert ends, re-plan done, or 30 s after first shown (then `[!]` stays in `hdr`) |
 | 3 | **Only just / run / missed** (engine §14): `Vas justo · tren en 3min`, `Corre para llegar · tren en 2min`, `Lo pierdes · siguiente 22:14` | S6, S9 (real-time); S4 on a walk to a station (scheduled, with `~`) | Banner, `textColor` 4; `missed` shows 6 s, then the default card with the retargeted train | Departure passes, status back to `ok`, or menu 3 |
 | 4 | **Off route / rerouting / turn around / reroute failed**: `Fuera de ruta`, `Recalculando...`, `Da la vuelta`, `Sin ruta nueva · sigue la flecha` (`Recalculando en {n}s` for 3 s after a too-early menu Reroute) | S4 (S6 never: no off-route while approaching the entrance, engine §8.1) | Banner `textColor` 4; `instr` dims to 2 with the direct-bearing arrow (off route / rerouting / failed); U-turn arrow (turn around) | New route received / back on route / turned (driven by the engine state, `route-banner=<key>` log) |
-| 5 | **Guidance cues**: maneuver `near` stage (full instruction), `approach` (`Entra por: Rambla (escalera mecánica)` for 4 s), get-ready hint on S8 (`Prepárate · bajas en 2 paradas`) | S4, S6, S8 | Banner `textColor` 3–4, upgrade only; maneuver `prepare`/`now` stages live in `instr` + `arrow`, not the banner | Stage passes / 4 s |
+| 5 | **Guidance cues**: maneuver `near` stage (full instruction), `approach` (`Entra por: Rambla (escalera mecánica)` for 4 s), get-ready hint on S8 (`Prepárate · bajas en 2 paradas`), assumed boarding on S8 (`¿No subiste? Menú: Siguiente tren`) | S4, S6, S8 | Banner `textColor` 3–4, upgrade only; maneuver `prepare`/`now` stages live in `instr` + `arrow`, not the banner | Stage passes / 4 s; the assumed-boarding cue when the undo window (120 s) ends, a click or a stop advance confirms, or menu 3 undoes |
 | 6 | **Info service alert**: `warning` or `info` severity on a remaining line, or `severe` on a line not on the remaining route | All navigation screens, S1 `info`, S3 `detail` | Banner `[!] L5: frecuencia reducida`, `textColor` 3 (`warning`) or 2 (`info`), for 8 s; then `[!]` in `hdr` | Alert ends |
 | 7 | **Data health**: weak/lost GPS, offline, stale real-time, `Ruta reanudada`, `Ruta reanudada · comprueba la parada` | All navigation screens | Banner `textColor` 2 (4 s for `Ruta reanudada`), dimmed values, `~` | Condition ends |
 
@@ -1620,6 +1620,7 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | Key | ES | EN |
 |---|---|---|
 | `alert.getReady` | Prepárate · bajas en {n} paradas | Get ready · off in {n} stops |
+| `alert.assumedBoarding` | ¿No subiste? Menú: Siguiente tren | Not on it? Menu: Next train |
 | `alert.getOffNext` | ▼ Bájate en la próxima: {stop} | ▼ Get off at the next stop: {stop} |
 | `alert.getOffNextTransfer` | ▼ Bájate en la próxima · cambia a {badge} | ▼ Get off next · change to {badge} |
 | `alert.getOffHere` | ▼ Bájate aquí: {stop} | ▼ Get off here: {stop} |

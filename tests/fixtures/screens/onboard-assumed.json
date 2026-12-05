@@ -1,0 +1,33 @@
+{
+  "id": "onboard-assumed",
+  "title": "S8 Boarding assumed, undo offered (engine)",
+  "state": "ON_BOARD",
+  "view": {
+    "now": 1796404530000,
+    "eta": 1796405832000,
+    "place": "Basílica de la Sagrada Família",
+    "banner": null,
+    "card": 0,
+    "screen": "onBoard",
+    "line": "L3",
+    "nextStop": "Poble Sec",
+    "stopsRemaining": 7,
+    "alightStop": "Diagonal",
+    "alightAt": 1796405160000,
+    "progress": {
+      "stops": 8,
+      "position": 0.13
+    },
+    "remainingStops": [
+      "Poble Sec",
+      "Paral·lel",
+      "Drassanes",
+      "Liceu",
+      "Catalunya",
+      "Passeig de Gràcia",
+      "Diagonal"
+    ],
+    "thenChange": "L5",
+    "assumed": true
+  }
+}

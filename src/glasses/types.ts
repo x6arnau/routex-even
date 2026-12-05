@@ -289,6 +289,8 @@ export interface TransferView extends TransitBase {
   updatedAt?: EpochMs;
   status: DepartureStatus;
   nextAt?: EpochMs;
+  /** Reached without the get-off alert showing (testing A7): foot asks `¿Ya bajaste? Clic: sí`. */
+  offCheck?: boolean;
 }
 
 export interface ExitScreenView extends TransitBase {
@@ -300,6 +302,8 @@ export interface ExitScreenView extends TransitBase {
   walkS: number;
   liftAlt?: { name: string; extraM: number };
   source: 'TMB' | 'OSM';
+  /** Reached without the get-off alert showing (testing A7): foot asks `¿Ya bajaste? Clic: sí`. */
+  offCheck?: boolean;
 }
 
 export interface ArrivedView extends ViewBase {

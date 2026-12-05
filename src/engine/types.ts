@@ -220,6 +220,12 @@ export interface StationData {
   transfers?: TransferInfo[];
 }
 
+/** User preferences the engine reads (settings `routex.settings`; slice 8 adds the phone UI). */
+export interface JourneyPrefs {
+  /** Prefer an entrance / exit with a lift (navigation-engine §9.2, §13). Default off. Information only, not step-free routing. */
+  preferLift?: boolean;
+}
+
 export interface JourneyState {
   v: 1;
   name: JourneyStateName;
@@ -265,6 +271,30 @@ export interface JourneyState {
   exitingStartedAt?: number;
   entrance?: StationExit | null;
   exit?: StationExit | null;
+  /** §9.2 step 3: the entrance a `fetchWalk(user → access)` was requested for (once per entrance) and its request id. */
+  entranceWalk?: { id: string; req: number };
+  /**
+   * §11.4 / §13 step 5: the egress `fetchWalk(exit → walk target)` of walk leg `legIndex`, the exit
+   * it starts from (null = the station point) and its request id; `applied` once its route replaced
+   * the leg. A request that failed (no longer pending, not applied) does not count: it is asked again.
+   */
+  egressWalk?: { legIndex: number; exitId: string | null; req: number; applied?: true };
+  /** §10.1 time heuristic: first good fix of the current run within UNDERGROUND_RADIUS_M of the entrance (AT_STATION). */
+  nearEntranceSince?: number;
+  /**
+   * §10.1 underground rule: first sign of going underground after the last good fix in AT_STATION
+   * (a degraded fix, or one rejected for accuracy). Cleared by a good fix.
+   */
+  undergroundSignAt?: number;
+  /** WAITING reached by the #16 heuristic (no click): a good fix back on the street undoes it (#16b). */
+  waitingBy?: 'gps' | 'time';
+  /**
+   * TRANSFER / EXITING reached without the get-off alert ever showing (the app was paused across
+   * it, testing A7): the HUD asks `¿Ya bajaste? Clic: sí`; the first click confirms.
+   */
+  alightAssumed?: boolean;
+  /** Preferences given with routeChosen. */
+  prefs?: JourneyPrefs;
   stations: Record<string, StationData>;
   /** Realtime arrivals by realtime key (`realtimeKey`). */
   arrivals: Record<string, ArrivalsEntry>;
@@ -288,7 +318,12 @@ export interface JourneyState {
   walkReq?: Record<string, number>;
 }
 
-export type LocationMode = 'off' | 'oneShot' | 'high' | 'medium';
+/**
+ * `high` WALK / EXITING (1 s, 5 m filter); `station` AT_STATION (1 s, no distance filter: a phone
+ * standing still above ground keeps reporting, so silence near the door means underground, §10.1);
+ * `medium` WAITING / ON_BOARD / TRANSFER.
+ */
+export type LocationMode = 'off' | 'oneShot' | 'high' | 'station' | 'medium';
 
 /** Where a realtime poll goes. The runner turns it into the provider's StationRef. */
 export interface RealtimeStation {
@@ -308,7 +343,7 @@ export type EngineEvent =
   | { type: 'destinationSelected'; now: number; place: Place; useCached?: boolean }
   | { type: 'planResult'; now: number; requestId: number; itineraries: Itinerary[]; source?: Itinerary['planner'] | 'merged' }
   | { type: 'planError'; now: number; requestId: number; code: string }
-  | { type: 'routeChosen'; now: number; itineraryId: string }
+  | { type: 'routeChosen'; now: number; itineraryId: string; prefs?: JourneyPrefs }
   /** `source`: the envelope's (`derived` = the client-side third tier; the HUD marks it `~`). */
   | { type: 'walkResult'; now: number; requestId: number; legIndex: number; route: WalkRoute; source?: DataSource }
   | { type: 'walkError'; now: number; requestId: number; code: string }
@@ -360,6 +395,10 @@ export type EngineAlertKind =
   | 'approach'
   | 'get_ready'
   | 'get_off_next'
+  /** #18 boarding assumed (target train left, no click): data.undoS = seconds menu item 3 can undo it. */
+  | 'boarded_assumed'
+  /** #16 AT_STATION → WAITING without a click: data.by = gps (fixes lost / degraded near the entrance) | time. */
+  | 'underground'
   | 'transfer'
   | 'plan_failed'
   | 'arrived'

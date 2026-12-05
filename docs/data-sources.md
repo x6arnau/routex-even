@@ -56,7 +56,7 @@ This file lists every external service Routex v1 (walking + metro) uses, which r
 | FGC metro scheduled times | Itinerary leg times (planner) | Fallback | WebView (from the active itinerary) | none | `RealtimeProvider` |
 | TMB station exits (accesses) | TMB Transit `accessos`, `accessos/fisics` | Primary | Worker (refresh job) | `GET /stations/:stationId/exits` | `StationProvider` |
 | TMB station exits (accesses) | TMB Static GTFS entrances (`location_type=2`) | Fallback | Build/refresh job | `GET /stations/:stationId/exits` | `StationProvider` |
-| FGC station exits | OSM `railway=subway_entrance` extract | Primary (only source) | Build-time job | `GET /stations/:stationId/exits` | `StationProvider` |
+| FGC station exits | OSM entrance extract (`server/data/osm-exits.json`, one Overpass query at build time) | Primary (only source) | Build-time script (`npm run data:osm`) | `GET /stations/:stationId/exits` | `StationProvider` |
 | Transfers inside stations | TMB Transit `corresp` | Primary | Worker (refresh job) | `GET /stations/:stationId/transfers` | `StationProvider` |
 | Station and line index | TMB Transit + TMB Static GTFS; FGC GTFS | Primary | Build/refresh job | `GET /stations/...` | `StationProvider` |
 | Service alerts, TMB metro | ATM / T-mobilitat GTFS-RT alerts | Primary (coverage is an open check) | Worker | `GET /alerts?lines=` | `AlertsProvider` |
@@ -68,7 +68,7 @@ This file lists every external service Routex v1 (walking + metro) uses, which r
 | Minimap and overview tiles | ICGC ContextMaps vector tiles | Primary | **WebView** (direct) | none | `map/tiles.ts` |
 | Minimap and overview tiles | OpenFreeMap | Fallback | **WebView** (direct) | none | `map/tiles.ts` |
 
-Not used in v1: TMB iBus, FGC vehicle positions, ATM trip updates, OpenRouteService (keyed backup), Overpass (never at runtime).
+Not used in v1: TMB iBus, FGC vehicle positions, ATM trip updates, OpenRouteService (keyed backup), Overpass at runtime (it is used once per build of the FGC exit extract, [below](#osm-subway-entrance-extract-fgc-exits)).
 
 ---
 
@@ -278,35 +278,28 @@ Mapping to `ServiceAlert` uses standard GTFS-RT alert fields (header text, descr
 
 ## OSM subway-entrance extract (FGC exits)
 
-FGC publishes no entrances (see above). Routex builds FGC exits from OpenStreetMap at build time. Overpass is never called at runtime.
+FGC publishes no entrances (see above). Routex builds FGC exits from OpenStreetMap **at build time** with **one Overpass API query** per run (`npm run data:osm`, `scripts/data/build-osm-exits.ts`). ADR-005 bans Overpass at runtime only; the Worker and the app never call it. Implemented in slice 6.
 
 | Item | Detail | Status | Source |
 |---|---|---|---|
-| Input | Geofabrik Catalunya extract `https://download.geofabrik.de/europe/spain/cataluna-latest.osm.pbf` (redirects to a dated file; 275,221,602 bytes on 2026-12-04) | Verified (probe) | <https://download.geofabrik.de/europe/spain.html> |
-| Tags | `railway=subway_entrance` (optional `name`, `ref`, `wheelchair`); also take `railway=train_station_entrance` | Verified (wiki; OpenMapTiles mapping) | <https://wiki.openstreetmap.org/wiki/Tag:railway=subway_entrance>; `train_station_entrance`: <https://github.com/openmaptiles/openmaptiles/blob/master/layers/poi/mapping.yaml> |
-| Tool | `osmium` (osmium-tool) | Design | <https://osmcode.org/osmium-tool/> |
-| Output | Static GeoJSON of entrances, matched to FGC stations, served by the Worker via `GET /stations/:stationId/exits` (`source: 'OSM'`) | Design | — |
-| Refresh | Monthly, or when an FGC station changes | Design | — |
-| Licence | ODbL. Credit "© OpenStreetMap contributors" | Verified | <https://osmfoundation.org/wiki/Licence/Attribution_Guidelines> |
+| Input | One POST to `https://overpass-api.de/api/interpreter` (`--endpoint` for another public instance): `railway=subway_entrance` / `railway=train_station_entrance` nodes and `highway=elevator` nodes within 200 m of every FGC station of `server/data/stations.json` (100 stations, every line), plus the `entrance=*` nodes of station buildings (`building=train_station`, `railway=station`, `public_transport=station` ways within 150 m). The raw answer is kept in `.cache/osm/overpass.json` (gitignored); `--offline` rebuilds from it | Implemented | <https://wiki.openstreetmap.org/wiki/Tag:railway=subway_entrance> |
+| Usage policy | One request per run, run by hand when the data needs a refresh (never in CI), custom `User-Agent: Routex/0.1 build-osm-exits (+https://github.com/x6arnau/routex-even)`, **no retry loop**: on 429 / 504 / "at capacity" the script stops; run it again later. The query takes ~1 min on the server | Implemented | <https://dev.overpass-api.de/overpass-doc/en/preface/commons.html> |
+| Transform | `server/lib/osm-exits.ts` (pure, unit-tested on the recorded sample `tests/fixtures/osm/overpass-sample.json`): each entrance goes to the nearest FGC station within 200 m and to every other one within 100 m and at most 40 m farther (interchange complexes share accesses, e.g. Pl. Molina / Sant Gervasi); entrances whose `operator`/`network` names TMB and not FGC are skipped (interchanges); name = `name` unless it only repeats the station name, else `ref`, else `addr:street`, else the compass point from the station (`NE`); names repeated within a station are told apart by each door's compass point (`Via Augusta-Doctor Roux NE` / `… SW`), never a number; lift = `elevator=yes`, `highway=elevator` on the node, or a street-level lift node (not `indoor=yes` / `location=underground`, not itself an entrance) within 20 m of an entrance not tagged `wheelchair=no`; `conveying=*` → escalator, otherwise stairs (assumption); `wheelchair` is kept in the file, but on the wire `accessible: true` only for a lift entrance (`wheelchair=yes` alone = step-free, not a lift), `false` for `no`/`limited` | Implemented | — |
+| Output | `server/data/osm-exits.json`, compact: `{ meta, byStation: { "FGC:GR": [{ id, name, lat, lng, wheelchair?, lift?, escalator? }] } }`, 6-decimal coordinates; `meta.osmBase` = the OSM data date (envelope `sourceUpdatedAt`). Bundled with the Worker and served by `server/providers/fgc-exits.ts` through `GET /stations/FGC:<id>/exits` (`source: 'osm-exits'`, items `source: 'OSM'`) | Implemented | — |
+| Coverage (build of 2026-12-05, OSM base 2026-12-05T01:05Z; rebuilt `--offline` from the same answer after the slice 6 review) | 130 exits. **v1 lines (L6, L7, L8, L12): 22 of 24 stations (92 %)**; missing Sant Boi, Molí Nou - Ciutat Cooperativa (no entrance mapped in OSM). Pl. Molina was missing only because each entrance went to its single nearest station: its five accesses lie 50–73 m from it and slightly nearer Sant Gervasi; it now shares them. All 100 FGC stations (S / R lines included): 47 (47 %); the rest are suburban and rural stops with no mapped entrance. Stations without exits answer `data: []` and S10 shows "Sal por cualquier salida" with `Fuente: © OSM` | Verified (build output) | — |
+| Safety checks | The script refuses an answer whose `remark` reports an Overpass runtime error (query timeout / out of memory come back as HTTP 200 with partial `elements`) or that has no elements, and does not overwrite `osm-exits.json` when the new extract's v1 coverage is below 80 % or it lost more than 20 % of the current file's stations with exits (`--force` overrides; `overpassProblem` / `coverageRegression`, unit-tested) | Implemented | <https://dev.overpass-api.de/overpass-doc/en/preface/commons.html> |
+| Known limitation | Untagged metro accesses next to an FGC station (no `operator` / `network`) cannot be told from FGC ones: at Pl. Espanya `Creu Coberta`, `Tarragona` and `Avinguda Paral·lel` look like TMB L1/L3 Espanya accesses. Filtering them by TMB access names would need the TMB access list at build time (it is fetched at runtime with the app key only); not done. They are real entrances to the same underground complex, so S6/S10 still point at a door into the station | Assumption | — |
+| Refresh | By hand, monthly or when an FGC station changes; review the diff of `osm-exits.json` | Design | — |
+| Licence | ODbL 1.0. Credit "© OpenStreetMap contributors" (NOTICE; S10 `Fuente: © OSM`; envelope `source: 'osm-exits'`, [API contract §2.13](./api-contract.md#213-attribution)). `osm-exits.json` is a derived database: if distributed publicly, under ODbL | Verified | <https://osmfoundation.org/wiki/Licence/Attribution_Guidelines> |
 | Runtime alternative | OpenFreeMap z14 `poi` layer has class `entrance` (subway entrances) in central Barcelona; ICGC tiles have none. Not used in v1 (tiles are ~1.3 MB decoded) | Verified (probe) | <https://github.com/openmaptiles/openmaptiles/blob/master/layers/poi/mapping.yaml> |
 
-Build steps (developer machine, not CI-critical):
-
 ```bash
-# 1. Download the Catalunya extract (~275 MB) into its own empty folder
-curl -L -o osm/cataluna-latest.osm.pbf \
-  https://download.geofabrik.de/europe/spain/cataluna-latest.osm.pbf
-
-# 2. Keep only entrance nodes
-osmium tags-filter osm/cataluna-latest.osm.pbf \
-  n/railway=subway_entrance,train_station_entrance \
-  -o osm/entrances.osm.pbf --overwrite
-
-# 3. Export to GeoJSON
-osmium export osm/entrances.osm.pbf -o osm/entrances.geojson --overwrite
+npm run data:osm                    # one Overpass request → server/data/osm-exits.json + coverage report
+npm run data:osm -- --offline       # rebuild from .cache/osm/overpass.json (no network)
+npm run data:osm -- --print-query   # the Overpass QL only
 ```
 
-Matching (assumption, to refine in implementation): assign each entrance to the nearest FGC L6/L7/L8/L12 station from the FGC static GTFS within 150 m (tunable; see [API contract §9](./api-contract.md#9-station-identifier-mapping)), prefer entrances whose `name`/`operator` mentions FGC, and keep a hand-edited override file for interchange stations shared with TMB (e.g. Catalunya, Espanya, Diagonal/Provença). `kind` defaults to `mixed`; `accessible` comes from `wheelchair=yes|no` when present. The extract also contains TMB entrances, which can fill gaps in `accessos` data.
+The Geofabrik PBF + `osmium` pipeline of the original design (a 275 MB download for ~150 nodes) was replaced by this single query. The extract covers FGC stations only: the TMB fallback to OSM when Transit `accessos` fails (API contract §7.1) is not implemented; TMB keeps its 30-day last-good copy.
 
 ---
 

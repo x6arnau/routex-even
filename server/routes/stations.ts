@@ -1,11 +1,12 @@
 // GET /v1/stations/:stationId/exits and /transfers (api-contract §7).
 // TMB: Transit accessos/fisics and corresp, cached 7 d with a 30 d last-good copy.
-// FGC: exits are [] until the OSM extract lands (slice 6); transfers come from the curated table.
+// FGC: exits from the bundled OSM extract (server/data/osm-exits.json, ODbL; providers/fgc-exits.ts);
+// transfers come from the curated table.
 import type { Hono } from 'hono';
 import { V1_LINE_NAMES } from '../../shared/lines';
 import type { ApiEnvelope, StationExit, StationId, TransferInfo } from '../../shared/types';
 import { cached, TTL, type CachedResult, type CacheStore } from '../lib/cache';
-import { curatedFile, stationIndex } from '../lib/data';
+import { curatedFile, osmExitsFile, stationIndex } from '../lib/data';
 import { envelopeResponse } from '../lib/envelope';
 import { notFound } from '../lib/errors';
 import type { RequestLog } from '../lib/log';
@@ -13,6 +14,8 @@ import { limit, route } from '../lib/middleware';
 import type { StationIndex } from '../lib/station-index';
 import { parseStationId } from '../lib/validate';
 import { composeTransfers, type CuratedFile } from '../lib/transfers';
+import type { OsmExitsFile } from '../lib/osm-exits';
+import { fgcExits } from '../providers/fgc-exits';
 import { fetchTmbExits, fetchTmbTransfers } from '../providers/tmb-transit';
 import type { AppEnv, Env } from '../types';
 
@@ -25,10 +28,13 @@ export async function getStationExits(
   log?: RequestLog,
   index: StationIndex = stationIndex,
   store?: CacheStore,
+  osm: OsmExitsFile = osmExitsFile,
 ): Promise<CachedResult<StationExit[]>> {
   if (stationId.startsWith('FGC:')) {
-    const builtAt = index.fgcBuiltAt();
-    return { envelope: { data: [], source: 'osm-exits', fetchedAt: Date.now(), ...(builtAt ? { sourceUpdatedAt: builtAt } : {}) }, cache: 'BYPASS' };
+    // Bundled static data: no upstream, no cache entry (BYPASS).
+    const r = fgcExits(stationId, osm);
+    const updated = r.sourceUpdatedAt ?? index.fgcBuiltAt();
+    return { envelope: { data: r.exits, source: 'osm-exits', fetchedAt: Date.now(), ...(updated !== undefined ? { sourceUpdatedAt: updated } : {}) }, cache: 'BYPASS' };
   }
   return cached<StationExit[]>({
     route: 'exits',

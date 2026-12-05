@@ -210,7 +210,7 @@ apps/routex/
 │   │   ├── storage.ts            typed localStorage wrapper, key registry, schema versions, safe writes
 │   │   ├── journey-store.ts      active journey: command dispatch, subscribe, persist, restore (≤4 h)
 │   │   ├── places.ts             saved places and recents
-│   │   └── settings.ts           user settings
+│   │   └── settings.ts           user settings (slice 6: `preferLift`, passed to the engine with routeChosen; the phone screen is slice 8)
 │   ├── location/
 │   │   ├── types.ts              LocationSource {start, stop, once, onFix, pump?}, LocationContext
 │   │   ├── location.ts           SDK getAppLocation / startAppLocationUpdates wrapper: try/catch + own timeout per call
@@ -236,7 +236,8 @@ apps/routex/
 │   ├── data/
 │   │   ├── stations.json         station index (TMB Transit + FGC GTFS), built by scripts/data/*
 │   │   ├── fgc-patterns.json     FGC ordered stop sequences per route (all lines) + trip-id key table, built by scripts/data/build-fgc-index.ts
-│   │   └── transfers.json        curated interchanges (hand-edited)
+│   │   ├── transfers.json        curated interchanges (hand-edited)
+│   │   └── osm-exits.json        FGC station entrances from OpenStreetMap (ODbL), ONE Overpass query at build time by scripts/data/build-osm-exits.ts (slice 6)
 │   ├── routes/
 │   │   ├── plan.ts               GET /plan
 │   │   ├── walk.ts               GET /walk
@@ -252,7 +253,7 @@ apps/routex/
 │   │   ├── tmb-imetro.ts         TMB iMetro → Arrival[]
 │   │   ├── tmb-transit.ts        TMB transit: accessos, fisics, corresp → StationExit[], TransferInfo[]
 │   │   ├── fgc-gtfsrt.ts         FGC GTFS-RT trip updates → compact snapshot (inferred lines, headsigns) → Arrival[]; alerts in slice 10
-│   │   ├── fgc-exits.ts          FGC exits from the build-time OSM extract (proposed)
+│   │   ├── fgc-exits.ts          FGC exits from the bundled OSM extract (server/data/osm-exits.json; no network at runtime)
 │   │   ├── atm-alerts.ts         ATM / T-mobilitat GTFS-RT alerts
 │   │   └── photon.ts             Photon POI search
 │   └── lib/
@@ -267,6 +268,7 @@ apps/routex/
 │       ├── station-index.ts, data.ts   station index types and the bundled JSON
 │       ├── itineraries.ts        itinerary ids, ranking, entrance/exit attachment
 │       ├── transfers.ts          curated table expansion and merge
+│       ├── osm-exits.ts          OSM extract: Overpass query, pure transform (names, lifts, wheelchair), file format → StationExit[]
 │       ├── gtfs-rt.ts            hand-written GTFS-RT protobuf reader + PHP-prefix sanitizer + fixture trimming
 │       ├── snapshot.ts           shared FGC ODS snapshots: URL resolution, single fetch in flight, quota guard, last-good
 │       ├── fgc-lines.ts          FGC line inference (stop-sequence patterns, end anchoring, trip-id key, D6 rule)
@@ -274,7 +276,7 @@ apps/routex/
 ├── scripts/
 │   ├── check-bundle.ts, check-prod-bundle.ts, check-app-json.ts   build guards (dev code / secrets / local Worker URL in dist; manifest rules, Worker placeholder, workers.dev cache warning)
 │   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios; `--realtime` records iMetro, the FGC feed and the `rt` plan sets; `--walk` / `--transitous` record the FOSSGIS routers and Transitous (≥ 1.1 s apart, Routex User-Agent, no keys)
-│   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts, fgc-coverage.ts (manual live probe of FGC line coverage)
+│   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts, fgc-coverage.ts (manual live probe of FGC line coverage), build-osm-exits.ts (one Overpass query → osm-exits.json)
 │   └── lib/                      dev-vars.ts (reads .dev.vars, redacts), scrub.ts
 └── tests/                        unit/ (engine, HUD, client), worker/ (adapters, routes, cache; recorded fixtures), hud/ (simulator), fixtures/
 ```
@@ -484,7 +486,7 @@ Key points:
 
 ### 5.3 Walking update tick
 
-Location: `startAppLocationUpdates({ accuracy: High, intervalMs: 1000, distanceFilter: 5 })`. Each fix and each 1 s timer tick feed the engine.
+Location: `startAppLocationUpdates({ accuracy: High, intervalMs: 1000, distanceFilter: 5 })` (`distanceFilter: 0` in `AT_STATION`, section 8.1). Each fix and each 1 s timer tick feed the engine.
 
 ```mermaid
 sequenceDiagram
@@ -687,7 +689,7 @@ All values are JSON with a schema version field (`v`). `store/storage.ts` is the
 | `routex.activeJourney` | `journey-store.ts` | `v`, `startedAt`, `savedAt`, chosen `Itinerary` (geometry as polyline6), engine state + leg/step/stop indices, delay offset, fetched `WalkRoute`s, chosen entrance/exit, last known fix | Every state transition; walking progress at most every 10 s; on `FOREGROUND_EXIT` and `SYSTEM_EXIT` | < 300 KB |
 | `routex.places` | `places.ts` | Home, Work, up to 8 favourites (`Place` + label) | On change | small |
 | `routex.recents` | `places.ts` | Last 10 destinations (most recent first, deduplicated within ~50 m) | When a journey starts | small |
-| `routex.settings` | `settings.ts` | Language, compass opt-in, minimap on/off, keep-awake; dev mock-GPS settings (dev builds only) | On change | small |
+| `routex.settings` | `settings.ts` | Language, compass opt-in, minimap on/off, keep-awake, lift preference `preferLift` (slice 6, read at routeChosen); dev mock-GPS settings (dev builds only) | On change | small |
 | `routex.tileCache` | `map/tiles.ts` | Tile-cache metadata: schema, source, count, approximate bytes, last prune time (no tile data) | After cache writes / prunes | small |
 
 - **Why localStorage:** it survives suspend, kill and app updates and is cleared on uninstall (monorepo guide). Phone UI and HUD share the same WebView, so both see the same values.
@@ -746,7 +748,8 @@ On boot, after the bridge is ready and the first frame is drawn:
 |---|---|
 | IDLE / PLANNING | One-shot `getAppLocation({ accuracy: Medium, timeoutMs })` for planning; no stream |
 | READY | One-shot (stream starts on `routeChosen`) |
-| WALK / REROUTING / AT_STATION / EXITING | Stream: `accuracy: High, intervalMs: 1000, distanceFilter: 5` |
+| WALK / REROUTING / EXITING | Stream: `accuracy: High, intervalMs: 1000, distanceFilter: 5` (`high`) |
+| AT_STATION | Stream: `accuracy: High, intervalMs: 1000, distanceFilter: 0` (`station`: a phone standing still above ground keeps reporting, so the navigation-engine §10.1 underground rule only sees silence or degraded fixes once the user has gone down) |
 | WAITING / ON_BOARD / TRANSFER | Stream: `accuracy: Medium`, `intervalMs: 5000` (`LOCATION_UNDERGROUND_INTERVAL_S`; mostly underground; only used to detect surfacing) |
 | PAUSED | One-shot attempt, then stream per the restored phase |
 
@@ -972,6 +975,7 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified; the header was 11
 | `fixtures:record` | `tsx scripts/record-fixtures.ts` (`-- --realtime`: iMetro + FGC GTFS-RT + the `rt` plan sets only; `-- --goldens-only`) | Re-record TMB fixtures and goldens (needs `.dev.vars`) |
 | `data:tmb` / `data:fgc` | `tsx scripts/data/build-tmb-stations.ts` / `build-fgc-index.ts` | Rebuild `server/data/*.json` |
 | `data:fgc-coverage` | `tsx scripts/data/fgc-coverage.ts` | Manual live probe of FGC GTFS-RT line coverage (2 ODS requests; refuses below 20 % quota without `--force`) |
+| `data:osm` | `tsx scripts/data/build-osm-exits.ts` | Rebuild `server/data/osm-exits.json` with ONE Overpass query (`--offline` from `.cache/osm/overpass.json`, `--print-query`); prints the FGC exit coverage |
 | `check:app-json` | `tsx scripts/check-app-json.ts` | Manifest rules; fails while the Worker origin is `REPLACE_ME` |
 | `deploy:worker` | `wrangler deploy` | Production Worker (secrets via `wrangler secret put`) |
 

@@ -38,7 +38,7 @@ function detailCard(view: OnBoardView, lang: Lang, mark: string): string[] {
   const cards: string[][] = [
     [getOffAt, change || exit],
     [view.remainingStops.join(' · ')],
-    [t(lang, 'walk.arrival', { 'hh:mm': { clock: view.eta }, place: view.place })],
+    [t(lang, 'walk.arrival', { 'hh:mm': `${mark}${formatClock(view.eta)}`, place: view.place })],
   ];
   return cards[((view.card % cards.length) + cards.length) % cards.length];
 }
@@ -61,6 +61,7 @@ export function renderOnBoard(view: OnBoardView, lang: Lang): HudRenderState {
       now: view.now,
       lines: [view.line],
       eta: view.eta,
+      ...(estimated ? { estimated: true } : {}),
       alertFlag: view.alertFlag,
       banner,
       title: t(lang, 'onboard.next', { stop: view.nextStop }),
@@ -136,8 +137,17 @@ export function VARIANTS(): ScreenVariant<OnBoardView>[] {
     },
     {
       name: 'assumed',
-      title: 'S8 On board: boarding assumed',
-      view: { ...BASE, now: madrid(18, 16), nextStop: 'Poble Sec', stopsRemaining: 7, progress: { stops: L3.length, position: 0.3 }, remainingStops: [...L3.slice(1)], assumed: true },
+      title: 'S8 On board: boarding assumed (undo banner)',
+      view: {
+        ...BASE,
+        now: madrid(18, 16),
+        nextStop: 'Poble Sec',
+        stopsRemaining: 7,
+        progress: { stops: L3.length, position: 0.3 },
+        remainingStops: [...L3.slice(1)],
+        assumed: true,
+        banner: { msg: msg('alert.assumedBoarding'), color: 4 },
+      },
     },
     {
       name: 'long',

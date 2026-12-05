@@ -11,7 +11,7 @@ import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import { decodeGeom } from '../engine/geo';
 import { initialState, legAt, step } from '../engine/journey';
 import { rideEstimate, rideOffsets } from '../engine/timing';
-import type { Effect, EngineEvent, JourneyState, JourneyStateName, LocationMode, RealtimeStation } from '../engine/types';
+import type { Effect, EngineEvent, JourneyPrefs, JourneyState, JourneyStateName, LocationMode, RealtimeStation } from '../engine/types';
 import { buildView, initialUi, type HudPage, type HudUi } from '../glasses/view';
 import type { HudScreenView } from '../glasses/types';
 import { MockGps } from '../location/mock-gps';
@@ -27,6 +27,8 @@ export interface Checkpoint {
   id: string;
   title: string;
   test(state: JourneyState, cfg: EngineConfig): boolean;
+  /** The replayed user never clicks on S7: boarding is assumed when the train leaves (#18). */
+  noBoardClick?: boolean;
 }
 
 const STATE_NAMES: readonly JourneyStateName[] = [
@@ -50,6 +52,12 @@ export const CHECKPOINTS: readonly Checkpoint[] = [
   { id: 'approach', title: 'S6 Approach Espanya (engine)', test: (s) => s.name === 'AT_STATION' },
   { id: 'approach-entrance', title: 'S6 At the entrance (engine)', test: (s) => s.name === 'AT_STATION' && walked(s) >= legLength(s) - 40 },
   { id: 'platform-l3', title: 'S7 Platform L3 (engine)', test: (s) => s.name === 'WAITING' && s.legIndex === 1 },
+  {
+    id: 'onboard-assumed',
+    title: 'S8 Boarding assumed, undo offered (engine)',
+    test: (s) => s.name === 'ON_BOARD' && s.legIndex === 1 && s.ride?.boarded === 'assumed',
+    noBoardClick: true,
+  },
   {
     id: 'onboard-l3',
     title: 'S8 On board L3 (engine)',
@@ -78,6 +86,8 @@ export function findCheckpoint(id: string): Checkpoint | undefined {
 
 export interface ReplayOptions {
   cfg?: EngineConfig;
+  /** routeChosen preferences (dev `preferLift=1`). */
+  prefs?: JourneyPrefs;
   seed?: number;
   /** Fake seconds after the start before giving up. */
   maxSeconds?: number;
@@ -115,6 +125,7 @@ export function replayScenario(data: FixtureData, checkpointId: string, options:
 
   const setMode = (mode: LocationMode) => {
     if (mode === 'high') void mock.start({ accuracy: 'high', intervalMs: 1000, distanceFilterM: 5 });
+    else if (mode === 'station') void mock.start({ accuracy: 'high', intervalMs: 1000, distanceFilterM: 0 });
     else if (mode === 'medium') void mock.start({ accuracy: 'medium', intervalMs: cfg.LOCATION_UNDERGROUND_INTERVAL_S * 1000, distanceFilterM: 10 });
     else void mock.stop();
     if (mode === 'oneShot') {
@@ -192,7 +203,7 @@ export function replayScenario(data: FixtureData, checkpointId: string, options:
   if (!reached) fire({ type: 'destinationSelected', now, place: scenario.destination });
   now += 5_000;
   const pick = state.options?.[scenario.option ?? 0] ?? state.options?.[0];
-  if (!reached && state.name === 'READY' && pick) fire({ type: 'routeChosen', now, itineraryId: pick.id });
+  if (!reached && state.name === 'READY' && pick) fire({ type: 'routeChosen', now, itineraryId: pick.id, ...(options.prefs ? { prefs: options.prefs } : {}) });
 
   const maxSeconds = options.maxSeconds ?? 3 * 3600;
   let atEntranceSince: number | null = null;
@@ -221,7 +232,7 @@ export function replayScenario(data: FixtureData, checkpointId: string, options:
         atEntranceSince = null;
         fire({ type: 'confirm', now });
       }
-    } else if (state.name === 'WAITING' && state.target && now >= state.target.at) {
+    } else if (state.name === 'WAITING' && !checkpoint.noBoardClick && state.target && now >= state.target.at) {
       fire({ type: 'confirm', now });
     } else if (state.name === 'TRANSFER' && state.transferStartedAt !== undefined && now - state.transferStartedAt >= 90_000) {
       fire({ type: 'confirm', now });

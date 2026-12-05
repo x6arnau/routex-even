@@ -6,8 +6,8 @@
 // Modes:
 //   static  fixed position (lat, lng, acc)
 //   route   walks the ACTIVE walk leg at 1.4 m/s (`walkSpeed=`) with seeded ±5 m noise, accuracy 8–15 m, speed
-//           and heading; silent underground; resumes at the exit `surfaceAfterS` after surfacing
-//           starts; `offrouteM` adds a 40 m perpendicular excursion after N metres (held for
+//           and heading; silent underground; resumes at the chosen exit (else the walk leg start)
+//           `surfaceAfterS` after surfacing starts; `offrouteM` adds a 40 m perpendicular excursion after N metres (held for
 //           `offrouteHoldM`, default 40 m) and
 //           `reverseM` turns the walker around after N metres (walks back towards the leg start,
 //           course flipped), both once, on the first walk leg only: after a reroute (a new leg
@@ -174,7 +174,7 @@ export class MockGps implements LocationSource {
       case 'surfacing': {
         const waitS = this.options.surfaceAfterS ?? 40;
         if (!context.leg || now - context.since < waitS * 1000) return null;
-        this.lastBase = context.leg.from.location;
+        this.lastBase = context.at ?? context.leg.from.location;
         return this.noisy(now, this.lastBase);
       }
       case 'walk': {

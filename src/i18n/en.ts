@@ -128,6 +128,7 @@ export const en = {
   'exit.confirm': "Click: I'm outside",
 
   // Alerts (banner)
+  'alert.assumedBoarding': 'Not on it? Menu: Next train',
   'alert.getReady': 'Get ready · off in {n} stops',
   'alert.getOffNext': '▼ Get off at the next stop: {stop}',
   'alert.getOffNextTransfer': '▼ Get off next · change to {badge}',

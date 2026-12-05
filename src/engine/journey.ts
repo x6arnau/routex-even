@@ -1,18 +1,22 @@
 // Journey state machine (navigation-engine §2): step(state, event) → { state, effects, alerts }.
 // Pure: no SDK, DOM, network, storage or wall clock; every event carries `now`.
 //
-// Implemented transitions (§2.3): #1–7, 8 (menu Reroute), 9, 10, 12, 13, 15, 17, 18, 19, 19b,
-// 20, 21 (get-off alert), 22–25, 27, 32, plus the §14 departure status (only just / run /
+// Implemented transitions (§2.3): #1–7, 8 (menu Reroute), 9, 10, 12–19, 19b, 20, 21 (get-off
+// alert + egress prefetch), 22–25, 27, 32, plus the §14 departure status (only just / run /
 // missed, hysteresis, silent retarget) in WALK / REROUTING (to a station), AT_STATION and
-// TRANSFER, the §3.2 smoothing, §4.2 turn-around, §5.5 derived maneuvers, §6 heading and the §8
-// off-route / reroute rules (offroute.ts). Everything else is reported as `ignored` with the
-// state unchanged (testing J3). Re-plan (#8b, #11) and restore arrive in later slices.
+// TRANSFER, the §3.2 smoothing, §4.2 turn-around, §5.5 derived maneuvers, §6 heading, the §8
+// off-route / reroute rules (offroute.ts), and slice 6: §9.2 entrance and §13 exit selection
+// (approach side, lift preference, the extra /walk to a distant entrance), the §10.1 underground
+// heuristic (#16), §10.3 boarding by train-speed fixes, §11.2 GPS stop snapping, the A7 passed
+// stop (`alightAssumed`) and the §12 TransferInfo of the next station. Everything else is
+// reported as `ignored` with the state unchanged (testing J3). Re-plan (#8b, #11) and restore
+// arrive in later slices.
 //
 // Leg index convention: WALK / AT_STATION / EXITING point at the walk leg being walked (or about
 // to be walked, in EXITING); WAITING / ON_BOARD / TRANSFER point at the SUBWAY leg being waited
 // for or ridden (in TRANSFER: the next SUBWAY leg; the in-station walk leg, if any, is the one
 // before it).
-import { pickEntrance, pickExit } from '../../shared/exits';
+import { pickEntrance, pickExit, pointAlong, preferLiftAccess } from '../../shared/exits';
 import { deriveManeuvers, normalizeManeuvers, straightLineManeuvers, type DerivedEnd } from '../../shared/maneuvers';
 import { decodePolyline } from '../../shared/polyline';
 import type { Agency, Arrival, DataSource, Itinerary, LatLon, Leg, Maneuver, StationExit, StopRef, TransferInfo, WalkRoute } from '../../shared/types';
@@ -47,6 +51,7 @@ import {
   reanchorNextStop,
   rideEstimate,
   rideOffsets,
+  rideStops,
   stepDepartureStatus,
   targetDeparted,
   targetFor,
@@ -237,28 +242,77 @@ function stationIdsOf(itinerary: Itinerary): Array<NonNullable<Leg['from']['stat
 
 // ─────────────────────────── Entrance and exit selection (§9.2, §13) ───────────────────────────
 
-/** §9.2 (simplified): `Leg.entrance`, else the access nearest the walk route end within ENTRANCE_MATCH_M, else the access nearest the user. */
+/** The user's position for the access choice: smoothed, else the last fix, else the walk start. */
+function userPosition(state: JourneyState, walk: Leg): LatLon {
+  return currentPosition(state) ?? walk.from.location;
+}
+
+/**
+ * §9.2: `Leg.entrance`, else the shared geometric rule (shared/exits.ts: the access nearest the
+ * walk route end within ENTRANCE_MATCH_M, else the nearest to the user on the approach side of
+ * the station centroid, else the nearest to the user). With the lift preference an access with a
+ * lift within EXIT_LIFT_EXTRA_M extra distance from the user replaces one without.
+ */
 export function selectEntrance(state: JourneyState, walkIndex: number, cfg: EngineConfig): StationExit | null {
   const walk = legAt(state, walkIndex);
   const board = legAt(state, walkIndex + 1);
   if (!walk || !board) return null;
-  if (board.entrance) return board.entrance;
-  const exits = board.from.stationId ? state.stations[board.from.stationId]?.exits : undefined;
-  if (!exits?.length) return null;
-  const user = state.gps.last ? { lat: state.gps.last.lat, lon: state.gps.last.lon } : walk.from.location;
-  // shared/exits.ts: the same rule the Worker applies when the planner names no entrance.
-  return pickEntrance(decodeGeom(walk.geometry).points, exits, { matchM: cfg.ENTRANCE_MATCH_M, user }) ?? null;
+  const exits = (board.from.stationId ? state.stations[board.from.stationId]?.exits : undefined) ?? [];
+  const user = userPosition(state, walk);
+  const chosen =
+    board.entrance ??
+    (exits.length ? pickEntrance(decodeGeom(walk.geometry).points, exits, { matchM: cfg.ENTRANCE_MATCH_M, user, centroid: board.from.location, backM: cfg.APPROACH_BACK_M }) : undefined);
+  if (!chosen) return null;
+  return state.prefs?.preferLift && exits.length ? preferLiftAccess(chosen, exits, user, cfg.EXIT_LIFT_EXTRA_M) : chosen;
 }
 
-/** §13: `Leg.exit`, else the access nearest the point EXIT_LOOKAHEAD_M along the next walk leg (ties → closer to the destination, then id). */
+/**
+ * §13: `Leg.exit`, else the access nearest the point EXIT_LOOKAHEAD_M along the next walk leg
+ * (ties within EXIT_TIE_M → closer to the final destination, then id). With the lift preference
+ * an access with a lift within EXIT_LIFT_EXTRA_M extra distance from that point replaces one without.
+ */
 export function selectExit(state: JourneyState, walkIndex: number, cfg: EngineConfig): StationExit | null {
   const walk = legAt(state, walkIndex);
   const ride = legAt(state, walkIndex - 1);
-  if (!walk || !ride) return null;
-  if (ride.exit) return ride.exit;
-  const exits = ride.to.stationId ? state.stations[ride.to.stationId]?.exits : undefined;
-  if (!exits?.length) return null;
-  return pickExit(decodeGeom(walk.geometry).points, exits, { lookaheadM: cfg.EXIT_LOOKAHEAD_M, tieM: cfg.EXIT_TIE_M, dest: walk.to.location }) ?? null;
+  const it = state.itinerary;
+  if (!walk || !ride || !it) return null;
+  const exits = (ride.to.stationId ? state.stations[ride.to.stationId]?.exits : undefined) ?? [];
+  const points = decodeGeom(walk.geometry).points;
+  const dest = it.legs[it.legs.length - 1].to.location;
+  const chosen = ride.exit ?? (exits.length ? pickExit(points, exits, { lookaheadM: cfg.EXIT_LOOKAHEAD_M, tieM: cfg.EXIT_TIE_M, dest }) : undefined);
+  if (!chosen) return null;
+  return state.prefs?.preferLift && exits.length ? preferLiftAccess(chosen, exits, pointAlong(points, cfg.EXIT_LOOKAHEAD_M), cfg.EXIT_LIFT_EXTRA_M) : chosen;
+}
+
+/** The door the approach converges on: the chosen entrance, else the walk route end (§9.2, §10.1). */
+export function entrancePoint(state: JourneyState, walkIndex = state.legIndex): LatLon | undefined {
+  if (state.entrance) return state.entrance.location;
+  const walk = legAt(state, walkIndex);
+  if (!walk) return undefined;
+  const points = decodeGeom(walk.geometry).points;
+  return points[points.length - 1] ?? walk.to.location;
+}
+
+/**
+ * §10.1 underground heuristic in AT_STATION. `gps`: the last good fix was within
+ * UNDERGROUND_RADIUS_M of the entrance, no good fix came for UNDERGROUND_LOST_S, and there is a
+ * positive sign of going down: a degraded fix or one rejected for accuracy since that good fix
+ * (`undergroundSignAt`), or, with no fix at all, that good fix was at the door (within
+ * UNDERGROUND_DOOR_M). Silence alone farther out is a user standing still (AT_STATION runs the
+ * `station` location mode with no distance filter, so a still phone above ground keeps reporting
+ * anyway). `time`: the user has been within the radius for STATION_ACCESS_S. Undefined = not yet.
+ */
+export function undergroundBy(state: JourneyState, now: number, cfg: EngineConfig): 'gps' | 'time' | undefined {
+  if (state.name !== 'AT_STATION') return undefined;
+  const door = entrancePoint(state);
+  const lg = state.gps.lastGood;
+  if (!door || !lg) return undefined;
+  const doorM = haversineM(lg, door);
+  if (doorM > cfg.UNDERGROUND_RADIUS_M) return undefined;
+  const sign = state.undergroundSignAt !== undefined && state.undergroundSignAt > lg.at;
+  if (now - lg.at >= cfg.UNDERGROUND_LOST_S * 1000 && (sign || doorM <= cfg.UNDERGROUND_DOOR_M)) return 'gps';
+  if (state.nearEntranceSince !== undefined && now - state.nearEntranceSince >= cfg.STATION_ACCESS_S * 1000) return 'time';
+  return undefined;
 }
 
 // ─────────────────────────── Step ───────────────────────────
@@ -336,6 +390,8 @@ function enterWalk(state: JourneyState, walkIndex: number, now: number, ctx: Ctx
     ride: undefined,
     transferStartedAt: undefined,
     exitingStartedAt: undefined,
+    nearEntranceSince: undefined,
+    alightAssumed: undefined,
   };
   // The initial /walk, unless one is already in flight for this leg (EXITING asked for it from
   // the chosen exit, api-contract §5.1: a second request would supersede it from leg.from).
@@ -400,8 +456,12 @@ function enterAtStation(state: JourneyState, walkIndex: number, now: number, ctx
     offRoute: undefined,
     ...(state.reroute ? { reroute: withoutFailure(state.reroute) } : {}),
     ...(state.walk ? { walk: { ...state.walk, turnAround: false } } : {}),
+    nearEntranceSince: undefined,
+    undergroundSignAt: undefined,
+    waitingBy: undefined,
   };
   next = { ...next, entrance: selectEntrance(next, walkIndex, ctx.cfg) };
+  next = entranceWalk(next, walkIndex, now, ctx);
   if (board) {
     ctx.effects.push({
       type: 'startRealtime',
@@ -414,12 +474,32 @@ function enterAtStation(state: JourneyState, walkIndex: number, now: number, ctx
   }
   const raised = raiseOnce(next, { id: `approach:${walkIndex}`, kind: 'approach', legIndex: walkIndex }, now);
   if (raised.alert) ctx.alerts.push(raised.alert);
-  next = setMode(raised.state, 'high', ctx);
+  next = setMode(raised.state, 'station', ctx);
   ctx.effects.push({ type: 'persist' });
   return next;
 }
 
-function enterWaiting(state: JourneyState, subwayIndex: number, now: number, ctx: Ctx): JourneyState {
+/**
+ * §9.2 step 3: the chosen access is more than ENTRANCE_REROUTE_M from the walk route end → one
+ * `fetchWalk(user → access)` so the arrow leads to the door shown (once per entrance; it counts
+ * toward the reroute rate limit). Needs a position.
+ */
+function entranceWalk(state: JourneyState, walkIndex: number, now: number, ctx: Ctx): JourneyState {
+  const e = state.entrance;
+  const walk = legAt(state, walkIndex);
+  if (!e || !walk || walk.mode !== 'WALK' || state.entranceWalk?.id === e.id) return state;
+  const points = decodeGeom(walk.geometry).points;
+  const end = points[points.length - 1] ?? walk.to.location;
+  if (haversineM(e.location, end) <= ctx.cfg.ENTRANCE_REROUTE_M) return state;
+  const from = currentPosition(state);
+  if (!from) return state;
+  const next = requestWalk(state, walkIndex, from, e.location, ctx);
+  const r = state.reroute ?? { failures: 0, count: 0 };
+  return { ...next, entranceWalk: { id: e.id, req: next.reqSeq }, reroute: { ...r, lastAt: now } };
+}
+
+/** `by`: reached by the #16 heuristic (no click), which a good fix back on the street undoes (#16b). */
+function enterWaiting(state: JourneyState, subwayIndex: number, now: number, ctx: Ctx, by?: 'gps' | 'time'): JourneyState {
   const leg = legAt(state, subwayIndex);
   if (!leg) return state;
   const entry = state.arrivals[realtimeKey(subwayIndex, leg)];
@@ -440,6 +520,10 @@ function enterWaiting(state: JourneyState, subwayIndex: number, now: number, ctx
     departure: undefined,
     ride: undefined,
     transferStartedAt: undefined,
+    nearEntranceSince: undefined,
+    undergroundSignAt: undefined,
+    waitingBy: by,
+    alightAssumed: undefined,
   };
   next = setMode(next, 'medium', ctx);
   ctx.effects.push({ type: 'persist' });
@@ -455,15 +539,25 @@ function enterOnBoard(state: JourneyState, now: number, boarded: 'assumed' | 'co
     ...underground(state),
     name: 'ON_BOARD',
     legStartedAt: now,
+    exit: undefined,
+    waitingBy: undefined,
     ride: { legIndex: state.legIndex, t0, deltaMs: 0, boarded, boardedAt: now, getOffFired: false, getReadyFired: false },
   };
   next = setMode(next, 'medium', ctx);
   ctx.effects.push({ type: 'persist' });
+  if (boarded === 'assumed') {
+    // #18: the HUD offers the undo (menu item 3, #20) while UNDO_BOARD_S lasts (hud-design S8).
+    ctx.alerts.push(makeAlert({ id: `assumed:${state.legIndex}:${now}`, kind: 'boarded_assumed', legIndex: state.legIndex, data: { undoS: ctx.cfg.UNDO_BOARD_S } }, now));
+  }
   return onBoardProgress(next, now, ctx);
 }
 
-/** Alighting stop reached: TRANSFER (#22) or EXITING (#23), or ARRIVED when nothing follows. */
-function alight(state: JourneyState, now: number, ctx: Ctx): JourneyState {
+/**
+ * Alighting stop reached: TRANSFER (#22) or EXITING (#23), or ARRIVED when nothing follows.
+ * `assumed`: reached without the get-off alert ever showing (app paused across it, testing A7):
+ * the next screen asks for a click to confirm (`alightAssumed`).
+ */
+function alight(state: JourneyState, now: number, ctx: Ctx, assumed = false): JourneyState {
   const itinerary = state.itinerary;
   if (!itinerary) return state;
   const i = state.legIndex;
@@ -484,7 +578,17 @@ function alight(state: JourneyState, now: number, ctx: Ctx): JourneyState {
     });
     const raised = raiseOnce(state, { id: `transfer:${nextSubway}`, kind: 'transfer', legIndex: nextSubway }, now);
     if (raised.alert) ctx.alerts.push(raised.alert);
-    let s: JourneyState = { ...raised.state, name: 'TRANSFER', legIndex: nextSubway, legStartedAt: now, transferStartedAt: now, ride: undefined, target: undefined, departure: undefined };
+    let s: JourneyState = {
+      ...raised.state,
+      name: 'TRANSFER',
+      legIndex: nextSubway,
+      legStartedAt: now,
+      transferStartedAt: now,
+      ride: undefined,
+      target: undefined,
+      departure: undefined,
+      ...(assumed ? { alightAssumed: true } : {}),
+    };
     s = setMode(s, 'medium', ctx);
     ctx.effects.push({ type: 'persist' });
     return s;
@@ -492,11 +596,21 @@ function alight(state: JourneyState, now: number, ctx: Ctx): JourneyState {
   // Street walk follows: EXITING (#23). The exit is chosen now (station data was prefetched).
   const walkIndex = i + 1;
   ctx.effects.push({ type: 'stopRealtime' });
-  let s: JourneyState = { ...state, name: 'EXITING', legIndex: walkIndex, legStartedAt: now, exitingStartedAt: now, ride: undefined, target: undefined };
+  let s: JourneyState = {
+    ...state,
+    name: 'EXITING',
+    legIndex: walkIndex,
+    legStartedAt: now,
+    exitingStartedAt: now,
+    ride: undefined,
+    target: undefined,
+    ...(assumed ? { alightAssumed: true } : {}),
+  };
   s = { ...s, exit: selectExit(s, walkIndex, ctx.cfg) };
-  if (!(next.steps && next.steps.length)) {
-    s = requestWalk(s, walkIndex, s.exit?.location ?? next.from.location, walkTarget(s, walkIndex), ctx);
-  }
+  // §13 step 5: the egress /walk from the chosen exit when the leg needs one, unless the get-off
+  // prefetch asked for it from the same exit and it is still pending or was applied (§11.4); a
+  // failed prefetch, or one from another exit, is asked again.
+  s = requestEgress(s, walkIndex, s.exit ?? null, ctx);
   s = setMode(s, 'high', ctx);
   ctx.effects.push({ type: 'persist' });
   return s;
@@ -509,6 +623,55 @@ function arrive(state: JourneyState, now: number, ctx: Ctx): JourneyState {
   return { ...raised.state, name: 'ARRIVED', arrivedAt: now, legStartedAt: now, ride: undefined, target: undefined };
 }
 
+/**
+ * §13 step 5: the egress walk leg needs a /walk from the chosen exit when it has no steps, or when
+ * the engine picked the exit (no `Leg.exit` from the planner, e.g. OSM exits of FGC stations) and
+ * it is more than ENTRANCE_REROUTE_M from where the planned walk starts (often the platform).
+ */
+function egressNeedsWalk(state: JourneyState, walkIndex: number, exit: StationExit | null, cfg: EngineConfig): boolean {
+  const walk = legAt(state, walkIndex);
+  const ride = legAt(state, walkIndex - 1);
+  if (!walk) return false;
+  if (egressAsked(state, walkIndex, exit)) return false;
+  if (!(walk.steps && walk.steps.length)) return true;
+  if (!exit || ride?.exit) return false;
+  const start = decodeGeom(walk.geometry).points[0] ?? walk.from.location;
+  return haversineM(exit.location, start) > cfg.ENTRANCE_REROUTE_M;
+}
+
+/** The egress /walk from `exit` is pending or its route was applied (a failed one is not). */
+function egressAsked(state: JourneyState, walkIndex: number, exit: StationExit | null): boolean {
+  const e = state.egressWalk;
+  if (!e || e.legIndex !== walkIndex || e.exitId !== (exit?.id ?? null)) return false;
+  return e.applied === true || state.walkReq?.[String(walkIndex)] === e.req;
+}
+
+/** §13 step 5: `fetchWalk(exit → walk target)` when `egressNeedsWalk`, recorded in `egressWalk`. */
+function requestEgress(state: JourneyState, walkIndex: number, exit: StationExit | null, ctx: Ctx): JourneyState {
+  const walk = legAt(state, walkIndex);
+  if (!walk || !egressNeedsWalk(state, walkIndex, exit, ctx.cfg)) return state;
+  const next = requestWalk(state, walkIndex, exit?.location ?? walk.from.location, walkTarget(state, walkIndex), ctx);
+  return { ...next, egressWalk: { legIndex: walkIndex, exitId: exit?.id ?? null, req: next.reqSeq } };
+}
+
+/**
+ * §11.4 side effect of the get-off alert: while the network is likely still there, fetch the
+ * alighting station's data if it is missing and the egress `/walk` from the exit the engine will
+ * pick (street walk next, not an in-station transfer).
+ */
+function prefetchEgress(state: JourneyState, ctx: Ctx): JourneyState {
+  const it = state.itinerary;
+  const ride = legAt(state);
+  const walkIndex = state.legIndex + 1;
+  const walk = it?.legs[walkIndex];
+  if (!it || !ride || !walk || walk.mode !== 'WALK' || isInStationTransfer(it, walkIndex, ctx.cfg)) return state;
+  const stationId = ride.to.stationId;
+  if (stationId && !state.stations[stationId]?.exits) ctx.effects.push({ type: 'fetchStationData', stationId });
+  const exit = selectExit(state, walkIndex, ctx.cfg);
+  if (!egressNeedsWalk(state, walkIndex, exit, ctx.cfg)) return state;
+  return requestEgress({ ...state, exit }, walkIndex, exit, ctx);
+}
+
 /** ON_BOARD per tick / click: get-ready and get-off alerts (#21) and auto-alight (#22/#23). */
 function onBoardProgress(state: JourneyState, now: number, ctx: Ctx): JourneyState {
   const leg = legAt(state);
@@ -516,6 +679,9 @@ function onBoardProgress(state: JourneyState, now: number, ctx: Ctx): JourneySta
   if (!leg || !ride) return state;
   const offsets = rideOffsets(leg);
   const est = rideEstimate(ride, offsets, now, ctx.cfg);
+  // A7: the stop was passed while nothing ran (no tick across the get-off time): no late alert,
+  // straight to TRANSFER / EXITING flagged `alightAssumed`.
+  if (now >= est.alightDeadline && !ride.getOffFired) return alight({ ...state, ride: { ...ride, getOffFired: true } }, now, ctx, true);
   let next = state;
   if (!ride.getReadyFired && est.n > ctx.cfg.GET_READY_STOPS && est.stopsRemaining === ctx.cfg.GET_READY_STOPS) {
     const raised = raiseOnce(next, { id: `getready:${state.legIndex}`, kind: 'get_ready', legIndex: state.legIndex, data: { stops: ctx.cfg.GET_READY_STOPS } }, now);
@@ -525,7 +691,7 @@ function onBoardProgress(state: JourneyState, now: number, ctx: Ctx): JourneySta
   if (est.getOff && !(next.ride?.getOffFired ?? false)) {
     const raised = raiseOnce(next, { id: `getoff:${state.legIndex}`, kind: 'get_off_next', legIndex: state.legIndex }, now);
     if (raised.alert) ctx.alerts.push(raised.alert);
-    next = { ...raised.state, ride: { ...(next.ride ?? ride), getOffFired: true } };
+    next = prefetchEgress({ ...raised.state, ride: { ...(next.ride ?? ride), getOffFired: true } }, ctx);
   }
   if (now >= est.alightDeadline) return alight(next, now, ctx);
   return next;
@@ -542,7 +708,9 @@ export function transferInfoFor(state: JourneyState): TransferInfo | undefined {
   const walk = it.legs[state.legIndex - 1]?.mode === 'WALK' ? it.legs[state.legIndex - 1] : undefined;
   const from = walk ? it.legs[state.legIndex - 2] : it.legs[state.legIndex - 1];
   if (!from?.to.stationId) return undefined;
-  return state.stations[from.to.stationId]?.transfers?.find((t) => t.fromLine === from.line && t.toLine === leg.line);
+  const rows = (state.stations[from.to.stationId]?.transfers ?? []).filter((t) => t.fromLine === from.line && t.toLine === leg.line);
+  // The row for the station the next line leaves from (a TMB ↔ FGC link has its own), else any.
+  return rows.find((t) => t.toStationId === leg.from.stationId) ?? rows[0];
 }
 
 export interface TransferTiming {
@@ -563,7 +731,7 @@ export function transferTiming(state: JourneyState, now: number, cfg: EngineConf
   const it = state.itinerary;
   const walk = it?.legs[state.legIndex - 1]?.mode === 'WALK' ? it.legs[state.legIndex - 1] : undefined;
   const info = transferInfoFor(state);
-  const walkS = walk ? (walk.end - walk.start) / 1000 : (info?.minTransferS ?? cfg.TRANSFER_MIN_S);
+  const walkS = walk ? (walk.end - walk.start) / 1000 : (info?.minTransferS ?? cfg.TRANSFER_DEFAULT_S);
   const fallbackMps = walk ? planSpeedMps(walk, cfg) : cfg.WALK_SPEED_DEFAULT_MPS;
   const walkM = walk?.distanceM ?? info?.walkDistanceM ?? walkS * fallbackMps;
   const elapsedS = state.transferStartedAt !== undefined ? Math.max(0, (now - state.transferStartedAt) / 1000) : 0;
@@ -772,7 +940,37 @@ function upcomingInfo(state: JourneyState, index: number, leg: Leg, now: number)
   return { outcome: 'info', line: leg.line ?? '', at: next.at, realtime: next.realtime ? 1 : 0 };
 }
 
-/** On board: the sparse poll of the next station ahead nudges δ (§11.2; slice 6 completes it). */
+/**
+ * §11.2 GPS (opportunistic, above-ground stretches): a good fix within ONBOARD_STOP_SNAP_M of a
+ * stop S_i ahead (i > k) sets k = i and re-anchors δ ← now − (T_0 + o_i); a stop advance also
+ * confirms an assumed boarding (hud-design S8). The nearest such stop wins.
+ */
+function onBoardSnap(state: JourneyState, p: LatLon, now: number, ctx: Ctx): JourneyState {
+  const leg = legAt(state);
+  const ride = state.ride;
+  if (!leg || !ride) return state;
+  const offsets = rideOffsets(leg);
+  const est = rideEstimate(ride, offsets, now, ctx.cfg);
+  const stops = rideStops(leg);
+  let hit = -1;
+  let best = ctx.cfg.ONBOARD_STOP_SNAP_M;
+  for (let i = est.reached + 1; i <= est.n; i++) {
+    const d = haversineM(stops[i].location, p);
+    if (d <= best) {
+      best = d;
+      hit = i;
+    }
+  }
+  if (hit < 0) return state;
+  return onBoardProgress({ ...state, ride: { ...ride, deltaMs: now - (ride.t0 + offsets[hit]), boarded: 'confirmed' } }, now, ctx);
+}
+
+/**
+ * On board: the sparse poll of the next station ahead (§11.2, iMetro and FGC GTFS-RT alike): the
+ * matching train nearest est_(k+1) within ±ONBOARD_MAX_CORRECTION_S is ours; δ moves halfway
+ * toward it, each update clamped to ±ONBOARD_MAX_CORRECTION_S. Lines without predictions
+ * (L9/L10: `[]`) leave δ alone: timetable + click only.
+ */
 function onBoardCorrection(state: JourneyState, key: string, arrivals: readonly Arrival[], now: number, ctx: Ctx): JourneyState {
   const leg = legAt(state);
   const ride = state.ride;
@@ -794,11 +992,43 @@ function onBoardCorrection(state: JourneyState, key: string, arrivals: readonly 
 
 const WALKING_STATES: readonly JourneyStateName[] = ['WALK', 'REROUTING', 'AT_STATION', 'EXITING'];
 
+/**
+ * #16b: WAITING reached by the heuristic, then an accurate good fix farther than
+ * UNDERGROUND_RADIUS_M from both the entrance and the station point: the user never went down
+ * (a platform fix lies near the station point, so it does not count).
+ */
+function backOnStreet(state: JourneyState, p: LatLon, cfg: EngineConfig): boolean {
+  const walkIndex = state.legIndex - 1;
+  const walk = legAt(state, walkIndex);
+  const ride = legAt(state);
+  if (!walk || walk.mode !== 'WALK' || !ride) return false;
+  const door = state.entrance?.location ?? entrancePoint(state, walkIndex);
+  const far = (q: LatLon | undefined) => !q || haversineM(p, q) > cfg.UNDERGROUND_RADIUS_M;
+  return far(door) && far(ride.from.location);
+}
+
+/** #16b: back to AT_STATION on the walk leg (S6), the train tracked again rather than locked. */
+function leaveHeuristicWaiting(state: JourneyState, now: number, ctx: Ctx): JourneyState {
+  const target = state.target ? { ...state.target, locked: false } : undefined;
+  const back = enterAtStation({ ...state, target, waitingBy: undefined }, state.legIndex - 1, now, ctx);
+  return back.name === 'AT_STATION' ? { ...back, target } : back;
+}
+
 function handleFix(state: JourneyState, event: Extract<EngineEvent, { type: 'fix' }>, ctx: Ctx): JourneyState {
   const cfg = ctx.cfg;
   const now = event.now;
   const verdict = acceptFix(event.fix, state.gps, now, cfg);
   let next: JourneyState = { ...state, gps: verdict.gps };
+  if (next.name === 'AT_STATION') {
+    // §10.1: a degraded fix, or one too inaccurate to accept (also a poor one rejected as a
+    // jump), is the sign of going underground the `gps` rule needs (silence alone may be a user
+    // standing still); a good fix clears it.
+    const acc = event.fix.accuracy;
+    const poorJump = verdict.quality === 'rejected' && verdict.reason === 'jump' && typeof acc === 'number' && acc > cfg.FIX_MAX_ACCURACY_M;
+    const weak = verdict.quality === 'degraded' || (verdict.quality === 'rejected' && verdict.reason === 'accuracy') || poorJump;
+    if (weak) next = { ...next, undergroundSignAt: next.undergroundSignAt ?? now };
+    else if (verdict.quality === 'good') next = { ...next, undergroundSignAt: undefined };
+  }
   if (verdict.quality === 'rejected') return next;
   const fix = verdict.fix;
   const raw = { lat: fix.lat, lon: fix.lon };
@@ -875,10 +1105,17 @@ function handleFix(state: JourneyState, event: Extract<EngineEvent, { type: 'fix
     if (next.name === 'WALK' && nextLeg?.mode === 'SUBWAY' && remaining <= cfg.APPROACH_M) {
       return enterAtStation(next, next.legIndex, now, ctx); // #12
     }
-    if (next.name === 'AT_STATION' && remaining > cfg.APPROACH_EXIT_M) {
-      // #14 (cheap and symmetric to #12): left the station area.
+    if (next.name === 'AT_STATION' && good) {
+      // §10.1 time heuristic: since when the good fixes are within UNDERGROUND_RADIUS_M of the door.
+      const door = entrancePoint(next);
+      const near = !!door && haversineM(raw, door) <= cfg.UNDERGROUND_RADIUS_M;
+      next = { ...next, nearEntranceSince: near ? (next.nearEntranceSince ?? now) : undefined };
+    }
+    if (next.name === 'AT_STATION' && good && remaining > cfg.APPROACH_EXIT_M) {
+      // #14 (cheap and symmetric to #12): left the station area. Good fixes only: a degraded fix
+      // near the entrance (going underground) never sends the user back to S4.
       if (nextLeg) ctx.effects.push({ type: 'stopRealtime', key: realtimeKey(next.legIndex + 1, nextLeg) });
-      return { ...next, name: 'WALK', offRoute: undefined };
+      return setMode({ ...next, name: 'WALK', offRoute: undefined, nearEntranceSince: undefined, undergroundSignAt: undefined }, 'high', ctx);
     }
     if (next.name === 'REROUTING' && wasOff && next.offRoute?.off === false && next.reroute?.manual !== true) {
       return cancelReroute(next, now); // O5: back on route before the new route came
@@ -886,6 +1123,22 @@ function handleFix(state: JourneyState, event: Extract<EngineEvent, { type: 'fix
     if (next.name === 'WALK') return maybeReroute(next, now, ctx); // #7
     return next;
   }
+
+  if (next.name === 'WAITING' && next.waitingBy && good && fix.accuracyM <= cfg.EXIT_FIX_ACCURACY_M && backOnStreet(next, raw, cfg)) {
+    return leaveHeuristicWaiting(next, now, ctx); // #16b
+  }
+
+  if (next.name === 'WAITING' && good && (fix.speed ?? 0) >= cfg.BOARD_MOVING_MIN_MPS) {
+    // §10.3 row 3 (rare, above-ground stretches): moving at train speed along the line = on board.
+    const leg = legAt(next);
+    if (leg?.mode === 'SUBWAY' && leg.geometry) {
+      const geom = decodeGeom(leg.geometry);
+      if (nearestOnLine(geom, geom.proj.toXY(raw)).d <= cfg.BOARD_MOVING_NEAR_M) return enterOnBoard(next, now, 'confirmed', ctx);
+    }
+    return next;
+  }
+
+  if (next.name === 'ON_BOARD' && good) return onBoardSnap(next, raw, now, ctx); // §11.2 GPS
 
   if (next.name === 'EXITING') {
     // #25: a good fix near the exit or the walk leg.
@@ -968,8 +1221,10 @@ function clearRerouteFailure(state: JourneyState, now: number, cfg: EngineConfig
 function applyWalkRoute(state: JourneyState, legIndex: number, route: WalkRoute, source: DataSource | undefined, now: number, ctx: Ctx): JourneyState {
   const it = state.itinerary as Itinerary;
   const reroute = state.name === 'REROUTING' && state.legIndex === legIndex;
+  // §9.2 step 3: the walk from the user to the chosen entrance also starts here, not at a station exit.
+  const fromHere = reroute || (state.entranceWalk !== undefined && state.walkReq?.[String(legIndex)] === state.entranceWalk.req);
   const points = decodePolyline(route.geometry, 6);
-  const steps = adaptWalkSteps(state, legIndex, route.steps, points, reroute);
+  const steps = adaptWalkSteps(state, legIndex, route.steps, points, fromHere);
   const legs = it.legs.map((l, i) =>
     i === legIndex
       ? {
@@ -977,7 +1232,7 @@ function applyWalkRoute(state: JourneyState, legIndex: number, route: WalkRoute,
           geometry: route.geometry,
           steps,
           distanceM: route.distanceM,
-          ...(reroute ? { start: now, end: now + Math.max(1, Math.round(route.durationS)) * 1000 } : {}),
+          ...(fromHere ? { start: now, end: now + Math.max(1, Math.round(route.durationS)) * 1000 } : {}),
         }
       : l,
   );
@@ -988,6 +1243,8 @@ function applyWalkRoute(state: JourneyState, legIndex: number, route: WalkRoute,
   const prefix = `m:${legIndex}:`;
   const announced = Object.fromEntries(Object.entries(state.announced).filter(([id]) => !id.startsWith(prefix)));
   let next: JourneyState = { ...dropWalkReq(state, legIndex), itinerary: { ...it, legs }, announced, derivedLegs };
+  const egress = state.egressWalk;
+  if (egress && egress.legIndex === legIndex && state.walkReq?.[String(legIndex)] === egress.req) next = { ...next, egressWalk: { ...egress, applied: true } };
   if (state.legIndex === legIndex && state.walk) {
     // Re-snap only from a fresh position on the new line (as on entering WALK): a stale one,
     // e.g. the last smoothed point before going underground, would stick the monotonic progress
@@ -1069,15 +1326,22 @@ function handleTick(state: JourneyState, now: number, ctx: Ctx): JourneyState {
       if (since !== undefined && now - since >= ctx.cfg.REROUTE_TIMEOUT_S * 1000) return failReroute(next, now, 'TIMEOUT', ctx);
       return next;
     }
+    case 'AT_STATION': {
+      // #16 underground heuristic (§10.1): no click needed to reach S7.
+      const by = undergroundBy(next, now, ctx.cfg);
+      if (!by) return next;
+      ctx.alerts.push(makeAlert({ id: `underground:${next.legIndex}`, kind: 'underground', legIndex: next.legIndex, data: { by } }, now));
+      return enterWaiting(next, next.legIndex + 1, now, ctx, by);
+    }
     case 'WAITING':
       if (next.target && targetDeparted(next.target, now, ctx.cfg)) return enterOnBoard(next, now, 'assumed', ctx); // #18
       return next;
     case 'ON_BOARD':
       return onBoardProgress(next, now, ctx);
     case 'TRANSFER': {
-      // #24: transfer walk time × factor elapsed (at least TRANSFER_MIN_S).
-      const walk = legAt(next, next.legIndex - 1);
-      const walkS = walk?.mode === 'WALK' ? (walk.end - walk.start) / 1000 : 0;
+      // #24 (§12.3): transfer walk time × factor elapsed (at least TRANSFER_MIN_S); without a
+      // walk leg the change time of the TransferInfo row stands in for it, else TRANSFER_DEFAULT_S.
+      const walkS = transferTiming(next, now, ctx.cfg).walkS;
       const needS = Math.max(ctx.cfg.TRANSFER_MIN_S, walkS * ctx.cfg.TRANSFER_TIME_FACTOR);
       if (next.transferStartedAt !== undefined && now - next.transferStartedAt >= needS * 1000) return enterWaiting(next, next.legIndex, now, ctx);
       return next;
@@ -1115,6 +1379,13 @@ function handleRouteChosen(state: JourneyState, event: Extract<EngineEvent, { ty
     offRoute: undefined,
     reroute: undefined,
     derivedLegs: undefined,
+    entranceWalk: undefined,
+    egressWalk: undefined,
+    nearEntranceSince: undefined,
+    undergroundSignAt: undefined,
+    waitingBy: undefined,
+    alightAssumed: undefined,
+    prefs: event.prefs?.preferLift ? { preferLift: true } : undefined,
   };
   for (const stationId of stationIdsOf(chosen)) ctx.effects.push({ type: 'fetchStationData', stationId });
   ctx.effects.push({ type: 'pollAlerts', lines: linesOf([chosen]) });
@@ -1153,8 +1424,10 @@ function handleConfirm(state: JourneyState, event: EngineEvent, ctx: Ctx): StepR
       return onBoardProgress({ ...state, ride: reanchorNextStop(ride, offsets, now, ctx.cfg) }, now, ctx); // §11.2
     }
     case 'TRANSFER':
+      if (state.alightAssumed) return { ...state, alightAssumed: undefined }; // A7: "Yes, I got off"
       return enterWaiting(state, state.legIndex, now, ctx); // #24
     case 'EXITING':
+      if (state.alightAssumed) return { ...state, alightAssumed: undefined };
       return exitToWalk(state, now, ctx); // #25
     case 'WALK': {
       // A click within 50 m of the destination on the last leg confirms arrival (§15).
@@ -1187,8 +1460,15 @@ function handleStationData(state: JourneyState, event: Extract<EngineEvent, { ty
     },
   };
   // Data that arrives late still picks the door.
-  if (next.name === 'AT_STATION' && !next.entrance) next = { ...next, entrance: selectEntrance(next, next.legIndex, ctx.cfg) };
-  if (next.name === 'EXITING' && !next.exit) next = { ...next, exit: selectExit(next, next.legIndex, ctx.cfg) };
+  if (next.name === 'AT_STATION' && !next.entrance) {
+    next = { ...next, entrance: selectEntrance(next, next.legIndex, ctx.cfg) };
+    next = entranceWalk(next, next.legIndex, event.now, ctx);
+  }
+  if (next.name === 'EXITING' && !next.exit) {
+    // Late station data on S10: the exit, then the §13 step 5 egress /walk from it (as in `alight`).
+    next = { ...next, exit: selectExit(next, next.legIndex, ctx.cfg) };
+    next = requestEgress(next, next.legIndex, next.exit ?? null, ctx);
+  }
   return next;
 }
 
