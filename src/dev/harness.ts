@@ -2,9 +2,14 @@
 // Reads the dev URL params and returns the overrides glasses-main wires into the runtime:
 // fake clock, mock GPS, fixture providers, seeded places, placeholder map frames and the
 // checkpoint replay. `smoke` and `gallery` take over the whole app and return `handled`.
-import type { EvenAppBridge } from '@evenrealities/even_hub_sdk';
+// Slice 7: `seedJourney=<id>` writes a saved journey before boot (dev/seed-journey.ts; its
+// scenario also selects the fixtures when `scenario` is absent) and `sysExitAfter=<s>` feeds a
+// SYSTEM_EXIT_EVENT through the app's own event handler that many real seconds after the first
+// FOREGROUND_EXIT host event (the contextual menu closing): tied to scenario progress, not to boot.
+import { OsEventTypeList, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import type { Providers } from '../data/providers';
 import { rlog, rwarn } from '../glasses/log';
+import type { HudCommand } from '../glasses/input';
 import type { HudScreenView } from '../glasses/types';
 import type { Lang } from '../i18n';
 import { MockGps, type MockMode, type TraceFile } from '../location/mock-gps';
@@ -19,6 +24,7 @@ import { withPlaceholderMaps } from './placeholder-map';
 import { replayScenario } from './scenario-runner';
 import { setPreferLift } from '../store/settings';
 import { seedPlaces } from './seed';
+import { loadJourneyFixture, seedJourney } from './seed-journey';
 import { DEV_SENTINEL } from './sentinel';
 
 /** Fixture set used by `fixtures=client` when no `scenario` is given. */
@@ -37,8 +43,10 @@ export interface DevOverrides {
   decorate: (view: HudScreenView) => Promise<HudScreenView>;
   frozen: boolean;
   imageHealthIgnore: boolean;
-  /** Runs after app.start(): checkpoint replay. */
-  afterStart(app: RoutexApp): void;
+  /** Runs after app.start(): checkpoint replay. `emit` feeds a host event to the app (the injected SYSTEM_EXIT). */
+  afterStart(app: RoutexApp, emit: (event: EvenHubEvent) => void): void;
+  /** Sees every mapped host command before the app does (arms `sysExitAfter`). */
+  onCommand(command: HudCommand): void;
 }
 
 export type DevSetup = { handled: true } | DevOverrides;
@@ -82,19 +90,32 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     return { handled: true };
   }
 
-  const fixtures = params.scenario ? new FixtureData(await loadScenario(params.scenario)) : null;
+  const journeyFixture = params.seedJourney ? await loadJourneyFixture(params.seedJourney) : undefined;
+  if (params.seedJourney && !journeyFixture) rwarn(`unknown journey fixture ${params.seedJourney}`);
+  const scenarioId = params.scenario ?? journeyFixture?.scenario;
+  const fixtures = scenarioId ? new FixtureData(await loadScenario(scenarioId)) : null;
   const clock: FakeClock = createFakeClock(params, fixtures?.startMs);
   if (params.reset) {
+    // Before any seed. The HUD runner always passes reset=1: the simulator's WebView profile can
+    // keep localStorage between launches (a journey saved by one scenario would be resumed by the next).
     store.remove('activeJourney');
     store.remove('places');
     store.remove('recents');
+    store.remove('settings');
+  }
+  if (journeyFixture) {
+    // Before the location mock exists and before boot: the app restores it like a cold start.
+    const seeded = seedJourney(store, journeyFixture, fixtures, clock, params.seed);
+    if (seeded.ok) rlog(seeded.line);
+    else rwarn(seeded.line);
   }
   if (params.seedPlaces) seedPlaces(store, params.seedPlaces, fixtures?.scenario);
   if (params.preferLift) setPreferLift(store, true);
 
   // fixtures=client without a scenario still answers from the default scenario's fixtures
   // (without its fake-clock start); no fixtures param and no scenario → the Worker client.
-  const providerFixtures = params.fixtures === 'client' ? (fixtures ?? new FixtureData(await loadScenario(DEFAULT_FIXTURE_SCENARIO))) : null;
+  const wantsFixtures = params.fixtures === 'client' || (!!journeyFixture?.scenario && params.fixtures !== 'off');
+  const providerFixtures = wantsFixtures ? (fixtures ?? new FixtureData(await loadScenario(DEFAULT_FIXTURE_SCENARIO))) : null;
   let providers: Providers | undefined;
   if (providerFixtures) {
     providers = createFixtureProviders(providerFixtures, {
@@ -134,10 +155,23 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     });
   }
 
-  rlog(`dev harness ${DEV_SENTINEL} scenario=${params.scenario ?? '-'} speed=${params.speed} mockGps=${typeof mockMode === 'object' ? mockMode.trace : (mockMode ?? '-')} providers=${providers?.name ?? 'default'}${params.preferLift ? ' preferLift=1' : ''}`);
+  rlog(`dev harness ${DEV_SENTINEL} scenario=${scenarioId ?? '-'}${params.seedJourney ? ` seedJourney=${params.seedJourney}` : ''} speed=${params.speed} mockGps=${typeof mockMode === 'object' ? mockMode.trace : (mockMode ?? '-')} providers=${providers?.name ?? 'default'}${params.preferLift ? ' preferLift=1' : ''}`);
 
+  let emitHost: ((event: EvenHubEvent) => void) | null = null;
+  let sysExitArmed = false;
   return {
     handled: false,
+    onCommand(command) {
+      const after = params.sysExitAfter;
+      if (command.type !== 'foregroundExit' || after === undefined || after < 0 || sysExitArmed || !emitHost) return;
+      sysExitArmed = true;
+      const emit = emitHost;
+      rlog(`dev sysExit armed inS=${after}`);
+      setTimeout(() => {
+        rlog('dev inject sysEvent=SYSTEM_EXIT');
+        emit({ sysEvent: { eventType: OsEventTypeList.SYSTEM_EXIT_EVENT } } as unknown as EvenHubEvent);
+      }, after * 1000);
+    },
     params,
     lang: devLang,
     clock,
@@ -146,7 +180,8 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
     decorate: placeholderDecorator(),
     frozen: params.speed === 0 || !!params.checkpoint,
     imageHealthIgnore: params.imageHealthIgnore,
-    afterStart(app) {
+    afterStart(app, emit) {
+      emitHost = emit;
       if (!params.checkpoint) return;
       if (!fixtures) {
         rwarn('checkpoint needs scenario=<id>');

@@ -1,0 +1,10 @@
+{
+  "meta": {
+    "id": "onboard-l5",
+    "synthetic": true,
+    "note": "Recipe, not a frozen state: the dev harness replays the scenario through the real engine to the checkpoint, saves it with the real serializer (engine/resume.ts) and starts the fake clock savedAgoS later, so the seed never ages and always matches the current schema."
+  },
+  "scenario": "espanya-sagrada",
+  "checkpoint": "onboard-l5",
+  "savedAgoS": 40
+}

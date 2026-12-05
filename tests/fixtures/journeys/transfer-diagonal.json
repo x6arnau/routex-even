@@ -1,0 +1,10 @@
+{
+  "meta": {
+    "id": "transfer-diagonal",
+    "synthetic": true,
+    "note": "Saved at the start of the in-station L3 -> L5 transfer at Diagonal; resumed 20 s later (the transfer timer, at least TRANSFER_MIN_S, has not run out)."
+  },
+  "scenario": "espanya-sagrada",
+  "checkpoint": "transfer",
+  "savedAgoS": 20
+}

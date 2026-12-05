@@ -1,5 +1,6 @@
-// Dev seeding (`seedPlaces=demo`): the simulator starts with empty localStorage (testing §4.0),
-// so saved places and recents are written at launch. With a scenario the scenario's own seed is
+// Dev seeding (`seedPlaces=demo`): the simulator's localStorage may or may not survive a relaunch
+// (testing §4.0) and the HUD runner resets it (`reset=1`), so saved places and recents are written
+// at launch, after the reset. With a scenario the scenario's own seed is
 // used (Home, Work and the destination in recents); otherwise a default Home/Work pair.
 import type { Place } from '../../shared/types';
 import { savePlaces } from '../store/places';

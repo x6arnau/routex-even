@@ -35,7 +35,13 @@ export interface DevParams {
   scenario?: string;
   checkpoint?: string;
   seedPlaces?: string;
+  /** Journey fixture (tests/fixtures/journeys/<id>.json) written to storage before boot (slice 7). */
   seedJourney?: string;
+  /**
+   * Real seconds after `ready` at which the dev harness feeds a SYSTEM_EXIT_EVENT through the
+   * app's own event handler (the simulator cannot send one; slice 7 lifecycle scenario).
+   */
+  sysExitAfter?: number;
   reset: boolean;
   lang?: 'es' | 'en';
   gallery: boolean;
@@ -102,6 +108,7 @@ export function parseDevParams(search: string): DevParams {
     checkpoint: q.get('checkpoint') ?? undefined,
     seedPlaces: q.get('seedPlaces') ?? undefined,
     seedJourney: q.get('seedJourney') ?? undefined,
+    sysExitAfter: num(q.get('sysExitAfter')),
     reset: flag(q, 'reset'),
     lang: langRaw === 'es' || langRaw === 'en' ? langRaw : undefined,
     gallery: flag(q, 'gallery'),

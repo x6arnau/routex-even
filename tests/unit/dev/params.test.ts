@@ -31,4 +31,10 @@ describe('dev URL params', () => {
     expect(parseDevParams('?lat=41.38&lng=2.17').mockGps).toBe('static');
     expect(parseDevParams('?mockGps=ft1-sants-sagrada').mockGps).toEqual({ trace: 'ft1-sants-sagrada' });
   });
+
+  it('parses the slice 7 seeds (seedJourney, sysExitAfter)', () => {
+    const p = parseDevParams('?scenario=espanya-sagrada&seedJourney=onboard-l5&sysExitAfter=25');
+    expect(p).toMatchObject({ seedJourney: 'onboard-l5', sysExitAfter: 25 });
+    expect(parseDevParams('').sysExitAfter).toBeUndefined();
+  });
 });

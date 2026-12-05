@@ -1,0 +1,10 @@
+{
+  "meta": {
+    "id": "expired-4h",
+    "synthetic": true,
+    "note": "The onboard-l5 journey saved 4 h 01 min ago (RESUME_MAX_AGE_H = 4, testing J6): discarded at boot, S1 shows Route ended."
+  },
+  "scenario": "espanya-sagrada",
+  "checkpoint": "onboard-l5",
+  "savedAgoS": 14460
+}
