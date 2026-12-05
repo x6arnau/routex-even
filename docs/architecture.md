@@ -122,7 +122,7 @@ These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is 
 
 ---
 
-## 3. Source layout (canonical; slices 0–5 implemented, the rest planned)
+## 3. Source layout (canonical; slices 0–7 implemented, the rest planned)
 
 File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
 
@@ -155,9 +155,10 @@ apps/routex/
 │   │   ├── app.ts                RoutexApp: engine state + HUD UI state, input → engine events, alerts → banners, render requests
 │   │   ├── clock.ts              Clock interface; production = Date.now (allowlisted), monotonic real time for throttles
 │   │   ├── ticker.ts             setInterval(250 ms) → one engine tick per clock second (catch-up ≤ 600), suspension gap
-│   │   ├── runner.ts             effect runner: providers → engine events; alerts poll on engine ticks; persist
+│   │   ├── runner.ts             effect runner: providers → engine events; alerts poll on engine ticks; persist → journey store; rearmLocation
+│   │   ├── lifecycle.ts          FOREGROUND_* hints, SYSTEM_EXIT / ABNORMAL_EXIT, 10 s location watchdog, even-toolkit keep-alive while a journey exists (§8)
 │   │   ├── pollers.ts            real-time polls derived from the engine state on every tick (S6/S7/S9 every 20/15 s, on board 60 s), one in flight per key
-│   │   ├── location-mode.ts      engine location mode (off/oneShot/high/medium) → LocationSource; mock context from state
+│   │   ├── location-mode.ts      engine location mode (off/oneShot/high/station/medium) → LocationSource; rearm(); mock context from state (PAUSED: the resumed state's)
 │   │   └── render-loop.ts        coalescing single-flight renders: screen change now, text ≤ 1/s
 │   ├── glasses/
 │   │   ├── types.ts              ScreenId, per-screen view models (HudScreenView), HudRenderState, layout/menu descriptors
@@ -188,7 +189,8 @@ apps/routex/
 │   ├── engine/                   pure TS (a unit test greps it for Date/fetch/storage/DOM/SDK)
 │   │   ├── types.ts              JourneyState, EngineEvent, Effect, EngineAlert, Fix
 │   │   ├── geo.ts                local projection, haversine, bearings, polyline6 geometry, segment projection
-│   │   ├── journey.ts            journey state machine (reducer + effects), state → screen, entrance/exit selection
+│   │   ├── journey.ts            journey state machine (reducer + effects), state → screen, entrance/exit selection, PAUSED + §18.3 reconciliation
+│   │   ├── resume.ts             saved-journey format (v2), validation, staleness (shared by the store and the `restore` event)
 │   │   ├── progress.ts           fix acceptance, §3.2 Kalman-lite smoothing, monotonic snapping, turn-around, pace, maneuver stages
 │   │   ├── offroute.ts           off-route detection (accuracy-aware threshold, hold + return hysteresis, suppression zones), reroute rate limit / back-off
 │   │   ├── heading.ts            heading source priority (GPS course → phone compass → north-up), 3 s switch hold, circular EMA; no IMU head-up
@@ -208,7 +210,7 @@ apps/routex/
 │   │   └── geocode-icgc.ts       ICGC autocompletar / invers, direct from the WebView
 │   ├── store/
 │   │   ├── storage.ts            typed localStorage wrapper, key registry, schema versions, safe writes
-│   │   ├── journey-store.ts      active journey: command dispatch, subscribe, persist, restore (≤4 h)
+│   │   ├── journey-store.ts      active journey: load (corrupt / expired → discarded), eager debounced saves, synchronous flush, clear (slice 7)
 │   │   ├── places.ts             saved places and recents
 │   │   └── settings.ts           user settings (slice 6: `preferLift`, passed to the engine with routeChosen; the phone screen is slice 8)
 │   ├── location/
@@ -221,6 +223,7 @@ apps/routex/
 │   │   ├── fake-clock.ts         start (now / scenario) + speed; 0 freezes; never patches Date or timers
 │   │   ├── prng.ts               stateless seeded noise (mock GPS, synthetic data)
 │   │   ├── seed.ts               seedPlaces=demo
+│   │   ├── seed-journey.ts       seedJourney=<id>: tests/fixtures/journeys recipes replayed and saved before boot (slice 7)
 │   │   ├── fixture-client.ts     providers from tests/fixtures/** (lazy import.meta.glob, no fetch); latency/hold/fail/net=offline; /walk: recorded route, else a synthetic rejoin of the planned leg, else a straight line (`derived`)
 │   │   ├── synth-arrivals.ts     synthetic arrivals: boarding train at leg.start, then every 4 min; L9/L10 scheduled
 │   │   │                         (fixture-client.ts serves a recorded expected/realtime answer instead while the clock is ≤ 10 min from its capture)
@@ -686,7 +689,7 @@ All values are JSON with a schema version field (`v`). `store/storage.ts` is the
 
 | Key | Owner | Contents | Written | Size budget |
 |---|---|---|---|---|
-| `routex.activeJourney` | `journey-store.ts` | `v`, `startedAt`, `savedAt`, chosen `Itinerary` (geometry as polyline6), engine state + leg/step/stop indices, delay offset, fetched `WalkRoute`s, chosen entrance/exit, last known fix | Every state transition; walking progress at most every 10 s; on `FOREGROUND_EXIT` and `SYSTEM_EXIT` | < 300 KB |
+| `routex.activeJourney` | `journey-store.ts` | `v` (2), `startedAt`, `savedAt`, `journey`: the engine state minus transient fields (chosen `Itinerary` with polyline6 geometry and replaced walk legs, state + leg index, walk progress, ride anchor and δ, target, chosen entrance/exit, station data, alert dedupe, last fixes; [navigation engine §18.1](./navigation-engine.md#181-what-is-persisted)) | Every meaningful change, debounced 500 ms; walking progress at most every 10 s; synchronously on `FOREGROUND_EXIT` and `SYSTEM_EXIT` / `ABNORMAL_EXIT` | < 300 KB (a real journey is ~10–20 KB) |
 | `routex.places` | `places.ts` | Home, Work, up to 8 favourites (`Place` + label) | On change | small |
 | `routex.recents` | `places.ts` | Last 10 destinations (most recent first, deduplicated within ~50 m) | When a journey starts | small |
 | `routex.settings` | `settings.ts` | Language, compass opt-in, minimap on/off, keep-awake, lift preference `preferLift` (slice 6, read at routeChosen); dev mock-GPS settings (dev builds only) | On change | small |
@@ -712,19 +715,21 @@ All values are JSON with a schema version field (`v`). `store/storage.ts` is the
 
 ### 7.4 Journey restore (≤ 4 h)
 
-On boot, after the bridge is ready and the first frame is drawn:
+On boot, right after the first frame (the boot card) is requested (`RoutexApp.start` → `restoreJourney`):
 
-1. Read `routex.activeJourney`. If it is missing, unparsable or has an old schema, go to IDLE (S1).
-2. If `now − savedAt > RESUME_MAX_AGE_H` (4 h, [navigation engine §19](./navigation-engine.md#19-tunables)), discard it (the destination stays in recents) and go to IDLE.
-3. Otherwise go to **PAUSED**, show S12 "Resuming route…", arm location and wait for a fix (≤ 10 s).
-4. Reconcile by phase:
+1. Read `routex.activeJourney` (`JourneyStore.load`). Missing → IDLE (S1 after the boot card). Unparsable, another schema version, or failing validation → discarded and logged (`journey discarded reason=corrupt`, not an error) → IDLE.
+2. If `now − savedAt > RESUME_MAX_AGE_H` (4 h, [navigation engine §19](./navigation-engine.md#19-tunables)) or the final arrival + `RESUME_GRACE_S` (60 min) is past, discard it (the destination stays in recents) → IDLE; after the boot card S1 shows `Ruta terminada` for 60 s (never the first-run card).
+3. Otherwise the engine gets `restore` → **PAUSED** at once, under the boot card: the boot card stays the attribution splash until the first click or 5 s, as on every cold start ([data sources](./data-sources.md)), then the S12 "Resuming route…" card (or the reconciled screen, if the engine already reconciled; its `Ruta reanudada` banner is held until the splash leaves). Location is armed in the saved state's mode and the engine waits for a good fix (≤ 10 s from boot).
+4. Reconcile by phase ([navigation engine §18.3](./navigation-engine.md#183-reconciliation-on-resume)):
 
 | Saved phase | Reconciliation |
 |---|---|
-| WALK / REROUTING / EXITING | Snap the new fix to the leg; off-route → reroute; target already reached → advance |
-| AT_STATION / WAITING / TRANSFER | Restart real-time polling; recompute "only just"; if the planned train has gone, offer the next one |
-| ON_BOARD | Estimate the stop from schedule + saved offset; show S8 with "click to confirm" |
-| Final arrival + `RESUME_GRACE_S` (60 min) already passed | Discard; IDLE (S1 with `Ruta terminada` for 60 s) |
+| WALK / REROUTING | Snap the new fix to the leg; off-route → reroute at once; near the entrance → AT_STATION |
+| AT_STATION / WAITING / TRANSFER | Restart real-time polling; recompute "only just"; if the planned train has gone, track / lock the next one; the transfer timer keeps running |
+| ON_BOARD | Estimate the stop from the saved anchor + elapsed time (+ the sparse on-board poll); S8 with `~` values and `¿Próxima correcta? Clic: sí`; ride over by more than 5 min → S9/S10 asking `¿Ya bajaste?` |
+| EXITING | A good fix near the exit / walk leg → WALK; else stay on S10 |
+
+Banner `Ruta reanudada` (`· comprueba la parada` when the user must confirm), P7, 4 s.
 
 ---
 
@@ -734,11 +739,11 @@ On boot, after the bridge is ready and the first frame is drawn:
 |---|---|
 | Module load | Nothing touches the SDK. `glasses-main.ts` calls `await waitForEvenAppBridge()` first; earlier calls silently no-op |
 | Bridge ready | Register `onLaunchSource` (fires once), `onEvenHubEvent`, `onAppLocationChanged`. Draw the first frame **immediately** (S12 loading or S1). Never wait for a location fix before the first render (a fix takes ~3 s) |
-| After first frame | Journey restore (7.4); load settings and places |
-| `FOREGROUND_ENTER_EVENT` | **Hint only:** it also fires when the contextual menu opens. Idempotently re-arm location if a journey is active, refresh real time if polling, mark the view dirty. **Never rebuild on this event** (a rebuild would close an open menu) |
-| `FOREGROUND_EXIT_EVENT` | Persist the journey. **No teardown.** It also fires when the menu closes |
-| Location watchdog | If a journey is active and no fix has arrived for > 10 s above ground, stop and start location updates again. This catches a WebView that resumed without a usable foreground event. `document.visibilitychange` is used the same way if it fires inside the Even WebView (Open check) |
-| `SYSTEM_EXIT_EVENT` / `ABNORMAL_EXIT_EVENT` | Persist, stop location updates, stop polling, deactivate keep-alive, unsubscribe |
+| After first frame | Journey restore (7.4); load settings and places. Places and recents are read in the constructor |
+| `FOREGROUND_ENTER_EVENT` | **Hint only:** it also fires when the contextual menu opens (verified in simulator 0.9.5: opening the menu sends `FOREGROUND_ENTER`, closing it `FOREGROUND_EXIT`). Cancels a click held by the menu tap guard. Re-arms location only when the stream looks dead (a journey that expects fixes, see the watchdog, and none for 10 s), then asks for a frame (a text upgrade); the time since the last `FOREGROUND_EXIT` is not used, because a menu close (EXIT) followed by the next menu open (ENTER) looks like an absence. Real-time polls are not touched: they follow the state, and a real suspension shows up as a ticker gap (#28). **Never reset, never rebuild on this event** (a rebuild would close an open menu) |
+| `FOREGROUND_EXIT_EVENT` | Persist the journey synchronously. **No teardown.** It also fires when the menu closes |
+| Location watchdog | While the journey expects fixes (`WALK` / `REROUTING`, `AT_STATION` while the last good fix is > 60 m from the door) and none arrived for 10 s, restart the stream once and log `location watchdog restart n=`; the next restart waits 20 s, then 40, 80, 120 s (cap). Only a fix 5 s or more after the last restart resets the back-off: `WALK` streams with a 5 m distance filter, so a user standing still gets no fixes, and a restarted stream usually answers at once with one fix; counting that fix as "alive" would restart every 10 s while the user waits at a light. A `FOREGROUND_ENTER` re-arm uses the same back-off and counts as a restart. All stream calls (mode changes, re-arms, the exit stop) go through `LocationModeController` on one serialized chain; a re-arm re-reads the mode after its stop and never restarts a stream that End route, a mode change or `SYSTEM_EXIT` (`dispose`) has replaced. Never near the door, underground or in `EXITING`: there silence is what the underground heuristic and the surfacing rule read, and a restart could replay a cached street fix. `document.visibilitychange` is not used (Open check) |
+| `SYSTEM_EXIT_EVENT` / `ABNORMAL_EXIT_EVENT` | Persist synchronously, deactivate keep-alive, stop the ticker, polls, timers and location updates, unsubscribe the host events (`lifecycle exit=system\|abnormal saved=1`) |
 | Root double-tap (S1) | `shutDownPageContainer(1)`, the system exit dialog. A journey in progress stays saved for restore |
 | Journey end (ARRIVED or End route) | Stop location updates (or drop to a one-shot fix per launch), stop timers, clear `routex.activeJourney`, deactivate keep-alive |
 
@@ -751,7 +756,7 @@ On boot, after the bridge is ready and the first frame is drawn:
 | WALK / REROUTING / EXITING | Stream: `accuracy: High, intervalMs: 1000, distanceFilter: 5` (`high`) |
 | AT_STATION | Stream: `accuracy: High, intervalMs: 1000, distanceFilter: 0` (`station`: a phone standing still above ground keeps reporting, so the navigation-engine §10.1 underground rule only sees silence or degraded fixes once the user has gone down) |
 | WAITING / ON_BOARD / TRANSFER | Stream: `accuracy: Medium`, `intervalMs: 5000` (`LOCATION_UNDERGROUND_INTERVAL_S`; mostly underground; only used to detect surfacing) |
-| PAUSED | One-shot attempt, then stream per the restored phase |
+| PAUSED | Stream per the restored phase, armed by `restore` (#29); a suspension gap (#28) restarts the current stream (`rearmLocation`) |
 
 - No `navigator.geolocation`: iOS blocks it in QR sideload. Use the SDK only, with mock GPS in development.
 - The simulator has no GPS, so the mock is required there too.
@@ -760,7 +765,7 @@ On boot, after the bridge is ready and the first frame is drawn:
 ### 8.2 Keep-alive and locked phone
 
 - **SDK 0.0.16** handles WebView background keep-alive (since 0.0.10) and fixes repeated `setTimeout`/`setInterval` callbacks. It is pinned exactly.
-- `even-toolkit/keep-alive` (`activateKeepAlive` / `deactivateKeepAlive`) is called **only while a journey is active**.
+- `even-toolkit/keep-alive` (`activateKeepAlive` / `deactivateKeepAlive`, even-toolkit 1.7.7) is called **only while a journey exists** (active or `PAUSED`; `runtime/lifecycle.ts`, log `keep-alive=1|0`). What it does: a near-silent WebAudio oscillator (gain 0.001) plus a Web Lock held by a never-settling promise. Caveats: `deactivateKeepAlive` stops the audio but never releases the lock (so the lock stays held for the WebView's life after the first journey, and later activations queue behind it: harmless, one pending request per journey), and a WebView `AudioContext` created without a touch on the phone may stay suspended (iOS), in which case only the lock and the SDK's own keep-alive remain. Whether the silent audio takes audio focus from other apps is a beta-build check. Tests inject a fake (`AppDeps.keepAlive`).
 - An optional Screen Wake Lock (`navigator.wakeLock`) is behind the keep-awake setting (RealMapCN pattern). Off by default.
 - **Review check:** lock the phone for 5 minutes, then use the core flow from glasses/ring input only; the app must still respond after 2 minutes idle. Only a beta build can test this.
 
@@ -1019,6 +1024,9 @@ Active only when `import.meta.env.DEV` is true: `glasses-main.ts` reaches `src/d
 | `latency`, `hold`, `fail`, `net` | Fixture client: delay every answer (ms); never answer one route (`hold=plan`); fail one route (`fail=plan:UPSTREAM_ERROR`); `net=offline` fails everything with `OFFLINE` |
 | `seedPlaces` | `demo` = Home, Work and the scenario destination in recents (`src/dev/seed.ts`) |
 | `checkpoint` | Replay the scenario through the real engine to a named checkpoint or state (`src/dev/scenario-runner.ts`), freeze the clock and render; logs `checkpoint reached=<id>` |
+| `seedJourney` | Write a saved journey before boot from `tests/fixtures/journeys/<id>.json` (`src/dev/seed-journey.ts`, slice 7): a recipe `{ scenario, checkpoint, savedAgoS }` is replayed through the real engine, saved with the real serializer and the fake clock starts `savedAgoS` later (relative times: seeds never age); `{ raw }` is stored as is (`corrupt`). The recipe's scenario also selects the fixture client when `scenario` is absent |
+| `sysExitAfter` | Real seconds after the first `FOREGROUND_EXIT` host event (the contextual menu closing) at which the harness feeds a `SYSTEM_EXIT_EVENT` through the app's own event handler (the simulator cannot send one); logs `dev sysExit armed inS=` |
+| `reset` | Remove `activeJourney`, `places`, `recents` and `settings` before any seed. The HUD runner always adds `reset=1` (the simulator's WebView profile can keep localStorage between launches) |
 
 The same set is listed in [testing §4.1](./testing.md#41-mock-gps-replay-dev-only). (Simple Transit's `ff` is called `speed` here.)
 
@@ -1036,7 +1044,7 @@ Following the [simulator](../../../docs/simulator.md) doc:
 3. Drive the flow with `POST /api/input` (`click`, `up`, `down`, `double_click`, `long_press`, `long_press_release`, `context_menu`).
 4. Capture `GET /api/screenshot/glasses` (576×288 RGBA PNG) for each S-screen and compare against reference images.
 
-- The simulator has no GPS, no permissions and no background lifecycle.
+- The simulator has no GPS, no permissions and no background lifecycle. It does send `FOREGROUND_ENTER` / `FOREGROUND_EXIT` when the contextual menu opens / closes; it never sends `SYSTEM_EXIT` / `ABNORMAL_EXIT` (dev `sysExitAfter=`) and its localStorage may survive a relaunch (slice 7 observation; the HUD runner resets it).
 - Simulator 0.9.5 **does render image containers** (smoke test 2026-12-04, [testing §4.0](./testing.md#40-simulator-095-verified-behaviour-smoke-test-2026-12-04)); `getAppLocation` throws there. **Image timings, locked-phone behaviour and heading must still be validated on hardware** (QR sideload, then a beta build).
 
 ### 11.3 Tests (proposed)

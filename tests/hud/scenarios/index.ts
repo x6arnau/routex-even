@@ -4,6 +4,7 @@ import { gallery } from './gallery';
 import { happyPath } from './happy-path';
 import { realtimeScenarios } from './realtime';
 import { recordedScenarios } from './recorded';
+import { resumeScenarios } from './resume';
 import { rootExit } from './root-exit';
 import { smoke } from './smoke';
 import { stationScenarios } from './stations';
@@ -19,4 +20,5 @@ export const scenarios: Record<string, Scenario> = {
   ...Object.fromEntries(realtimeScenarios.map((s) => [s.id, s])),
   ...Object.fromEntries(walkGuidanceScenarios.map((s) => [s.id, s])),
   ...Object.fromEntries(stationScenarios.map((s) => [s.id, s])),
+  ...Object.fromEntries(resumeScenarios.map((s) => [s.id, s])),
 };

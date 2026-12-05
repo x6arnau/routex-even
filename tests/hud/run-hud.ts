@@ -31,7 +31,11 @@ function arg(name: string): string | undefined {
 async function runOne(scenario: Scenario, lang: 'es' | 'en'): Promise<boolean> {
   const outDir = path.join(APP_DIR, 'tests', 'hud', 'out', scenario.id, lang);
   mkdirSync(outDir, { recursive: true });
-  const { stop } = await launchSimulator(`${scenario.query(lang)}&lang=${lang}`);
+  // reset=1: every scenario starts from empty Routex storage. The simulator's WebView profile can
+  // keep localStorage between launches (observed in slice 7: a journey saved at SYSTEM_EXIT by one
+  // scenario was resumed by the next), so seeds (seedPlaces, seedJourney, preferLift) are applied
+  // after the reset, never inherited.
+  const { stop } = await launchSimulator(`${scenario.query(lang)}&lang=${lang}&reset=1`);
   const sim = new Automation();
   let n = 0;
   const ctx: ScenarioContext = {

@@ -206,6 +206,12 @@ export interface RideState {
   boardedAt: number;
   getOffFired: boolean;
   getReadyFired: boolean;
+  /**
+   * §18.3 cold restore / suspension gap while on board: the stop is an estimate from the elapsed
+   * time (and the sparse real-time poll); S8 asks the user to confirm it. Until a click (or a stop
+   * advance by GPS) confirms, the auto-alight waits RESUME_RIDE_OVER_S past the estimated arrival.
+   */
+  resumeCheck?: boolean;
 }
 
 export interface ArrivalsEntry {
@@ -218,6 +224,16 @@ export interface ArrivalsEntry {
 export interface StationData {
   exits?: StationExit[];
   transfers?: TransferInfo[];
+}
+
+/** §18 PAUSED: what is being resumed (navigation-engine #28–#31). */
+export interface PausedInfo {
+  /** The state to reconcile into (an active state). */
+  from: JourneyStateName;
+  /** When PAUSED was entered (RESTORE_WAIT_S counts from here). */
+  since: number;
+  /** Cold start (restore from storage, #29) vs a suspension gap without a kill (#28). */
+  cold: boolean;
 }
 
 /** User preferences the engine reads (settings `routex.settings`; slice 8 adds the phone UI). */
@@ -295,6 +311,8 @@ export interface JourneyState {
   alightAssumed?: boolean;
   /** Preferences given with routeChosen. */
   prefs?: JourneyPrefs;
+  /** PAUSED only (§18.3): the state being resumed. */
+  paused?: PausedInfo;
   stations: Record<string, StationData>;
   /** Realtime arrivals by realtime key (`realtimeKey`). */
   arrivals: Record<string, ArrivalsEntry>;
@@ -381,6 +399,8 @@ export type Effect =
   /** `lines` empty = stop polling alerts. */
   | { type: 'pollAlerts'; lines: string[] }
   | { type: 'setLocationMode'; mode: LocationMode }
+  /** Restart the location stream in the current mode (#28 suspension gap: updates stop while suspended). */
+  | { type: 'rearmLocation' }
   | { type: 'persist'; cleared?: boolean }
   | { type: 'redrawMinimap' };
 
@@ -417,7 +437,14 @@ export type EngineAlertKind =
   /** §4.2 / §6: the user started walking the wrong way. */
   | 'turn_around'
   /** §5.3 long press: re-show the current instruction (maneuverIndex = leg.steps index, absent = arrival). */
-  | 'repeat';
+  | 'repeat'
+  /**
+   * #30 PAUSED reconciled: data.from = the saved state, data.cold = 1 (restore) | 0 (gap),
+   * data.fix = 1 if a fresh fix decided it, data.check = 1 if the user must confirm (S8 stop, S9/S10 got off).
+   */
+  | 'resumed'
+  /** #31 a saved journey was too old or already over: discarded (S1 `Ruta terminada`). data.reason = age | ended. */
+  | 'route_ended';
 
 export interface EngineAlert {
   /** Dedupe id, e.g. `m:0:2:near`, `getoff:1`. */

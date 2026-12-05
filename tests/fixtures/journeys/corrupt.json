@@ -1,0 +1,8 @@
+{
+  "meta": {
+    "id": "corrupt",
+    "synthetic": true,
+    "note": "A write cut short (testing J7): `raw` is stored as is under routex.activeJourney. It must be discarded without an error and the app starts on S1."
+  },
+  "raw": "{\"v\":2,\"startedAt\":1796403900000,\"savedAt\":1796405"
+}

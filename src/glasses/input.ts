@@ -16,7 +16,8 @@ export type HudCommand =
   | { type: 'menu'; itemID: number }
   | { type: 'foregroundEnter' }
   | { type: 'foregroundExit' }
-  | { type: 'systemExit' }
+  /** SYSTEM_EXIT_EVENT, or ABNORMAL_EXIT_EVENT (`abnormal`). */
+  | { type: 'systemExit'; abnormal?: boolean }
   | { type: 'none' };
 
 export const SWIPE_THROTTLE_MS = 300;
@@ -66,8 +67,9 @@ export class InputMapper {
       case OsEventTypeList.FOREGROUND_EXIT_EVENT:
         return { type: 'foregroundExit' };
       case OsEventTypeList.SYSTEM_EXIT_EVENT:
-      case OsEventTypeList.ABNORMAL_EXIT_EVENT:
         return { type: 'systemExit' };
+      case OsEventTypeList.ABNORMAL_EXIT_EVENT:
+        return { type: 'systemExit', abnormal: true };
       default:
         return { type: 'none' };
     }

@@ -34,7 +34,7 @@ Routex is developed by **[developer name]**, [city, country]. Contact: **[contac
 | Search text | When you type a destination on your phone | Find addresses, places and points of interest | Not stored by Routex after the search, except a chosen result saved to your recent destinations |
 | Saved places (Home, Work, up to 8 favourites) | When you save them | Pick a destination from the glasses | Only on your phone (app storage) |
 | Recent destinations (last 10) | When you start a route | Pick a recent destination quickly | Only on your phone |
-| Active journey (chosen route, progress, time started) | During a route | Resume your trip if the phone closes the app in the background | Only on your phone; deleted when you arrive or end the route, and discarded after 4 hours |
+| Active journey (chosen route, progress, time started, your last known position) | During a route | Resume your trip if the phone closes the app in the background | Only on your phone; deleted when you arrive or end the route, and discarded when it was last updated more than 4 hours ago or the trip is over |
 | Settings (language, preferences) | When you change them | Remember your choices | Only on your phone |
 | Phone compass direction (optional) | Only if you turn it on in the app | Point the direction arrow when you are walking slowly or standing still | Used on your phone only; never sent anywhere |
 | Map tiles | While a map is shown | Draw the small map and overview | May be cached on your phone to save data |

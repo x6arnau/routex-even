@@ -109,6 +109,7 @@ export const en = {
   'onboard.imOff': "Click: I'm off",
   'onboard.assumed': 'On the train? Click: yes',
   'onboard.offCheck': 'Got off? Click: yes',
+  'onboard.resumeCheck': 'Next stop right? Click: yes',
   'transfer.change': 'Change to {badge} → {headsign}',
   'transfer.next': 'Next {badge}: {countdown}',
   'transfer.follow': 'Follow signs for {line} · ~{n}min walk',

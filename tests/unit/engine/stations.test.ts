@@ -9,6 +9,7 @@ import type { Arrival, Itinerary, LatLon, Leg, StationExit, StationId, TransferI
 import { DEFAULT_CONFIG as CFG, type EngineConfig } from '../../../src/engine/config';
 import { initialState, isInStationTransfer, legAt, selectEntrance, selectExit, step, transferInfoFor, transferTiming, undergroundBy } from '../../../src/engine/journey';
 import { decodeGeom, pointAt } from '../../../src/engine/geo';
+import { toSavedJourney } from '../../../src/engine/resume';
 import { rideEstimate, rideOffsets } from '../../../src/engine/timing';
 import type { Effect, EngineAlert, EngineEvent, JourneyState } from '../../../src/engine/types';
 import { buildView, initialUi, type ViewContext } from '../../../src/glasses/view';
@@ -195,6 +196,34 @@ describe('entrance selection (§9.2, E5)', () => {
     r.effects = [];
     r.send({ type: 'stationData', now: r.now, stationId: A, exits });
     expect(fetchWalks(r.effects)).toHaveLength(0);
+  });
+
+  it('a kill while the entrance /walk is pending: the cold resume asks it again (§18.3, resume.ts drops it)', () => {
+    const pts = [at(-300, -200), at(0, -200), at(0, 0)];
+    const it = rideTrip({ walkStart: pts });
+    const exits = [exitAt(A, 'NW', at(-80, 30)), exitAt(A, 'SE', at(30, -80))];
+    const r = start(it, pts[0], { [A]: { exits } });
+    r.state = { ...r.state, walk: { ...r.state.walk!, progressM: 250 } };
+    r.freshGps();
+    r.effects = [];
+    r.fixAt(at(-50, -200));
+    expect(r.state.name).toBe('AT_STATION');
+    expect(fetchWalks(r.effects)).toHaveLength(1);
+    // Killed before the answer: the saved record has no entranceWalk (the request died with the process).
+    const record = JSON.parse(JSON.stringify(toSavedJourney(r.state, r.now)));
+    expect(record.journey.entranceWalk).toBeUndefined();
+    const later = r.now + 20 * S;
+    const back = new Run(initialState(later), later);
+    back.send({ type: 'restore', now: later, saved: record });
+    expect(back.state.name).toBe('PAUSED');
+    back.effects = [];
+    back.fixAt(at(-40, -200));
+    expect(back.state.name).toBe('AT_STATION');
+    const again = fetchWalks(back.effects);
+    expect(again).toHaveLength(1);
+    expect(again[0].legIndex).toBe(0);
+    expect(again[0].to).toEqual(exits[1].location);
+    expect(back.state.entranceWalk?.id).toBe('TMB:1:SE');
   });
 
   it('Leg.entrance (the planner named it) is used as is', () => {

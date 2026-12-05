@@ -8,9 +8,11 @@
 // off-route / reroute rules (offroute.ts), and slice 6: §9.2 entrance and §13 exit selection
 // (approach side, lift preference, the extra /walk to a distant entrance), the §10.1 underground
 // heuristic (#16), §10.3 boarding by train-speed fixes, §11.2 GPS stop snapping, the A7 passed
-// stop (`alightAssumed`) and the §12 TransferInfo of the next station. Everything else is
-// reported as `ignored` with the state unchanged (testing J3). Re-plan (#8b, #11) and restore
-// arrive in later slices.
+// stop (`alightAssumed`) and the §12 TransferInfo of the next station; slice 7: persistence and
+// resume through PAUSED (#28 suspension gap, #29 cold restore, #30 reconciliation per §18.3, #31
+// stale journey; the saved format and its validation live in resume.ts). Everything else is
+// reported as `ignored` with the state unchanged (testing J3). Re-plan (#8b, #11) arrives in a
+// later slice.
 //
 // Leg index convention: WALK / AT_STATION / EXITING point at the walk leg being walked (or about
 // to be walked, in EXITING); WAITING / ON_BOARD / TRANSFER point at the SUBWAY leg being waited
@@ -26,6 +28,7 @@ import { DEFAULT_CONFIG, type EngineConfig } from './config';
 import { bearingAt, decodeGeom, haversineM, nearestOnLine } from './geo';
 import { headingAfterTick, headingFromCompass, headingFromFix } from './heading';
 import { manualRerouteWaitS, nextRerouteAt, offRouteSuppressed, offRouteThreshold, updateOffRoute } from './offroute';
+import { parseSavedJourney, staleReason } from './resume';
 import {
   acceptFix,
   gpsAfterTick,
@@ -63,6 +66,7 @@ import {
   type EngineAlert,
   type EngineEvent,
   type JourneyState,
+  type AcceptedFix,
   type JourneyStateName,
   type LocationMode,
   type RealtimeStation,
@@ -100,6 +104,29 @@ export function planOrigin(state: JourneyState, now: number, cfg: EngineConfig =
 
 export function isActive(name: JourneyStateName): boolean {
   return ACTIVE_STATES.includes(name);
+}
+
+/** A journey exists: an active state, or PAUSED while it is being resumed (S1 offers Resume / End). */
+export function hasJourney(name: JourneyStateName): boolean {
+  return isActive(name) || name === 'PAUSED';
+}
+
+/** The location mode an active state runs (§2.1); `off` elsewhere. */
+export function locationModeFor(name: JourneyStateName): LocationMode {
+  switch (name) {
+    case 'WALK':
+    case 'REROUTING':
+    case 'EXITING':
+      return 'high';
+    case 'AT_STATION':
+      return 'station';
+    case 'WAITING':
+    case 'ON_BOARD':
+    case 'TRANSFER':
+      return 'medium';
+    default:
+      return 'off';
+  }
 }
 
 // ─────────────────────────── State → screen (§2.1, hud-design §8) ───────────────────────────
@@ -679,9 +706,11 @@ function onBoardProgress(state: JourneyState, now: number, ctx: Ctx): JourneySta
   if (!leg || !ride) return state;
   const offsets = rideOffsets(leg);
   const est = rideEstimate(ride, offsets, now, ctx.cfg);
+  // §18.3: a resumed ride whose stop is not confirmed yet gives the estimate RESUME_RIDE_OVER_S of slack.
+  const deadline = ride.resumeCheck ? Math.max(est.alightDeadline, est.est[est.n] + ctx.cfg.RESUME_RIDE_OVER_S * 1000) : est.alightDeadline;
   // A7: the stop was passed while nothing ran (no tick across the get-off time): no late alert,
   // straight to TRANSFER / EXITING flagged `alightAssumed`.
-  if (now >= est.alightDeadline && !ride.getOffFired) return alight({ ...state, ride: { ...ride, getOffFired: true } }, now, ctx, true);
+  if (now >= deadline && !ride.getOffFired) return alight({ ...state, ride: { ...ride, getOffFired: true } }, now, ctx, true);
   let next = state;
   if (!ride.getReadyFired && est.n > ctx.cfg.GET_READY_STOPS && est.stopsRemaining === ctx.cfg.GET_READY_STOPS) {
     const raised = raiseOnce(next, { id: `getready:${state.legIndex}`, kind: 'get_ready', legIndex: state.legIndex, data: { stops: ctx.cfg.GET_READY_STOPS } }, now);
@@ -693,7 +722,7 @@ function onBoardProgress(state: JourneyState, now: number, ctx: Ctx): JourneySta
     if (raised.alert) ctx.alerts.push(raised.alert);
     next = prefetchEgress({ ...raised.state, ride: { ...(next.ride ?? ride), getOffFired: true } }, ctx);
   }
-  if (now >= est.alightDeadline) return alight(next, now, ctx);
+  if (now >= deadline) return alight(next, now, ctx);
   return next;
 }
 
@@ -962,7 +991,8 @@ function onBoardSnap(state: JourneyState, p: LatLon, now: number, ctx: Ctx): Jou
     }
   }
   if (hit < 0) return state;
-  return onBoardProgress({ ...state, ride: { ...ride, deltaMs: now - (ride.t0 + offsets[hit]), boarded: 'confirmed' } }, now, ctx);
+  const { resumeCheck: _r, ...rest } = ride;
+  return onBoardProgress({ ...state, ride: { ...rest, deltaMs: now - (ride.t0 + offsets[hit]), boarded: 'confirmed' } }, now, ctx);
 }
 
 /**
@@ -1030,6 +1060,8 @@ function handleFix(state: JourneyState, event: Extract<EngineEvent, { type: 'fix
     else if (verdict.quality === 'good') next = { ...next, undergroundSignAt: undefined };
   }
   if (verdict.quality === 'rejected') return next;
+  // #30: the first fresh good fix ends PAUSED (a degraded one is not good enough to snap with).
+  if (next.name === 'PAUSED') return verdict.quality === 'good' ? reconcile(next, now, ctx) : next;
   const fix = verdict.fix;
   const raw = { lat: fix.lat, lon: fix.lon };
   const good = verdict.quality === 'good';
@@ -1349,6 +1381,10 @@ function handleTick(state: JourneyState, now: number, ctx: Ctx): JourneyState {
     case 'EXITING':
       if (next.exitingStartedAt !== undefined && now - next.exitingStartedAt >= ctx.cfg.EXIT_TIMEOUT_S * 1000) return exitToWalk(next, now, ctx);
       return next;
+    case 'PAUSED':
+      // #30: no fresh fix within RESTORE_WAIT_S → reconcile without one (gps lost; underground states need none).
+      if (next.paused && now - next.paused.since >= ctx.cfg.RESTORE_WAIT_S * 1000) return reconcile(next, now, ctx);
+      return next;
     case 'ARRIVED': {
       const at = next.arrivedAt ?? now;
       if (now - at >= ctx.cfg.ARRIVED_IDLE_S * 1000) return leaveArrived(next, now, ctx); // #32
@@ -1420,6 +1456,12 @@ function handleConfirm(state: JourneyState, event: EngineEvent, ctx: Ctx): StepR
       const offsets = rideOffsets(leg);
       const est = rideEstimate(ride, offsets, now, ctx.cfg);
       if (est.getOff || est.atAlight) return alight({ ...state, ride: { ...ride, getOffFired: true } }, now, ctx); // #22 / #23
+      if (ride.resumeCheck) {
+        // §18.3: "yes, that is the next stop" after a resume: the estimate stands, the ride is confirmed.
+        const { resumeCheck: _r, ...rest } = ride;
+        ctx.effects.push({ type: 'persist' });
+        return { ...state, ride: { ...rest, boarded: 'confirmed' } };
+      }
       if (ride.boarded === 'assumed') return { ...state, ride: { ...ride, boarded: 'confirmed' } };
       return onBoardProgress({ ...state, ride: reanchorNextStop(ride, offsets, now, ctx.cfg) }, now, ctx); // §11.2
     }
@@ -1526,8 +1568,234 @@ function handleArrivals(state: JourneyState, event: Extract<EngineEvent, { type:
   return next;
 }
 
+// ─────────────────────────── §18 Persistence and resume (#28–#31) ───────────────────────────
+
+/** The newer of two fixes. */
+function newer(a: AcceptedFix | undefined, b: AcceptedFix | undefined): AcceptedFix | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return b.at > a.at ? b : a;
+}
+
+/**
+ * #29 / #31 (cold start): a saved journey (resume.ts validates it) in IDLE. Stale (saved more than
+ * RESUME_MAX_AGE_H ago, or its arrival + RESUME_GRACE_S is past) → stays IDLE, the key is
+ * cleared and `route_ended` raised (S1 `Ruta terminada`). Otherwise PAUSED (S12 resuming): the
+ * saved state's location mode is armed, station data and alerts are refetched, and the first
+ * fresh fix or RESTORE_WAIT_S reconciles (#30). Invalid data is `ignored` (never thrown).
+ */
+function handleRestore(state: JourneyState, event: Extract<EngineEvent, { type: 'restore' }>, ctx: Ctx): StepResult {
+  const now = event.now;
+  if (state.name !== 'IDLE') return ignore(state, event);
+  const parsed = parseSavedJourney(event.saved);
+  if (!parsed.ok) return { ...ignore(state, event), ignored: `restore invalid (${parsed.reason})` };
+  const reason = staleReason(parsed.saved, now, ctx.cfg);
+  if (reason) {
+    ctx.effects.push({ type: 'persist', cleared: true });
+    ctx.alerts.push(makeAlert({ id: 'route_ended', kind: 'route_ended', data: { reason } }, now));
+    return { state: { ...state, now }, effects: ctx.effects, alerts: ctx.alerts };
+  }
+  const j = parsed.saved.journey;
+  const it = j.itinerary as Itinerary;
+  let next: JourneyState = {
+    ...j,
+    name: 'PAUSED',
+    now,
+    paused: { from: j.name, since: now, cold: true },
+    // What the shell has armed now (boot), not what was armed before the kill.
+    locationMode: state.locationMode,
+    reqSeq: Math.max(state.reqSeq ?? 0, j.reqSeq ?? 0),
+    gps: { state: 'none', ...optionalFix('lastGood', newer(state.gps.lastGood, j.gps.lastGood)), ...optionalFix('last', newer(state.gps.last, j.gps.last)) },
+  };
+  next = setMode(next, locationModeFor(j.name), ctx);
+  for (const stationId of stationIdsOf(it)) if (!next.stations[stationId]?.exits) ctx.effects.push({ type: 'fetchStationData', stationId });
+  return { state: next, effects: ctx.effects, alerts: ctx.alerts };
+}
+
+function optionalFix(key: 'lastGood' | 'last', f: AcceptedFix | undefined): Partial<JourneyState['gps']> {
+  return f ? { [key]: f } : {};
+}
+
+/**
+ * #30 (§18.3): PAUSED → the reconciled state, after the first fresh good fix or RESTORE_WAIT_S.
+ * `fresh` = a good fix at most FIX_MAX_AGE_S old (the one that ended PAUSED); without one every
+ * state stays as saved with the GPS lost (underground states never need one).
+ */
+function reconcile(state: JourneyState, now: number, ctx: Ctx): JourneyState {
+  const paused = state.paused;
+  const it = state.itinerary;
+  if (!paused || !it || !isActive(paused.from)) return endJourney({ ...state, paused: undefined }, now, ctx);
+  const cfg = ctx.cfg;
+  const lg = state.gps.lastGood;
+  const fresh = lg && now - lg.at <= cfg.FIX_MAX_AGE_S * 1000 ? lg : undefined;
+  const from = paused.from;
+  let next: JourneyState = { ...state, name: from, paused: undefined };
+  switch (from) {
+    case 'WALK':
+    case 'REROUTING':
+      next = reconcileWalk(next, fresh, now, ctx);
+      break;
+    case 'AT_STATION':
+      next = reconcileApproach(next, fresh, now, ctx);
+      break;
+    case 'WAITING':
+    case 'TRANSFER':
+      next = reconcilePlatform(next, now, ctx);
+      break;
+    case 'ON_BOARD':
+      next = reconcileRide(next, fresh, now, ctx);
+      break;
+    case 'EXITING':
+      next = reconcileExit(next, fresh, now, ctx);
+      break;
+    default:
+      break;
+  }
+  if (!hasJourney(next.name)) return next; // the ride was over and nothing followed (ARRIVED)
+  const check = (next.name === 'ON_BOARD' && next.ride?.resumeCheck) || next.alightAssumed ? 1 : 0;
+  ctx.alerts.push(makeAlert({ id: `resumed:${now}`, kind: 'resumed', legIndex: next.legIndex, data: { from, cold: paused.cold ? 1 : 0, fix: fresh ? 1 : 0, check } }, now));
+  ctx.effects.push({ type: 'pollAlerts', lines: linesOf([it]) }, { type: 'persist' });
+  return next;
+}
+
+/** The snapped progress on `leg` from a fix, if the fix lies on it (within the off-route threshold). */
+function snapOnLeg(leg: Leg, f: AcceptedFix, walkIndex: number, cfg: EngineConfig) {
+  const snap = initialSnap(leg, { lat: f.lat, lon: f.lon }, walkIndex);
+  return { snap, onRoute: snap.crossTrackM <= offRouteThreshold(f.accuracyM, cfg) };
+}
+
+/**
+ * WALK / REROUTING: a fresh fix on the leg re-snaps (from anywhere on it: the user may have
+ * walked on, or back, while the app was down); off the leg → reroute at once (the 4 s hold is
+ * bypassed once, #7); within APPROACH_M of the entrance → AT_STATION (#12). A reroute that was in
+ * flight across a gap ends like O5 (the old leg is kept). No fix: the saved progress stands.
+ */
+function reconcileWalk(state: JourneyState, fresh: AcceptedFix | undefined, now: number, ctx: Ctx): JourneyState {
+  const cfg = ctx.cfg;
+  const i = state.legIndex;
+  let s: JourneyState = state.reroute?.pendingSince !== undefined ? cancelReroute(state, now) : { ...state, name: 'WALK' };
+  s = { ...s, offRoute: undefined };
+  s = setMode(s, 'high', ctx);
+  const leg = legAt(s);
+  if (!leg || leg.mode !== 'WALK') return s;
+  if (!(leg.steps && leg.steps.length) && s.walkReq?.[String(i)] === undefined) {
+    const prev = legAt(s, i - 1);
+    const from = prev?.mode === 'SUBWAY' ? (s.exit?.location ?? leg.from.location) : leg.from.location;
+    s = requestWalk(s, i, from, walkTarget(s, i), ctx);
+  }
+  if (fresh) {
+    const { snap, onRoute } = snapOnLeg(leg, fresh, i, cfg);
+    if (onRoute) s = { ...s, walk: snap };
+    else if (!offRouteSuppressed({ lat: fresh.lat, lon: fresh.lon }, s.itinerary?.legs ?? [], i, cfg)) return startReroute(s, now, ctx, false);
+  }
+  const nextLeg = legAt(s, i + 1);
+  if (nextLeg?.mode === 'SUBWAY' && s.walk && remainingOnLeg(decodeGeom(leg.geometry), s.walk.progressM) <= cfg.APPROACH_M) {
+    return enterAtStation(s, i, now, ctx); // #12
+  }
+  return s;
+}
+
+/**
+ * AT_STATION: stay; the next reachable train is tracked afresh (§14) and the station polled now.
+ * A §9.2 /walk to a distant chosen entrance that was still pending at the save was dropped
+ * (resume.ts) and is asked again here, from the re-snapped (or last known) position.
+ */
+function reconcileApproach(state: JourneyState, fresh: AcceptedFix | undefined, now: number, ctx: Ctx): JourneyState {
+  const i = state.legIndex;
+  let s: JourneyState = { ...state, target: undefined, departure: undefined, nearEntranceSince: undefined, undergroundSignAt: undefined };
+  const leg = legAt(s);
+  if (fresh && leg?.mode === 'WALK') {
+    const { snap, onRoute } = snapOnLeg(leg, fresh, i, ctx.cfg);
+    if (onRoute) s = { ...s, walk: { ...snap, turnAround: false } };
+  }
+  s = entranceWalk(s, i, now, ctx);
+  s = setMode(s, 'station', ctx);
+  const board = legAt(s, i + 1);
+  if (board?.mode === 'SUBWAY') {
+    ctx.effects.push({ type: 'startRealtime', key: realtimeKey(i + 1, board), station: realtimeStation(board), line: board.line ?? '', legIndex: i + 1, everyS: ctx.cfg.REALTIME_POLL_S });
+  }
+  return s;
+}
+
+/**
+ * WAITING / TRANSFER: stay; the station is polled now. WAITING keeps its locked train if it is
+ * still to come, else locks the next one the schedule knows (the first real-time answer replaces
+ * it, §10.2); TRANSFER tracks the next reachable one afresh. The TRANSFER timer (#24) keeps running.
+ */
+function reconcilePlatform(state: JourneyState, now: number, ctx: Ctx): JourneyState {
+  const i = state.legIndex;
+  const leg = legAt(state);
+  if (!leg || leg.mode !== 'SUBWAY') return state;
+  let s: JourneyState = { ...state, departure: undefined };
+  if (s.name === 'WAITING') {
+    const kept = s.target && s.target.legIndex === i && s.target.at >= now ? s.target : undefined;
+    const found = kept ?? targetFor(i, leg, undefined, now, now);
+    s = { ...s, target: found ? { ...found, locked: true } : undefined };
+  } else {
+    s = { ...s, target: undefined };
+  }
+  s = setMode(s, 'medium', ctx);
+  ctx.effects.push({ type: 'startRealtime', key: realtimeKey(i, leg), station: realtimeStation(leg), line: leg.line ?? '', legIndex: i, everyS: ctx.cfg.REALTIME_POLL_S });
+  return s;
+}
+
+/**
+ * ON_BOARD: the timeline runs on to `now` (the sparse on-board poll corrects it, §11.2). Long
+ * over (now > estimated arrival + RESUME_RIDE_OVER_S) → TRANSFER / EXITING flagged
+ * `alightAssumed` (`¿Ya bajaste? Clic: sí`); otherwise S8 with the estimate marked and the stop
+ * to confirm (`resumeCheck`). A fresh fix near a stop ahead re-anchors it as usual.
+ */
+function reconcileRide(state: JourneyState, fresh: AcceptedFix | undefined, now: number, ctx: Ctx): JourneyState {
+  const leg = legAt(state);
+  const ride = state.ride;
+  if (!leg || !ride) return state;
+  const est = rideEstimate(ride, rideOffsets(leg), now, ctx.cfg);
+  if (now > est.est[est.n] + ctx.cfg.RESUME_RIDE_OVER_S * 1000) return alight({ ...state, ride: { ...ride, getOffFired: true } }, now, ctx, true);
+  let s: JourneyState = { ...state, ride: { ...ride, resumeCheck: true } };
+  s = setMode(s, 'medium', ctx);
+  const snapped = fresh ? onBoardSnap(s, { lat: fresh.lat, lon: fresh.lon }, now, ctx) : s;
+  return snapped === s ? onBoardProgress(s, now, ctx) : snapped;
+}
+
+/** EXITING: a fresh accurate fix near the exit or the walk leg → WALK (#25); else stay (EXIT_TIMEOUT_S still runs). */
+function reconcileExit(state: JourneyState, fresh: AcceptedFix | undefined, now: number, ctx: Ctx): JourneyState {
+  const cfg = ctx.cfg;
+  const i = state.legIndex;
+  let s = setMode(state, 'high', ctx);
+  if (!s.exit) s = { ...s, exit: selectExit(s, i, cfg) };
+  const leg = legAt(s);
+  if (fresh && leg && fresh.accuracyM <= cfg.EXIT_FIX_ACCURACY_M) {
+    const p = { lat: fresh.lat, lon: fresh.lon };
+    const nearExit = s.exit ? haversineM(p, s.exit.location) <= cfg.EXIT_RADIUS_M : false;
+    const geom = decodeGeom(leg.geometry);
+    if (nearExit || nearestOnLine(geom, geom.proj.toXY(p)).d <= cfg.EXIT_RADIUS_M) return exitToWalk(s, now, ctx);
+  }
+  return requestEgress(s, i, s.exit ?? null, ctx);
+}
+
+/**
+ * §18.3 / #28: after a suspension gap (`paused.cold = false`) the HUD keeps the paused state's
+ * screen and its footer action (S8 `Clic: ya bajé`, S7 boarding, S6 "at the entrance", S9…).
+ * A user action there must not be lost: the engine reconciles now (as RESTORE_WAIT_S would, with
+ * the last fix it has) and applies the action to the reconciled state. End route (menu 5) needs no
+ * reconciliation; a cold PAUSED (S12 resuming card) keeps ignoring actions (feedback only).
+ */
+function settleThenApply(state: JourneyState, event: EngineEvent, cfg: EngineConfig): StepResult | null {
+  if (state.name !== 'PAUSED' || !state.paused || state.paused.cold) return null;
+  if (!(event.type === 'confirm' || event.type === 'repeat' || (event.type === 'menu' && event.itemID !== 5))) return null;
+  const ctx: Ctx = { cfg, effects: [], alerts: [] };
+  const settled = reconcile({ ...state, now: event.now }, event.now, ctx);
+  // The journey was over (ARRIVED, or ended): show that, the click is not applied to it.
+  if (!isActive(settled.name)) return { state: settled, effects: ctx.effects, alerts: ctx.alerts };
+  const applied = step(settled, event, cfg);
+  if (applied.ignored) return ignore(state, event);
+  return { state: applied.state, effects: [...ctx.effects, ...applied.effects], alerts: [...ctx.alerts, ...applied.alerts] };
+}
+
 /** Applies one event. Never mutates `state`. */
 export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig = DEFAULT_CONFIG): StepResult {
+  const settled = settleThenApply(state, event, cfg);
+  if (settled) return settled;
   const ctx: Ctx = { cfg, effects: [], alerts: [] };
   const now = event.now;
   const base: JourneyState = { ...state, now };
@@ -1592,7 +1860,7 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
       out = handleConfirm(base, event, ctx);
       break;
     case 'menu':
-      if (event.itemID === 5 && isActive(state.name)) {
+      if (event.itemID === 5 && hasJourney(state.name)) {
         out = endJourney(base, now, ctx); // #27
         break;
       }
@@ -1634,8 +1902,16 @@ export function step(state: JourneyState, event: EngineEvent, cfg: EngineConfig 
     case 'repeat':
       out = handleRepeat(base, event, ctx);
       break;
+    case 'restore':
+      return handleRestore(state, event, ctx);
+    case 'resumeGap':
+      // #28: a suspension gap (no tick for > SUSPEND_GAP_S) while a journey runs: PAUSED (the same
+      // screen stays up), location re-armed; the first fresh fix or RESTORE_WAIT_S reconciles.
+      if (!isActive(state.name) || event.gapMs <= cfg.SUSPEND_GAP_S * 1000) return ignore(state, event);
+      ctx.effects.push({ type: 'rearmLocation' });
+      out = { ...base, name: 'PAUSED', paused: { from: state.name, since: now, cold: false } };
+      break;
     default:
-      // restore, resumeGap: slice 7.
       return ignore(state, event);
   }
 

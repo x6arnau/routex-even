@@ -28,6 +28,7 @@ export class RenderLoop {
   private lastKey: string | null = null;
   private lastRenderAt = Number.NEGATIVE_INFINITY;
   private timerPending = false;
+  private stopped = false;
   private readonly realNow: () => number;
 
   constructor(private readonly deps: RenderLoopDeps) {
@@ -36,12 +37,19 @@ export class RenderLoop {
 
   /** Asks for a frame. `urgent` skips the text throttle (gesture feedback, engine transitions). */
   request(urgent = false): void {
+    if (this.stopped) return;
     if (this.inFlight) {
       this.dirty = true;
       this.dirtyUrgent ||= urgent;
       return;
     }
     void this.run(urgent);
+  }
+
+  /** SYSTEM_EXIT: the page is gone; no frame is sent again (a frame already in flight finishes). */
+  stop(): void {
+    this.stopped = true;
+    this.dirty = false;
   }
 
   private async run(urgent: boolean): Promise<void> {

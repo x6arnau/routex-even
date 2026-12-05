@@ -25,7 +25,7 @@ Core (v1):
 - **Right entrance, right exit.** Routex tells you which station entrance to take and which exit to leave by (for example "Exit via: Provença (lift)").
 - **Live metro arrivals.** Real-time departures appear as you approach the station (TMB iMetro, FGC GTFS-RT). Where no live data exists for a line, Routex shows scheduled times, clearly labelled.
 - **Automatic walking reroute.** If you leave the route, Routex plans a new walking path.
-- **Journey resume.** If Android kills the WebView, Routex restores your active journey on relaunch, for journeys up to 4 hours old.
+- **Journey resume.** If Android kills the WebView (or you reopen Routex), the glasses show "Resuming route…" and pick the journey up where it should be now, for journeys saved up to 4 hours ago. On the metro Routex estimates your stop from the elapsed time and asks you to confirm it; an older or finished journey is dropped and Home shows "Route ended".
 
 Extras (also in v1):
 
@@ -78,7 +78,7 @@ Extras (also in v1):
 
 ## Project status
 
-Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3), live arrivals and "only just" (4), walking guidance with rerouting: smoothing, off-route detection, turn-around, heading, the Valhalla → OSRM `/v1/walk` route and the Transitous `/v1/plan` fallback (5), and stations and transit (6): entrance and exit choice (approach side, optional lift preference), FGC exits from OpenStreetMap, the underground heuristic, assumed boarding with undo, on-board corrections, the get-off alert and in-station vs street transfers. Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
+Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3), live arrivals and "only just" (4), walking guidance with rerouting: smoothing, off-route detection, turn-around, heading, the Valhalla → OSRM `/v1/walk` route and the Transitous `/v1/plan` fallback (5), and stations and transit (6): entrance and exit choice (approach side, optional lift preference), FGC exits from OpenStreetMap, the underground heuristic, assumed boarding with undo, on-board corrections, the get-off alert and in-station vs street transfers, and resume and lifecycle (7): the active journey saved eagerly, restored after a cold start (≤ 4 h) with a "Resuming route" card and a stop check on the metro, foreground/exit events, a location watchdog and keep-alive during a journey. Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
 
 Open checks 1–5 were answered on 2026-12-04 with the TMB keys ([results](docs/data-sources.md#results-2026-12-04)): the planner returns FGC L6/L7/L8/L12 legs with `mode=SUBWAY,WALK` and full OTP walking `steps`; `accessos`/`fisics` match planner stops; iMetro has no L9/L10 trains; TMB metro alerts are in the ATM feed; FGC GTFS-RT covers both networks. Still open (hardware, beta build):
 

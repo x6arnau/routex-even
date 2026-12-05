@@ -6,12 +6,14 @@
 // refreshRealtime only make a poll due at once (a new poll is due on creation; one in flight is
 // left alone), stopRealtime re-syncs the set, fetchRealtimeOnce is a single fetch outside it.
 //
+// `persist` goes to the journey store (store/journey-store.ts: debounced save, or clear);
+// `rearmLocation` restarts the location stream in its current mode (#28).
+//
 // Providers: the dev fixture client (fixtures=client / scenario=…) or, from slice 3, the Worker
 // client. This module only sees the `Providers` interface (architecture §4).
 import { errorCode, type Providers, type StationRef } from '../data/providers';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import type { Effect, EngineEvent, JourneyState, RealtimeStation } from '../engine/types';
-import type { Store } from '../store/storage';
 import type { Clock } from './clock';
 import type { LocationModeController } from './location-mode';
 import { RealtimePollers } from './pollers';
@@ -21,7 +23,8 @@ export interface RunnerDeps {
   clock: Clock;
   dispatch(event: EngineEvent): void;
   location: LocationModeController;
-  store: Store;
+  /** The journey store: `request` a debounced save, `clear` the saved journey. */
+  persistence: { request(): void; clear(reason: string): void };
   getState(): JourneyState;
   log(line: string): void;
   warn(line: string): void;
@@ -141,8 +144,11 @@ export class EffectRunner {
         void deps.location.apply(effect.mode);
         return;
       case 'persist':
-        if (effect.cleared) deps.store.remove('activeJourney');
-        else deps.store.write('activeJourney', { savedAt: deps.clock.now(), journey: deps.getState() });
+        if (effect.cleared) deps.persistence.clear(deps.getState().name === 'ARRIVED' ? 'arrived' : 'ended');
+        else deps.persistence.request();
+        return;
+      case 'rearmLocation':
+        void deps.location.rearm().then((ok) => deps.log(`location rearmed=${ok ? 1 : 0}`));
         return;
       case 'redrawMinimap':
         // Map rendering arrives in slice 9.

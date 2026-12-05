@@ -1,12 +1,13 @@
 // Root exit: normal launch shows the S12 boot card, a click goes to S1, and a double-tap on S1
-// calls shutDownPageContainer(1) (Even Hub review rule).
+// calls shutDownPageContainer(1) (Even Hub review rule). The runner resets storage on every launch
+// (reset=1), so `seedPlaces=demo` provides the places that make the click land on S1, not first run.
 import { sleep } from '../lib/automation';
 import { litPixels } from '../lib/png';
 import type { Scenario } from '../run-hud';
 
 export const rootExit: Scenario = {
   id: 'root-exit',
-  query: () => 'speed=0',
+  query: () => 'speed=0&seedPlaces=demo',
   async run(sim, ctx) {
     await sim.waitForLog(/\[routex\] ready mode=normal lang=(es|en)/, 30_000);
     await sim.waitForLog(/\[routex\] screen=system:boot gen=1/, 5_000);

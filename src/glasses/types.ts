@@ -271,6 +271,8 @@ export interface OnBoardView extends TransitBase {
   assumed?: boolean;
   /** Restore found the ride long over: foot asks `¿Ya bajaste?`. */
   offCheck?: boolean;
+  /** Resumed ride (navigation-engine §18.3): the stop is an estimate (`~`), foot asks to confirm it. */
+  resumeCheck?: boolean;
   estimated?: boolean;
 }
 

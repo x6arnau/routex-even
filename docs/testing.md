@@ -26,7 +26,9 @@ Rule of thumb: logic bugs must be caught at layers 1–2; layer 3 proves the scr
 tests/
   unit/
     engine/        journey.test.ts progress.test.ts offroute.test.ts heading.test.ts alerts.test.ts timing.test.ts
+                   resume.test.ts (slice 7: J4–J10, §18.3 per state, #28)
     store/         journey-store.test.ts places.test.ts storage.test.ts
+    runtime/       lifecycle.test.ts location-mode.test.ts resume.test.ts (slice 7: hints, watchdog, keep-alive, serialized location calls, cold restore through RoutexApp)
     map/           quantize.test.ts minimap.test.ts
     glasses/       page-budget.test.ts menu.test.ts input.test.ts
     i18n/          parity.test.ts
@@ -37,7 +39,7 @@ tests/
     lib/           cache.test.ts cors.test.ts
   hud/
     run-hud.ts     boots the Vite dev server + simulator, runs scenarios (fixtures come from the client)
-    scenarios/     home.mjs route-options.mjs walk.mjs metro-trip.mjs transfer.mjs cold-restore.mjs
+    scenarios/     home.mjs route-options.mjs walk.mjs metro-trip.mjs transfer.mjs resume.ts (slice 7)
   fixtures/        (see §8)
 ```
 
@@ -162,18 +164,20 @@ Also covered there: the hysteresis (worse after 2 tick evaluations, better after
 | J1 | Happy path walk + metro | `IDLE → PLANNING → READY → WALK → AT_STATION → WAITING → ON_BOARD → EXITING → WALK → ARRIVED`; each state maps to its screen (WALK→S4, AT_STATION→S6, WAITING→S7, ON_BOARD→S8, TRANSFER→S9, EXITING→S10, ARRIVED→S11) |
 | J2 | With transfer | `ON_BOARD → TRANSFER → WAITING → ON_BOARD` repeated per transfer |
 | J3 | Invalid transitions (e.g. `IDLE → ON_BOARD`) | Rejected; state unchanged; error logged |
-| J4 | Persistence | Every transition writes the journey to `localStorage` (eager) |
-| J5 | Cold restore, journey saved 30 min ago | Restored into `PAUSED`, then to the state matching time and position (e.g. `ON_BOARD` if the train should still be running) |
-| J6 | Cold restore, saved 4 h 01 min ago | Discarded; S1 `home` shown; no stale alerts |
-| J7 | Cold restore, corrupted JSON / unknown schema version | Discarded safely; no crash; S1 shown |
-| J8 | Cold restore while `ON_BOARD` but the scheduled arrival has passed | Moves to `EXITING` (or `TRANSFER`) and asks for confirmation |
-| J9 | `FOREGROUND_EXIT` / `FOREGROUND_ENTER` from opening the contextual menu | No state change, no teardown |
-| J10 | End route (menu itemID 5) | Journey cleared from storage; S1 shown |
+| J4 | Persistence | Every transition writes the journey to `localStorage` (eager: debounced 500 ms, synchronous on `FOREGROUND_EXIT` / `SYSTEM_EXIT`) |
+| J5 | Cold restore, journey saved recently | Restored into `PAUSED`, then to the state matching time and position (e.g. `ON_BOARD` with the estimate advanced and the stop to confirm if the train should still be running) |
+| J6 | Cold restore, saved 4 h 01 min ago | Discarded; S1 `home` shown with `Ruta terminada`; no stale alerts |
+| J7 | Cold restore, corrupted JSON / unknown schema version | Discarded safely; no crash, no console error; S1 shown |
+| J8 | Cold restore while `ON_BOARD` but the estimated arrival is more than 5 min past | Moves to `EXITING` (or `TRANSFER`) and asks for confirmation |
+| J9 | `FOREGROUND_EXIT` / `FOREGROUND_ENTER` from opening the contextual menu | No state change, no teardown, no rebuild |
+| J10 | End route (menu itemID 5, also while `PAUSED`) | Journey cleared from storage; S1 shown |
 | J11 | `EXITING` → `WALK` (click, fix or `EXIT_TIMEOUT_S`) with the last fix from before going underground | Walk progress starts at the exit (`s = 0`); fixes at the exit stay in `WALK` (no false `ARRIVED`) |
 | J12 | `WAITING` entered after the scheduled departure with no realtime (late, or poll failed underground) | No target (never a past time); no assumed boarding on ticks; the next `arrivals` with a reachable train sets the target; click still boards |
 | J13 | Leaving `ARRIVED` by click / `back` within `ARRIVED_GPS_OFF_S`, or after `ARRIVED_IDLE_S` | `IDLE` with `setLocationMode(off)` |
 | J14 | Late `/plan` answer for a cancelled destination; `/walk` answer for an old request | `ignored` (request id mismatch); a matching `/walk` resets that leg's maneuver stages |
 | J15 | `destinationSelected` with a fix older than `PLAN_FIX_MAX_AGE_S` | `ignored` unless `useCached` and the fix is ≤ `PLAN_FIX_CACHED_MAX_S` old |
+
+Slice 7 implements J4–J10 in `tests/unit/engine/resume.test.ts` (engine: format, validation, staleness, #28–31 incl. a click in a suspension-gap `PAUSED`, reconciliation of `WALK`, `AT_STATION`, `WAITING`, `TRANSFER`, `ON_BOARD`, `EXITING`), `tests/unit/store/journey-store.test.ts` (versioning, corrupt values, expiry, debounce, synchronous flush, clear, quota errors), `tests/unit/runtime/lifecycle.test.ts` (hints, exit, watchdog incl. the stationary-WALK back-off, keep-alive), `tests/unit/runtime/location-mode.test.ts` (serialized rearm / apply / dispose) and `tests/unit/runtime/resume.test.ts` (the seeded cold restores through `RoutexApp`), plus the HUD scenarios `resume-*` and `lifecycle` (§4.3).
 
 ### 2.8 Other engine and view checks
 
@@ -282,7 +286,8 @@ Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/s
 | Long press | `long_press` / `long_press_release` delivered **no** event to the app right after a menu selection. Never make long press the only path to a feature (already a rule); re-check in the input tests. |
 | `textColor` 0–4 | Max alpha 131 / 179 / 197 / 230 / 255. Level 0 is dim but visible. |
 | Location | `getAppLocation` **throws** (unknown method). The SDK wrapper must catch it; the simulator always uses the mock. |
-| Storage | Browser `localStorage` starts empty on a fresh launch; `getLocalStorage` returns `''`. Seed state with URL params, never rely on persistence between runs. |
+| Storage | Browser `localStorage` started empty on the 2026-12-04 smoke launch; `getLocalStorage` returns `''`. **But it can survive a relaunch** (slice 7, 2026-12-05: a journey saved at `SYSTEM_EXIT` by one scenario was found by the next launch), so the HUD runner always adds `reset=1` and every seed is applied after it. Seed state with URL params, never rely on persistence (or its absence) between runs. |
+| Lifecycle events | Opening the contextual menu sends `FOREGROUND_ENTER` (event type 4), closing it `FOREGROUND_EXIT` (5). `SYSTEM_EXIT` / `ABNORMAL_EXIT` are never sent (dev `sysExitAfter=` injects one through the app's handler). |
 | Console API | `GET /api/console` entries are `{id, level, message, ts}`; Vite's own `debug` lines appear first. |
 
 ### 4.1 Mock GPS replay (dev only)
@@ -307,6 +312,9 @@ Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/s
 | `offrouteHold` | `200` | Metres the `offroute` excursion stays 40 m off (default 40; `offroute-fail` uses 200 so the back-off gets ≥ 3 attempts) |
 | `reverse` | `120` | Turn around after N metres of the first walk leg, once (slice 5) |
 | `preferLift` | `1` | Seeds the lift preference (`routex.settings`), also for the `checkpoint` replay (slice 6) |
+| `seedJourney` | `onboard-l5` | Writes a saved journey before boot from `tests/fixtures/journeys/<id>.json` (slice 7, §8.1): recipes are replayed through the real engine and saved with the real serializer, the fake clock starts `savedAgoS` later (never ages); `corrupt` stores a raw cut-off value. Logs `seed journey=<id> state= leg= savedAgoS=` |
+| `sysExitAfter` | `5` | Real seconds after the first `FOREGROUND_EXIT` host event (the menu closing) at which the dev harness feeds a `SYSTEM_EXIT_EVENT` through the app's own event handler (slice 7; tied to scenario progress, not to boot) |
+| `reset` | `1` | Clears `activeJourney`, places, recents and settings before any seed; always added by the HUD runner |
 
 The same set is listed in [architecture §11.1](./architecture.md#111-mock-gps-clock-and-fixtures-locationmock-gpsts-srcdev).
 
@@ -367,7 +375,12 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | Contextual menu | `context_menu` → `down`… → `click` on each item | Items 1–5 act as specified; menu still present after any rebuild |
 | Back | `double_click` on S3, S5 | Goes back, does not exit |
 | Long press | `long_press` + `long_press_release` | Visible feedback per the HUD spec's assigned action. Simulator 0.9.5 delivers no long press (§4.0): S4 "repeat the instruction" is covered by `tests/unit/runtime/reroute.test.ts` |
-| Cold restore | Seed `localStorage` with a saved journey (via a dev-only param, e.g. `seedJourney=onboard-l5`), reload | Resumes in the right screen; 4 h+ seed → S1 |
+| **Resume on board** (`resume-onboard`, slice 7) | `scenario=espanya-sagrada&seedJourney=onboard-l5&mockGps=route&speed=1&seedPlaces=demo` (saved on the L5 40 s before), then `click` | `journey found state=ON_BOARD`, the boot card (`screen=system:boot`, the 5 s attribution splash), then S12 `screen=system:resuming`; 10 s later (the mock is silent underground) `resume from=ON_BOARD to=ON_BOARD cold=1 fix=0 check=1` and S8 with `Ruta reanudada · comprueba la parada`, `~` values and `¿Próxima correcta? Clic: sí`; the click logs `resume-check=confirmed` and restores `Clic: siguiente parada` |
+| **Resume transfer** (`resume-transfer`, slice 7) | `seedJourney=transfer-diagonal` (L3 → L5 at Diagonal, saved 20 s before) | S12 resuming → `resume from=TRANSFER to=TRANSFER … check=0` → S9 with a fresh L5 poll (`realtime fetch key=3:…:L5`) |
+| **Resume expired** (`resume-expired`, slice 7) | `seedJourney=expired-4h` (saved 4 h 01 min before), `click` the boot card | `journey discarded reason=expired detail=age ageMin=241`; never `state=PAUSED`; S1 (not first run) with `Ruta terminada` (`home-note=ended`) |
+| **Resume corrupt** (`resume-corrupt`, slice 7) | `seedJourney=corrupt`, `click` the boot card | `journey discarded reason=corrupt detail=json` (a log line, no warning or error); S1 without the note |
+| **Lifecycle** (`lifecycle`, slice 7) | `seedJourney=transfer-diagonal&sysExitAfter=5`: after the resume, `context_menu` twice (open, close without picking) | `lifecycle hint=foregroundEnter … rearm=0`, `lifecycle hint=foregroundExit saved=1`, `journey saved reason=foregroundExit state=TRANSFER`; no `state=` line and no rebuild (`screen=… gen=` unchanged) across the menu; `dev sysExit armed inS=5` on the menu close, 5 s later `dev inject sysEvent=SYSTEM_EXIT` → `journey saved reason=systemExit`, `lifecycle exit=system saved=1`, `keep-alive=0`, then no more activity |
+| Cold restore (other states) | — | `WALK`, `AT_STATION`, `WAITING`, `EXITING` restores and the suspension gap (#28) are unit-tested only (`tests/unit/engine/resume.test.ts`); the simulator has no background lifecycle |
 | Offline | Worker stopped mid-route | S12 "no network" banner; navigation continues on cached route |
 | Image fallback | Force image send failure (dev flag) | Text-only HUD still usable |
 
@@ -504,7 +517,9 @@ tests/fixtures/
   tiles/
     icgc-contextmaps/16/<x>/<y>.pbf     (few tiles around FT routes, for map render tests)
   traces/          ft1-sants-sagrada.json  ft2-espanya-parkguell.json  ft6-catalunya-palau.json  synthetic-detour.json
-  journeys/        onboard-l5.json  transfer-diagonal.json  expired-4h.json  corrupt.json   (seeds for restore tests)
+  journeys/        onboard-l5.json  transfer-diagonal.json  expired-4h.json  corrupt.json   (slice 7 `seedJourney` seeds; recipes
+                   `{ scenario, checkpoint, savedAgoS }` replayed through the engine at seed time, so their times are relative and
+                   they follow the current schema; `corrupt` = `{ raw }`, a cut-off write stored as is)
   expected/        normalized golden outputs per adapter: plan/<set>.json, stations/TMB-<grup>.{exits,transfers}.json,
                    stations/FGC-<id>.exits.json (slice 6: the bundled OSM extract for the FGC stations of the
                    recorded scenarios, written by tests/worker/lib/osm-exits.test.ts),

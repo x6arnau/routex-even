@@ -47,6 +47,7 @@ describe('InputMapper', () => {
     expect(input.map(sys(OsEventTypeList.FOREGROUND_ENTER_EVENT))).toEqual({ type: 'foregroundEnter' });
     expect(input.map(sys(OsEventTypeList.FOREGROUND_EXIT_EVENT))).toEqual({ type: 'foregroundExit' });
     expect(input.map(sys(OsEventTypeList.SYSTEM_EXIT_EVENT))).toEqual({ type: 'systemExit' });
+    expect(input.map(sys(OsEventTypeList.ABNORMAL_EXIT_EVENT))).toEqual({ type: 'systemExit', abnormal: true });
     expect(input.map(sys(OsEventTypeList.IMU_DATA_REPORT))).toEqual({ type: 'none' });
     expect(input.map({})).toEqual({ type: 'none' });
     expect(input.map({ audioEvent: { audioPcm: new Uint8Array() } } as unknown as EvenHubEvent)).toEqual({ type: 'none' });
