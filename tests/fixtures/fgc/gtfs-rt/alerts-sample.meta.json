@@ -1,0 +1,11 @@
+{
+  "provider": "fgc-ods",
+  "dataset": "alerts-gtfs_realtime",
+  "url": "https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/alerts-gtfs_realtime/records?limit=1 -> results[0].file.url",
+  "capturedAt": "2026-12-05T08:53:30Z",
+  "headerTimestamp": 1796460661,
+  "bytes": 6718,
+  "entities": 45,
+  "note": "Unmodified capture. Every entity is an OBSERVATIONS_* per-train note with a stop_id selector only (no route_id), mostly on the Llobregat-Anoia R5/R6 stations; none maps to an FGC v1 line. Licence CC BY 4.0 (FGC).",
+  "synthetic": false
+}

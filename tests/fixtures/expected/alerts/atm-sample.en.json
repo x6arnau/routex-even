@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "id": "atm-alerts:216313",
+      "lines": [
+        "L1",
+        "L5"
+      ],
+      "header": "Closed transfer",
+      "description": "Until approximately March 27, 2027, the passageway between L1 and L5 at Plaça de Sants station will be closed due to improvement work. The link must be made from the outside.",
+      "activeFrom": 1777256100000,
+      "activeTo": 1806188460000,
+      "severity": "info",
+      "source": "atm-alerts"
+    }
+  ],
+  "source": "atm-alerts",
+  "fetchedAt": 1796460792000
+}

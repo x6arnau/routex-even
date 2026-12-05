@@ -1,0 +1,10 @@
+{
+  "provider": "atm-alerts",
+  "url": "https://t-mobilitat.cat/opendata/alerts/json/user/token/open",
+  "capturedAt": "2026-12-05T08:53:12.000Z",
+  "headerTimestamp": 1796460723,
+  "entitiesInFeed": 123,
+  "entitiesKept": 5,
+  "note": "Trimmed: the only TMB metro alert of the capture (TMB_1.*), two TMB bus detours (TMB_2.*), one bus MODIFIED_SERVICE and one TRAM (TBX) alert. Text unmodified. Source: ATM / T-mobilitat open data (cite source and update date).",
+  "synthetic": false
+}
