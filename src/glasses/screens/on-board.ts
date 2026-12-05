@@ -44,14 +44,16 @@ function detailCard(view: OnBoardView, lang: Lang, mark: string): string[] {
 }
 
 export function renderOnBoard(view: OnBoardView, lang: Lang): HudRenderState {
-  const estimated = view.assumed || view.estimated || view.offCheck;
+  const estimated = view.assumed || view.estimated || view.offCheck || view.resumeCheck;
   const mark = estimated ? '~' : '';
   const banner = getOffBanner(view) ?? view.banner;
   const foot = view.offCheck
     ? t(lang, 'onboard.offCheck')
     : view.getOff
       ? t(lang, 'onboard.imOff')
-      : view.assumed
+      : view.resumeCheck
+        ? t(lang, 'onboard.resumeCheck')
+        : view.assumed
         ? t(lang, 'onboard.assumed')
         : t(lang, 'onboard.confirm');
   return renderTransit(
@@ -147,6 +149,25 @@ export function VARIANTS(): ScreenVariant<OnBoardView>[] {
         remainingStops: [...L3.slice(1)],
         assumed: true,
         banner: { msg: msg('alert.assumedBoarding'), color: 4 },
+      },
+    },
+    {
+      name: 'resumeCheck',
+      title: 'S8 On board: resumed, confirm the stop',
+      view: {
+        ...BASE,
+        line: 'L5',
+        now: madrid(18, 27),
+        nextStop: 'Verdaguer',
+        stopsRemaining: 2,
+        alightStop: DEMO.l5.to,
+        alightAt: madrid(18, 31),
+        progress: { stops: DEMO.l5Stops.length, position: 0.4 },
+        remainingStops: [...DEMO.l5Stops.slice(1)],
+        thenChange: undefined,
+        exit: { name: 'Marina', kind: 'escalator' },
+        resumeCheck: true,
+        banner: { msg: msg('alert.resumedCheck'), color: 2 },
       },
     },
     {

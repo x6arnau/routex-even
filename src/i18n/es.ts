@@ -110,6 +110,7 @@ export const es: Record<MessageKey, string> = {
   'onboard.imOff': 'Clic: ya bajé',
   'onboard.assumed': '¿En el tren? Clic: sí',
   'onboard.offCheck': '¿Ya bajaste? Clic: sí',
+  'onboard.resumeCheck': '¿Próxima correcta? Clic: sí',
   'transfer.change': 'Cambia a {badge} → {headsign}',
   'transfer.next': 'Próximo {badge}: {countdown}',
   'transfer.follow': 'Sigue indicadores {line} · ~{n}min a pie',

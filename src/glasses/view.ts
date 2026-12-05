@@ -5,7 +5,7 @@ import type { Arrival, ExitKind, Leg, Place, StationExit } from '../../shared/ty
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import { bearingAt, bearingDeg, haversineM, signedDeltaDeg } from '../engine/geo';
 import { activeHeading } from '../engine/heading';
-import { currentPosition, departureInputs, isActive, isInStationTransfer, legAt, realtimeKey, selectExit, transferTiming, walkTarget } from '../engine/journey';
+import { currentPosition, departureInputs, hasJourney, isInStationTransfer, legAt, realtimeKey, selectExit, transferTiming, walkTarget } from '../engine/journey';
 import { currentStreet, legModel, nextManeuverIndex, stageFor } from '../engine/progress';
 import {
   departureStatus,
@@ -87,10 +87,10 @@ export function isRootPage(ui: HudUi): boolean {
   return ui.page === 'boot' || ui.page === 'firstRun' || ui.page === 'home';
 }
 
-/** S1 list items: resume + end only while a journey runs in the background. */
+/** S1 list items: resume + end only while a journey runs in the background (or is being resumed). */
 export function homeItems(state: JourneyState): HomeItem[] {
   const base: HomeItem[] = [{ kind: 'saved' }, { kind: 'recent' }, { kind: 'search' }];
-  if (!isActive(state.name)) return base;
+  if (!hasJourney(state.name)) return base;
   return [{ kind: 'resume', place: placeName(state) }, ...base, { kind: 'end' }];
 }
 
@@ -372,6 +372,7 @@ function onBoardView(state: JourneyState, ctx: ViewContext, cfg: EngineConfig): 
     ...(change ? { thenChange: change } : {}),
     ...(est.atAlight ? { getOff: 'here' as const } : est.getOff ? { getOff: 'next' as const } : {}),
     ...(ride.boarded === 'assumed' ? { assumed: true } : {}),
+    ...(ride.resumeCheck ? { resumeCheck: true } : {}),
   };
 }
 
@@ -535,6 +536,9 @@ export function journeyView(state: JourneyState, ctx: ViewContext): HudScreenVie
     case 'ARRIVED':
       return arrivedView(state, ctx);
     case 'PAUSED':
+      // Cold restore: the S12 resuming card. A suspension gap (#28) keeps the screen of the state
+      // being resumed until it is reconciled (hud-design §8).
+      if (state.paused && !state.paused.cold && state.paused.from !== 'PAUSED') return journeyView({ ...state, name: state.paused.from, paused: undefined }, ctx);
       return { screen: 'system', now: ctx.now, variant: 'resuming', place: placeName(state) };
     default:
       return homeView(state, ctx);
@@ -542,7 +546,7 @@ export function journeyView(state: JourneyState, ctx: ViewContext): HudScreenVie
 }
 
 function homeView(state: JourneyState, ctx: ViewContext): HudScreenView {
-  const journey = isActive(state.name) && state.itinerary ? { place: placeName(state), eta: journeyEta(state.itinerary, state.legIndex, ctx.now, null, rideDeltaMs(state)) } : undefined;
+  const journey = hasJourney(state.name) && state.itinerary ? { place: placeName(state), eta: journeyEta(state.itinerary, state.legIndex, ctx.now, null, rideDeltaMs(state)) } : undefined;
   return {
     screen: 'home',
     now: ctx.now,
