@@ -294,7 +294,7 @@ Every rebuild of a navigation page (S4–S10, S5, text-only layouts) re-sends `m
 
 ### Startup page
 
-`createStartUpPageContainer` is called exactly once, with the **S12 boot card** (`Routex` + the attribution credit lines in `main` at `textColor` 1 + `Cargando...`; see the S12 `boot` variant), a text-only page as [architecture](./architecture.md) requires. Images cannot be sent during startup anyway. The app then rebuilds into S1, the S12 first-run card or the S12 resuming card (saved journey). The boot card doubles as the attribution splash (until the first click or 5 s) and behaves as a root page (double-tap → `shutDownPageContainer(1)`). If create fails because a page already exists (hot reload), the session falls back to a rebuild.
+`createStartUpPageContainer` is called exactly once, with the **S12 boot card** (`Routex` + the attribution credit lines in `main` at `textColor` 1 + `Cargando...`; see the S12 `boot` variant), a text-only page as [architecture](./architecture.md) requires. Images cannot be sent during startup anyway. The app then rebuilds into S1, the S12 first-run card or the S12 resuming card (saved journey). The boot card doubles as the attribution splash (until the first click or 5 s, on every cold start: with a saved journey the engine resumes underneath and the resuming card, or the reconciled screen, follows the splash) and behaves as a root page (double-tap → `shutDownPageContainer(1)`). If create fails because a page already exists (hot reload), the session falls back to a rebuild.
 
 ---
 
@@ -324,7 +324,7 @@ flowchart TD
     BOOT["S12 boot card (startup page, root)"]
     BOOT -->|no saved places and no recents| FR["S12 first run (root)"]
     BOOT -->|journey saved at most 4 h ago| RSM["S12 resuming (PAUSED)"]
-    BOOT -->|otherwise| S1
+    BOOT -->|otherwise; a stale saved journey is discarded: Ruta terminada| S1
     FR -->|click| S1
     S1["S1 home (root)"] -->|Saved places / Recent| S2["S2 destinations"]
     S1 -->|Search on phone| SH["S12 search hint"]
@@ -339,7 +339,7 @@ flowchart TD
     S3 -->|click itinerary| S4["S4 walk"]
     S3 -->|within 300 m of the entrance| S6
     RSM -->|reconciled state| NAV
-    RSM -->|journey stale| S1
+    RSM -.->|double-tap: journey keeps running| S1
     S4 -->|click / menu 1| S5["S5 overview"]
     S5 -->|click / double-tap / 20 s / alert| S4
     S4 -->|300 m to entrance| S6["S6 approach"]
@@ -395,7 +395,7 @@ Solid arrows are forward transitions (gesture or engine event); dotted arrows ar
 | `TRANSFER` | S9 | Transit |
 | `EXITING` | S10 | Transit |
 | `ARRIVED` | S11 | Card |
-| `PAUSED` (cold restore or suspension gap) | S12 resuming card (cold restore only) until the first fresh fix or `RESTORE_WAIT_S` (10 s), then the reconciled state's screen with banner `Ruta reanudada` (4 s). A suspension gap without a kill stays on the current screen and only shows the banner | Card → any |
+| `PAUSED` (cold restore or suspension gap) | S12 resuming card (cold restore only) until the first fresh good fix or `RESTORE_WAIT_S` (10 s), then the reconciled state's screen with banner `Ruta reanudada` (P7, 4 s; `Ruta reanudada · comprueba la parada` when the user must confirm: S8 stop, S9/S10 "¿Ya bajaste?"). A suspension gap without a kill stays on the current screen and only shows the banner. Double-tap on the resuming card → S1, where `▶ Continuar` / `■ Terminar ruta` are offered (the journey is being resumed) | Card → any |
 
 A mid-journey re-plan is the engine's `replan` sub-state of the active state ([engine §2.3](./navigation-engine.md#23-transition-table) #8b, #11), not a move to `PLANNING`/`READY`: guidance continues underneath, and S3 is shown in its re-plan variant only from menu item 2.
 
@@ -451,7 +451,7 @@ Totals: 0 image + 3 text/list = 3 containers (`containerTotalNum: 3`); no `zOrde
 | `▷ Buscar en el móvil` | Always | S12 search hint |
 | `■ Terminar ruta` | Active journey | S12 end-route confirm |
 
-**`info` panel** (6 lines, `textColor` 2): active journey (`Ruta activa` / `→ {place}` / `Lleg. {hh:mm}`) or the app name and date; metro status (`Metro: normal` or `[!] 2 avisos metro`, from `GET /alerts` for all v1 lines); GPS (`GPS ±8m`, `GPS: buscando...`); offline (`Sin conexión`); after a stale restore was discarded, `Ruta terminada` for 60 s.
+**`info` panel** (6 lines, `textColor` 2): active journey (`Ruta activa` / `→ {place}` / `Lleg. {hh:mm}`) or the app name and date; metro status (`Metro: normal` or `[!] 2 avisos metro`, from `GET /alerts` for all v1 lines); GPS (`GPS ±8m`, `GPS: buscando...`); offline (`Sin conexión`); after a stale restore was discarded, `Ruta terminada` for 60 s (slice 7: shown on the S1 that follows the boot card, which is then never the first-run card; runtime log `home-note=ended|none`).
 
 **Updates.** Item set changes → rebuild. `info` and clock → upgrade.
 
@@ -985,7 +985,7 @@ Totals: 0 image + 7 text/list = 7 containers (`containerTotalNum: 7`); `zOrderIn
 
 **Menu:** items 1–5. Item 3: within 120 s of an **assumed** boarding → back to S7 tracking the next train ("I missed it"); otherwise banner `Ya vas en el metro`.
 
-**Edge states.** Cold restore while on board → banner `Ruta reanudada · comprueba la parada` and every value with `~`; if the restore finds the ride long over (`now` > estimated arrival + 5 min), the engine moves on to S9/S10 flagged assumed, and `foot` asks `¿Ya bajaste? Clic: sí`. Missed alighting stop (a rare above-ground GPS fix shows a stop after it) → banner `¿Pasaste Diagonal? Menú: Recalcular` (P2). Service alert on this line: P6 info unless it is severe for a remaining leg (P2).
+**Edge states.** Cold restore (or a suspension gap) while on board → banner `Ruta reanudada · comprueba la parada` (P7, 4 s), every value with `~`, and `foot` asks to confirm the estimated stop: `¿Próxima correcta? Clic: sí` (`onboard.resumeCheck`; foot priority: `¿Ya bajaste?` > get-off `Clic: ya bajé` > this > assumed boarding > `Clic: siguiente parada`). The click confirms the estimate (no re-anchor; boarding becomes confirmed, the banner clears, log `resume-check=confirmed`); later clicks are "next stop" again. Until confirmed, the automatic alight waits 5 min past the estimated arrival instead of 30 s. If the restore finds the ride long over (`now` > estimated arrival + 5 min), the engine moves on to S9/S10 flagged assumed, and `foot` asks `¿Ya bajaste? Clic: sí`. (Slice 7; HUD scenario `resume-onboard`.) Missed alighting stop (a rare above-ground GPS fix shows a stop after it) → banner `¿Pasaste Diagonal? Menú: Recalcular` (P2). Service alert on this line: P6 info unless it is severe for a remaining leg (P2).
 
 ---
 
@@ -1260,7 +1260,7 @@ Totals: 0 image + 5 text/list = 5 containers (`containerTotalNum: 5`); `zOrderIn
 | `boot` (doubles as the attribution `splash`) | Startup page (only `createStartUpPageContainer` call) | `Routex` / 4 credit lines at `textColor` 1 (`sys.splash.data`, `sys.splash.map`, `sys.splash.walk`, `sys.splash.licences`): `Datos: TMB ({tmbDate}) · FGC · ATM` / `Mapa: ICGC · © OpenMapTiles · © OSM` / `Rutas a pie: FOSSGIS` / `Licencias: móvil > Licencias`; `foot` `Cargando...` (`common.loading`). Shown until the first click or 5 s, then rebuilt into S1, `firstRun` or `resuming` | Skip the rest of the 5 s | Exit dialog (root) |
 | `firstRun` | Launch with no saved places and no recents (until one exists; never shown again after setup) | `Bienvenido a Routex` / `Abre Routex en el móvil para guardar Casa y tus lugares. Después elige destino aquí.` | S1 | Exit dialog (root) |
 | `searchHint` | S1 `▷ Buscar en el móvil` | `Busca en el móvil` / `Abre Routex en el móvil y elige el destino. La ruta aparecerá aquí.` | Feedback only | S1 |
-| `resuming` | Cold start with a saved journey ≤ 4 h old (engine `PAUSED`) | `Retomando ruta...` / `→ {place}` + `Esperando GPS...` | — (moves on by itself after the first fresh fix or 10 s) | S1 (journey keeps running) |
+| `resuming` | Cold start with a saved journey ≤ 4 h old (engine `PAUSED`), after the boot card (5 s or the first click); skipped if the engine already reconciled under the splash (then the reconciled screen, with the held `Ruta reanudada` banner) | `Retomando ruta...` / `→ {place}` + `Esperando GPS...`; `foot` `Doble: atrás` | — (feedback only; moves on by itself after the first fresh good fix or 10 s) | S1 (journey keeps running: `▶ Continuar` comes back here) |
 | `gpsWait` | Planning or S4 start without a usable fix (none, or older than `PLAN_FIX_MAX_AGE_S` = 60 s, [engine §19](./navigation-engine.md#19-tunables)) and the one-shot fix has not answered within 1 s | `Buscando GPS...` / tips + `Última posición: hace 40s` | After 30 s, if a cached fix ≤ 5 min old exists: `Clic: usar última posición` | Back |
 | `offline` | Planning without network | `Sin conexión` / `Necesito Internet para buscar rutas.` | Retry | Back |
 | `error` | Planner/Worker error, no routes | `Algo ha fallado` or `Sin rutas para este destino` / short reason (`error.code` mapped to copy; `OUT_OF_AREA` → `sys.outOfArea`) | Retry | Back |
@@ -1598,6 +1598,7 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `onboard.imOff` | Clic: ya bajé | Click: I'm off |
 | `onboard.assumed` | ¿En el tren? Clic: sí | On the train? Click: yes |
 | `onboard.offCheck` | ¿Ya bajaste? Clic: sí | Got off? Click: yes |
+| `onboard.resumeCheck` | ¿Próxima correcta? Clic: sí | Next stop right? Click: yes |
 | `transfer.change` | Cambia a {badge} → {headsign} | Change to {badge} → {headsign} |
 | `transfer.next` | Próximo {badge}: {countdown} | Next {badge}: {countdown} |
 | `transfer.follow` | Sigue indicadores {line} · ~{n}min a pie | Follow signs for {line} · ~{n}min walk |
@@ -1660,7 +1661,7 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `sys.search.title` | Busca en el móvil | Search on your phone |
 | `sys.search.body` | Abre Routex en el móvil y elige el destino. La ruta aparecerá aquí. | Open Routex on your phone and pick a destination. The route will appear here. |
 | `sys.resuming.title` | Retomando ruta... | Resuming route... |
-| `sys.resuming.gps` | Buscando GPS... | Waiting for GPS... |
+| `sys.resuming.gps` | Esperando GPS... | Waiting for GPS... |
 | `sys.gpsWait.title` | Buscando GPS... | Waiting for GPS... |
 | `sys.gpsWait.hdr` | GPS... | GPS... |
 | `sys.gpsWait.body` | Sal a cielo abierto si puedes. | Move to open sky if you can. |

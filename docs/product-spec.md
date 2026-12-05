@@ -194,7 +194,8 @@ Thresholds are the engine defaults; they are tunables documented in [navigation-
 
 - Given an active journey is saved and is ≤ 4 h old, when Routex starts cold, then it resumes in the right state and screen after a GPS fix (S12 `resuming` card, `Retomando ruta...` / `Resuming route...`, for up to 10 s meanwhile).
 - Given the saved journey is > 4 h old or ARRIVED, then Routex starts on S1 and discards it.
-- Given the journey was mid-ride, then it resumes on S8 with schedule-based progress and asks for confirmation ("I'm here / next stop").
+- Given the journey was mid-ride, then it resumes on S8 with schedule-based progress (`~`) and asks to confirm the estimated stop (`¿Próxima correcta? Clic: sí` / `Next stop right? Click: yes`); if the ride should have ended more than 5 min ago, it resumes on S9/S10 asking `¿Ya bajaste?`.
+- Given the saved journey is unreadable (corrupt, old schema), then Routex starts on S1 without an error. (Slice 7.)
 
 **F08 — Root page, first run, system states**
 

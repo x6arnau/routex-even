@@ -1,6 +1,6 @@
 # Routex – Navigation engine
 
-**Status:** Draft v0.3 — 2026-12-04. Slice 2 implements the skeleton: `src/engine/{config,types,geo,progress,timing,alerts,journey}.ts` with transitions #1–6, 12–13, 15, 17–18, 21–25, 27 and 32 (the rest are rejected as `ignored` until their slice lands). Slice 4 adds #19–21 and §14. Slice 5 adds walking guidance: §3.2 smoothing, §4.2 turn-around, §5.5 derived maneuvers, `repeat`, `engine/heading.ts` (§6), `engine/offroute.ts` and #7–10 (§8).
+**Status:** Draft v0.3 — 2026-12-04. Slice 2 implements the skeleton: `src/engine/{config,types,geo,progress,timing,alerts,journey}.ts` with transitions #1–6, 12–13, 15, 17–18, 21–25, 27 and 32 (the rest are rejected as `ignored` until their slice lands). Slice 4 adds #19–21 and §14. Slice 5 adds walking guidance: §3.2 smoothing, §4.2 turn-around, §5.5 derived maneuvers, `repeat`, `engine/heading.ts` (§6), `engine/offroute.ts` and #7–10 (§8). Slice 7 adds persistence and resume: `engine/resume.ts` (saved format, validation, staleness), `PAUSED` and #28–31 (§18).
 
 The navigation engine turns a chosen `Itinerary` plus a live stream of location fixes, real-time arrivals, service alerts and clock ticks into a **journey state**, a **HUD view model** and **alerts**. Everything the glasses show during a journey comes from here.
 
@@ -160,7 +160,8 @@ stateDiagram-v2
     PAUSED --> ON_BOARD
     PAUSED --> TRANSFER
     PAUSED --> EXITING
-    PAUSED --> IDLE : journey stale or ended
+    PAUSED --> IDLE : End route
+    IDLE --> IDLE : restore of a stale journey (discarded, #31)
     ARRIVED --> IDLE : confirm / back / 5 min
     note right of PAUSED
       Also entered from any active state on a
@@ -207,10 +208,10 @@ stateDiagram-v2
 | 25 | `EXITING` | `fix` / `confirm` / `tick` | fix with accuracy ≤ `EXIT_FIX_ACCURACY_M` within `EXIT_RADIUS_M` of exit or walk leg; or confirm; or `EXIT_TIMEOUT_S` | `WALK` | `stopRealtime`; reset snapping on the new walk leg |
 | 26 | `EXITING` → `WALK` | (same) | next leg after the walk is `SUBWAY` at another station | `WALK` (then #12) | Out-of-station transfer: normal walk guidance to the next entrance |
 | 27 | Active | `menu(5)` End route | — | `IDLE` | `stopRealtime`; `setLocationMode(off)`; `persist(cleared)` |
-| 28 | Active | `resumeGap` | gap > `SUSPEND_GAP_S` | `PAUSED` | Re-arm location updates; refetch realtime + alerts |
-| 29 | (start) | `restore` | `savedAt` ≤ `RESUME_MAX_AGE_H` and journey not finished | `PAUSED` | S12 "Resuming route" |
-| 30 | `PAUSED` | first fresh `fix`, or `RESTORE_WAIT_S` elapsed | — | reconciled state ([§18.3](#183-reconciliation-on-resume)) | `persist`; restart cadences for that state |
-| 31 | `PAUSED` | `restore` | stale (last arrival + `RESUME_GRACE_S` < now) | `IDLE` | `persist(cleared)`; S1 with "Route ended" note |
+| 28 | Active | `resumeGap` | gap > `SUSPEND_GAP_S` | `PAUSED` (`paused.cold = false`) | `rearmLocation`; the screen of the paused state stays up; realtime and alerts are refetched when #30 reconciles (the pollers follow the state) |
+| 29 | `IDLE` (start) | `restore` | valid record (`engine/resume.ts`), `savedAt` ≤ `RESUME_MAX_AGE_H` ago and final arrival + `RESUME_GRACE_S` not past | `PAUSED` (`paused.cold = true`) | `setLocationMode` of the saved state (re-armed); `fetchStationData` for stations without data; S12 "Resuming route" |
+| 30 | `PAUSED` | first fresh **good** `fix`, or `RESTORE_WAIT_S` elapsed (`tick`) | — | reconciled state ([§18.3](#183-reconciliation-on-resume)) | `persist`; `pollAlerts`; that state's polls / location mode; alert `resumed` (`from`, `cold`, `fix`, `check`) |
+| 31 | `IDLE` (start) | `restore` | stale: saved more than `RESUME_MAX_AGE_H` ago, or final arrival + `RESUME_GRACE_S` < now | `IDLE` | `persist(cleared)`; alert `route_ended` (`reason: age \| ended`); S1 with the "Route ended" note. An invalid record is `ignored` |
 | 32 | `ARRIVED` | `confirm` / `back` / `ARRIVED_IDLE_S` | — | `IDLE` | `setLocationMode(off)` if still on |
 | 33 | Any | `alerts` | matching alert not seen yet ([§16](#16-service-alert-matching)) | (unchanged) | Alert `service_alert` |
 
@@ -253,7 +254,7 @@ P      = (1 − K) · P_pred
 - Reset to the raw fix when `dt > 10 s` or after a confirmed jump.
 - The smoothed position drives snapping, the minimap and ETA. The raw fix is used only for arrival-radius checks (to avoid smoothing lag at the door).
 
-Implementation notes (slice 5; `smoothFix` in `engine/progress.ts`, `JourneyState.smooth`, not persisted in spirit (§18.1) — the runtime persists the whole state, a restore re-seeds it after 10 s anyway):
+Implementation notes (slice 5; `smoothFix` in `engine/progress.ts`, `JourneyState.smooth`, not persisted (§18.1, slice 7: `toSavedJourney` drops it)):
 
 - Applied to every accepted fix (good or degraded) in `WALK`, `REROUTING`, `AT_STATION` and `EXITING`; the smoothed position is snapped (§4) and is the reroute origin (§8.2).
 - **Prediction (deviation):** when the fix carries a speed and a course, the estimate is first moved `speed · dt` along that course (constant velocity), then the update above runs. The position-only filter trails a 1.4 m/s walker by ~9 m (steady-state K ≈ 0.13 at 10 m accuracy), which would fire maneuver stages late; fixes without a course (e.g. `heading=off`) use the formula as written.
@@ -738,8 +739,9 @@ A click on S4 within 50 m of the destination also confirms arrival. ARRIVED show
 | Service alerts | 60 s | `READY`, active states | Worker TTL 60 s |
 | Reroute (auto) | ≥ 15 s apart | `WALK`, `REROUTING` | Back-off 15 → 30 → 60 s on errors |
 | Re-plan | ≥ 60 s apart, ≤ 5 auto per journey | Auto: `WALK`, `REROUTING`, `AT_STATION`; menu item 2: `AT_STATION`–`EXITING` (#8b) | Worker plan TTL 60 s |
-| Persist journey | On every transition, leg/stop change; throttled 10 s during `WALK` | Active states | `localStorage` write |
-| Suspension check | Tick gap > 10 s → `resumeGap` | Active states | Re-arm location; refetch realtime/alerts |
+| Persist journey | On every transition, leg/stop/target change (debounced 500 ms real time); walking progress at most every 10 s; synchronous on `FOREGROUND_EXIT` and `SYSTEM_EXIT` / `ABNORMAL_EXIT` | Active states, `PAUSED` | `localStorage` write (`store/journey-store.ts`) |
+| Suspension check | Tick gap > 10 s → `resumeGap` | Active states | `PAUSED`, re-arm location; refetch realtime/alerts on reconciliation (#28, #30) |
+| Location watchdog | No fix for 10 s where fixes are expected → restart the stream; back-off 10 → 20 → 40 → 80 → 120 s | `WALK`, `REROUTING`, `AT_STATION` away from the door | Runtime only (`runtime/lifecycle.ts`), never underground (§10.1) |
 
 Swipe throttling (~300 ms) is handled by `glasses/input.ts`, not the engine.
 
@@ -749,38 +751,45 @@ Swipe throttling (~300 ms) is handled by `glasses/input.ts`, not the engine.
 
 ### 18.1 What is persisted
 
-Key `routex.activeJourney` (owned by `store/journey-store.ts`, registered in `store/storage.ts`; schema version in field `v`):
+Key `routex.activeJourney` (owned by `store/journey-store.ts`, registered in `store/storage.ts`; schema version in field `v`, currently **2**: `v` 1 was the unvalidated state dump of slices 2–6 and is discarded). The record is `{ v, startedAt, savedAt, journey }`, where `journey` is the engine's `JourneyState` minus what is transient (`toSavedJourney` in `engine/resume.ts`):
 
-| Field | Why |
+| Kept | Why |
 |---|---|
 | `v`, `startedAt`, `savedAt` | Migration and the 4 h limit |
-| `itinerary` (full, including replaced walk legs) | No network needed to resume guidance |
-| `state`, `legIndex` | Where to resume |
-| `progressM`, last good fix (lat/lon/accuracy/time) | Snapping restart and first render before a fix |
-| `announced` (maneuver id → stage) | Don't repeat announcements |
-| `targetDeparture`, `boarded` (`assumed`/`confirmed`), `T_0`, `δ`, `k` | On-board estimate survives a kill |
-| `entranceId`, `exitId` | Same door after resume |
-| `seenAlertIds`, reroute/re-plan counters and timestamps | Rate limits and dedupe survive a kill |
+| `itinerary` (full, including replaced walk legs and derived steps) | No network needed to resume guidance |
+| `state` (`name`), `legIndex`, `legStartedAt`, `transferStartedAt`, `exitingStartedAt` | Where to resume, and the running timers (#24, #25) |
+| `walk` (progress, snapped segment, peak), last good and last fix (lat/lon/accuracy/time) | Snapping restart and first render before a fix |
+| `announced` (maneuver id → stage, alert ids) | Don't repeat announcements (also the service-alert dedupe) |
+| `target`, `ride` (`t0`, `δ`, boarded `assumed`/`confirmed`, get-ready / get-off fired) | On-board estimate survives a kill |
+| `entrance`, `exit`, `egressWalk`, `entranceWalk` (unless still pending) | Same door after resume |
+| `reroute` (count, failures, last time), `derivedLegs`, `prefs`, `destination` | Rate limits, `~` marks and preferences survive a kill |
+| `stations` (exits, transfers) | Exit selection and S9 without network underground |
 
-Not persisted: raw fix history, smoothing covariance, heading EMA, realtime arrivals (refetched).
+Not persisted: smoothing (`smooth`), heading, pace, off-route run, real-time arrivals and service alerts (refetched), the §14 status hysteresis (`departure`), READY options, pending request ids (`planReq`, `walkReq`, `nextTrainReq`: nothing is in flight after a restart, and a stale id would block that leg's `/walk`). `REROUTING` is saved as `WALK` and `PAUSED` as the state it resumes.
+
+**Validation on load** (`parseSavedJourney`, shared by the store and the engine's `restore`): an object with the current `v`, finite `savedAt` / `startedAt`, an active state, an itinerary whose legs have mode, named stops with valid coordinates, times and geometry, a `legIndex` in range whose leg mode fits the state (walk leg for `WALK`/`AT_STATION`/`EXITING`, metro leg otherwise), a `ride` for `ON_BOARD`. Anything else is discarded with a short reason (`journey discarded reason=corrupt detail=…`), never thrown, and the app starts on S1 (testing J7).
 
 ### 18.2 When
 
-Eagerly on every state transition, leg change, stop change, target change and reroute result; throttled to every 10 s for progress during `WALK`. Cleared on `ARRIVED`, `End route` and stale restore. `FOREGROUND_ENTER`/`FOREGROUND_EXIT` (also fired by the contextual menu) never clear or tear down state.
+Eagerly: the engine's `persist` effect (every transition, leg change, reroute result, a confirm that changes the ride) and any other meaningful change the store sees after a step (target, ride anchor, chosen door, stop confirmations; `journeySignature`) schedule one write, debounced by 500 ms of real time so a burst costs one write. Walking progress alone is written at most every 10 s (engine time). `FOREGROUND_EXIT` and `SYSTEM_EXIT` / `ABNORMAL_EXIT` write synchronously (`flush`). Cleared on `ARRIVED`, `End route` (also from `PAUSED`) and a stale restore; a debounced write due after the journey ended never resurrects it. `FOREGROUND_ENTER`/`FOREGROUND_EXIT` (also fired by the contextual menu) never clear or tear down state.
 
 ### 18.3 Reconciliation on resume
 
-On cold start the shell reads the key. If `savedAt` is older than `RESUME_MAX_AGE_H` (4 h) or the itinerary's final arrival + `RESUME_GRACE_S` (60 min) is in the past, the journey is discarded. Otherwise the engine enters `PAUSED`, shows "Retomando ruta / Resuming route", re-arms location and waits for the first fresh fix (max `RESTORE_WAIT_S`, 10 s). Then, by saved state:
+On cold start the shell reads the key right after the boot frame. If `savedAt` is older than `RESUME_MAX_AGE_H` (4 h) or the itinerary's final arrival (delayed by the ride's δ when on board) + `RESUME_GRACE_S` (60 min) is in the past, the journey is discarded (#31) and S1 shows "Route ended". Otherwise the engine enters `PAUSED` (#29) at once, under the boot card (which stays the attribution splash until the first click or 5 s, as on every cold start); the HUD then shows "Retomando ruta / Resuming route" (or, if the engine already reconciled, the reconciled screen with its banner), location is re-armed in the saved state's mode and the engine waits for the first fresh **good** fix (a degraded one does not count; max `RESTORE_WAIT_S`, 10 s). Then, by saved state (#30):
 
 | Saved state | Reconciliation |
 |---|---|
-| `WALK` / `REROUTING` | Snap the new fix; if off-route, reroute immediately (bypassing the 4 s hold once); if near the entrance, go to `AT_STATION` |
-| `AT_STATION` / `WAITING` / `TRANSFER` | Refetch arrivals; retarget the next reachable train; stay in the saved state |
-| `ON_BOARD` | Advance the timeline to `now`. If `now > est_n + 5 min`, assume the ride ended: go to `TRANSFER`/`EXITING` per the next leg, flagged `assumed`, and ask for a click to confirm |
-| `EXITING` | If a good fix is near the exit or the walk leg, go to `WALK`; else stay |
-| No fresh fix after 10 s | Stay in the saved state with `gps = 'lost'` (underground states don't need one) |
+| `WALK` / `REROUTING` | A fresh fix on the leg re-snaps from anywhere on it (the user may have walked on, or back); off the leg (beyond the §8.1 threshold, not suppressed near the ends) → reroute at once (the 4 s hold is bypassed once); within `APPROACH_M` of the entrance → `AT_STATION` (#12). No fix: the saved progress stands. A reroute in flight across a gap ends like O5 (old leg kept) |
+| `AT_STATION` | Stay; a fresh fix on the leg re-snaps; the station is polled now and the next reachable train is tracked afresh (§14). A §9.2 `/walk` to a distant chosen entrance that was still pending at the save (dropped from the record) is asked again from the re-snapped or last known position |
+| `WAITING` | Stay; keep the locked train if it is still to come, else lock the next one the schedule knows (the first real-time answer replaces it, §10.2); poll now |
+| `TRANSFER` | Stay; poll the next line now; the transfer timer (#24) keeps running from the saved `transferStartedAt` |
+| `ON_BOARD` | Advance the timeline to `now` (the sparse on-board poll then corrects δ, §11.2). If `now > est_n + RESUME_RIDE_OVER_S` (5 min), the ride is over: go to `TRANSFER`/`EXITING` per the next leg, flagged `alightAssumed` (no late get-off alert), and ask for a click to confirm. Otherwise stay with `ride.resumeCheck`: S8 marks every value `~` and asks `¿Próxima correcta? Clic: sí`; the click confirms the estimate (boarded `confirmed`, no re-anchor); while unconfirmed the auto-alight waits until `est_n + RESUME_RIDE_OVER_S` instead of `ALIGHT_GRACE_S` |
+| `EXITING` | A fresh accurate fix near the exit or the walk leg → `WALK` (#25); else stay (the `EXIT_TIMEOUT_S` timer still runs) and ask the egress `/walk` again if it is missing |
+| No fresh fix after 10 s | Stay in the saved state; the GPS reads `lost` from the old fix's age (underground states don't need one) |
 
-The same reconciliation runs on `resumeGap` (iOS/Android suspension without a kill).
+Every reconciliation raises the `resumed` alert (`from`, `cold`, `fix`, `check` = 1 when the user must confirm: S8 stop, S9/S10 "got off?") and emits `persist` and `pollAlerts`. The HUD shows `Ruta reanudada` / `Ruta reanudada · comprueba la parada` (P7, 4 s).
+
+The same reconciliation runs on `resumeGap` (#28, iOS/Android suspension without a kill); there `PAUSED` keeps the paused state's screen instead of the S12 card. That screen's actions stay live: a user `confirm`, `repeat` or menu item (other than End route, which needs none) in a non-cold `PAUSED` first reconciles (as `RESTORE_WAIT_S` would, with the last fix) and then applies to the reconciled state (S8 `Clic: ya bajé` near the stop alights, S7 boards, S6 "at the entrance"…); if the reconciled state would ignore it, the event is `ignored` and the engine stays `PAUSED`. In a cold `PAUSED` (S12 resuming card) actions are ignored (feedback only).
 
 ---
 
@@ -886,6 +895,7 @@ All defaults live in one `engine/config.ts` object (`DEFAULT_CONFIG`) so tests a
 | `RESUME_MAX_AGE_H` | 4 | h | §18.3 | Brief / Waypoint |
 | `RESUME_GRACE_S` | 3600 | s | §18.3 | — |
 | `RESTORE_WAIT_S` | 10 | s | §18.3 | ~3 s first fix plus margin |
+| `RESUME_RIDE_OVER_S` | 300 | s | §18.3 | A resumed ride whose estimated arrival is this far past is over (`ON_BOARD` → `TRANSFER`/`EXITING`, asked); also the auto-alight slack while a resumed stop is unconfirmed |
 
 ---
 
@@ -914,9 +924,9 @@ Full procedures, fixtures (recorded GPS tracks, iMetro samples) and the replay h
 19. Exit selection toward the next walk leg; lift label when `kind = elevator` / `accessible`.
 20. Arrival within 20 m; poor accuracy uses the widened radius; location turns off after 30 s.
 21. Service alert on a line ahead: shown once, deduped by id; expired or past-leg alerts ignored.
-22. Cold restore in each state (`WALK`, `WAITING`, `ON_BOARD`, `EXITING`); journey older than 4 h discarded; on-board restore long after arrival asks for confirmation.
-23. Suspension gap (> 10 s tick gap) re-arms location and refetches realtime.
-24. Menu open/close (`FOREGROUND_*` events) never resets engine state.
+22. Cold restore in each state (`WALK`, `WAITING`, `ON_BOARD`, `EXITING`); journey older than 4 h discarded; on-board restore long after arrival asks for confirmation. (Slice 7: `tests/unit/engine/resume.test.ts`.)
+23. Suspension gap (> 10 s tick gap) re-arms location and refetches realtime. (Slice 7: same file, `#28`.)
+24. Menu open/close (`FOREGROUND_*` events) never resets engine state. (Slice 7: the events never reach the engine; `tests/unit/runtime/{lifecycle,resume}.test.ts` and the `lifecycle` HUD scenario.)
 25. Deterministic replay: same events + same clock → identical state, view and alerts.
 
 ---
