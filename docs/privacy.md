@@ -1,14 +1,14 @@
-# Routex – Privacy policy (draft)
+# Routex – Privacy policy
 
-**Status:** Draft v0.1 — 2026-12-04
+**Status:** v1.0 (Routex 0.1.0), final text for the first submission — 2026-12-05
 
-> **Draft — not legal advice; review before publishing.** This text describes the *planned* behaviour of Routex. Before submitting to Even Hub, check every statement against the shipped code and the services actually used, fill in the placeholders in `[brackets]`, and have it reviewed. A Spanish translation will be provided with the published version. Maintainer notes at the end are not part of the published policy.
+> **Before publishing (maintainer):** this text matches the v1 code (checked against it on 2026-12-05; see the maintainer notes at the end, which are not part of the published policy). It is not legal advice. Fill in every placeholder marked **`[TO FILL: …]`** (developer name and city, contact email, the deployed Worker origin, the Cloudflare log retention), publish the policy at a public URL together with a Spanish translation, and link that URL in the Even Hub listing. [beta-checklist.md](./beta-checklist.md) step 1 lists the placeholders.
 
 ---
 
 **Routex privacy policy**
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 Routex is a navigation app for Even Realities G2 smart glasses. It helps you walk and travel by metro in Catalunya. This policy explains what data Routex uses, why, where it goes, and how long it is kept.
 
@@ -16,7 +16,7 @@ Routex is a navigation aid, not an emergency service. Do not rely on it for emer
 
 ## 1. Who we are
 
-Routex is developed by **[developer name]**, [city, country]. Contact: **[contact email]**.
+Routex is developed by **[TO FILL: developer name]**, [TO FILL: city, country]. Contact: **[TO FILL: contact email]**.
 
 ## 2. Summary
 
@@ -30,7 +30,7 @@ Routex is developed by **[developer name]**, [city, country]. Contact: **[contac
 
 | Data | When | Why | Where it is kept |
 |---|---|---|---|
-| Precise location (latitude, longitude, accuracy, speed, heading) | While Routex is open on the glasses or a route is active. Not collected after you close the app | Show where you are, plan routes from your position, give turn-by-turn directions, detect when you leave the route, warn you when your station or stop is near | In memory on your phone; the active journey is saved on your phone (see "Active journey") |
+| Precise location (latitude, longitude, accuracy, speed, heading) | While Routex is open on the glasses or a route is active. Not collected after you close the app | Show where you are, plan routes from your position, give turn-by-turn directions, detect when you leave the route, warn you when your station or stop is near, rank search results near you | In memory on your phone; the active journey is saved on your phone (see "Active journey") |
 | Search text | When you type a destination on your phone | Find addresses, places and points of interest | Not stored by Routex after the search, except a chosen result saved to your recent destinations |
 | Saved places (Home, Work, up to 8 favourites) | When you save them | Pick a destination from the glasses | Only on your phone (app storage) |
 | Recent destinations (last 10) | When you start a route | Pick a recent destination quickly | Only on your phone |
@@ -38,6 +38,7 @@ Routex is developed by **[developer name]**, [city, country]. Contact: **[contac
 | Settings (language, lift preference, phone compass on/off) | When you change them | Remember your choices | Only on your phone |
 | Phone compass direction (optional) | Only if you turn it on in the app | Point the direction arrow when you are walking slowly or standing still | Used on your phone only; never sent anywhere |
 | Map tiles (street lines of the areas around your walking route) | While a map is shown, and once when a route starts (the walking parts) | Draw the small map and overview | Kept on your phone (up to 200 tiles, about 2 MB, each for up to 7 days) to save data; nothing about you is stored with them |
+| Silent audio and a page lock (Web Locks) | Only while a journey is active | Keep Routex running when the phone is locked, so guidance and alerts continue | Nothing is recorded or stored; Routex plays no sound and never uses the microphone |
 
 Routex does **not** collect your name, email, phone number, contacts, photos, microphone audio or camera images, and does not ask you to create an account.
 
@@ -47,7 +48,7 @@ Routex needs online services to plan routes and show live information. It sends 
 
 ### 4.1 Through the Routex server
 
-Most requests go through a small server we run on **Cloudflare Workers** (`[routex-api origin]`). It forwards the request to the transport and map services below, so those services see our server, not your phone's IP address. Some services need a key that must stay secret; the server keeps it.
+Most requests go through a small server we run on **Cloudflare Workers** (`[TO FILL: deployed Worker origin, e.g. https://api.example.com]`). It forwards the request to the transport and map services below, so those services see our server, not your phone's IP address. Some services need a key that must stay secret; the server keeps it.
 
 | Service | Operator | What is sent | Purpose |
 |---|---|---|---|
@@ -57,7 +58,6 @@ Most requests go through a small server we run on **Cloudflare Workers** (`[rout
 | Transitous | Transitous community project | Start and end coordinates and travel time | Backup route planner |
 | Valhalla and OSRM (FOSSGIS servers) | FOSSGIS e.V. | Start and end coordinates of a walking section | Walking directions |
 | Photon | komoot | Search text and an approximate location (rounded to about 1 km) to rank nearby results | Points of interest (e.g. a museum or hospital) |
-| Nominatim | OpenStreetMap Foundation | Search text (only when you submit a search and the other services find nothing) | Search fallback |
 
 ### 4.2 Directly from your phone
 
@@ -91,7 +91,7 @@ We never send your saved places, recent destinations or settings to any service.
 
   Backup copies are used only when a service is down.
 
-- **Server logs:** Cloudflare, our hosting provider, may process technical request data (such as IP address and request details) to run and protect the service, under the Cloudflare privacy policy. Any request logs we enable are used only to fix errors and are kept for a short period ([N] days). We configure them not to store your coordinates or search text.
+- **Server logs:** Cloudflare, our hosting provider, may process technical request data (such as IP address and request details) to run and protect the service, under the Cloudflare privacy policy. Our request logs (Cloudflare Workers Logs) are used only to fix errors and are kept for [TO FILL: N] days. They record which kind of request was made (for example "plan" or "live times"), whether it succeeded, how long it took and whether it came from the cache. They never record your coordinates, your search text or the full request address. To limit abuse, the server counts requests per IP address in memory for 60 seconds; that count is never written to a log or stored.
 - **Third-party services** listed in section 4 may keep request logs under their own policies.
 
 ## 6. Permissions Routex asks for
@@ -124,23 +124,26 @@ If we change how Routex handles data, we will update this policy and the "Last u
 
 ## 11. Contact
 
-Questions or requests: **[contact email]**.
+Questions or requests: **[TO FILL: contact email]**.
 
 ---
 
 ## Maintainer notes (not part of the published policy)
 
-Commitments the implementation must honour for the text above to be true:
+Checked against the v1 code on 2026-12-05 (slice 11). Each item is what makes the text above true; re-check it when the code changes.
 
-- [ ] `app.json` declares only `location` and `network`; the whitelist is exactly the Worker origin, `https://eines.icgc.cat`, `https://geoserveis.icgc.cat`, `https://tiles.openfreemap.org`. Any new origin or permission → update sections 4 and 6 first.
-- [ ] No analytics, crash-reporting or ad SDKs in the phone UI or the HUD.
-- [ ] The Worker adds no user identifier, cookie or fingerprint to cache keys or upstream requests; cache keys contain only request parameters, hashed with SHA-256 (`server/lib/cache.ts`). Rate-limit counters use the IP only in memory for 60 s.
-- [ ] Worker logs (`[observability] enabled = true` in `wrangler.toml`) do not record full coordinates or query text. Done in slice 3: the Worker's own log line carries only the route template, provider status/latency, cache status and fixed notes (`server/lib/log.ts`), and `redact_query_string = true` keeps the query string (with `from`/`to`) out of Cloudflare's invocation logs and traces. Still to do: fill in `[N]` days from the Cloudflare plan's actual log retention before publishing.
-- [x] "Approximate location" is rounded on the device before it is sent (slice 8): ICGC `focus.point` to 3 decimals (~100 m, `src/data/geocode-icgc.ts` `roundIcgcFocus`), the Worker / Photon bias to 0.01° (~1 km, `src/data/worker-client.ts` `poi`; the Worker re-rounds for its cache key). The phone gets only the 3-decimal bias from the glasses runtime (`runtime/phone-link.ts` `searchBias`). ICGC `invers` ("what is here", precise coordinates) is implemented but unused; if a screen starts using it, add it back to section 4.2.
-- [ ] Location updates start only on the glasses navigation flow and stop when the route ends or the app closes (`stopAppLocationUpdates`).
-- [x] The phone compass is opt-in (user tap; iOS motion permission requested in that tap; after a restart iOS needs that tap again, so Settings offers "Re-enable compass" instead of listening silently) and its readings never leave the device or reach the logs (slice 8: `src/location/compass.ts`, `runtime/phone-link.ts`; the listener runs only while the setting is on).
-- [ ] Active journey in `localStorage` is cleared on arrival / end route and ignored after 4 h.
-- [x] Map tiles (slice 9, `src/map/tiles.ts`): the requests carry only the tile path (z/x/y: a z16 tile is ~460 m wide, OpenFreeMap parents at z14 ~1.8 km), no identifier, no coordinates; prefetch asks ICGC for the tiles around the chosen route's walk legs once (never OpenFreeMap). The IndexedDB cache `routex-tiles` holds only the `transportation` layer, ≤ 200 tiles, 7 days each, LRU; logs never contain tile x/y or coordinates (`minimap frame` / `overview frame` / `tiles` lines carry counts and reasons only).
-- [ ] Dev-only features (mock GPS, trace recording, fixture mode) are excluded from production builds (see [testing](./testing.md)).
-- [ ] Spanish translation published alongside the English text; the listing links to the hosted policy URL.
-- [ ] Attributions (TMB, FGC, ATM, ICGC, OpenStreetMap, OpenMapTiles, Transitous, FOSSGIS) live in the in-app Licences screen, not in this policy.
+**Placeholders to fill before publishing:** developer name, city and country (§1); contact email (§1, §11); the deployed Worker origin (§4.1, the same origin as `app.json` and `.env.prod`); the Workers Logs retention `N` (§5: Cloudflare keeps Workers Logs 3 days on the Free plan and 7 days on Workers Paid; check your plan). Then publish the English and Spanish texts at a public URL and link it in the listing ([beta checklist](./beta-checklist.md)).
+
+- [x] `app.json` declares only `location` and `network`; the whitelist is exactly the Worker origin, `https://eines.icgc.cat`, `https://geoserveis.icgc.cat`, `https://tiles.openfreemap.org` (the only hosts the client calls: `src/config.ts`, `src/data/geocode-icgc.ts`, `src/map/tiles.ts`). `scripts/check-app-json.ts` enforces the shape. Any new origin or permission → update sections 4 and 6 first.
+- [x] No analytics, crash-reporting or ad SDKs in the phone UI or the HUD (`package.json` dependencies).
+- [x] The Worker adds no user identifier, cookie or fingerprint to cache keys or upstream requests; cache keys contain only request parameters, hashed with SHA-256 (`server/lib/cache.ts`). Rate-limit counters (`server/lib/middleware.ts`) use `CF-Connecting-IP` only in memory, per 60 s window.
+- [x] Worker logs do not record coordinates or query text: the Worker's own log line carries only the route template, provider status/latency, cache status and fixed notes (`server/lib/log.ts`), and `redact_query_string = true` (`wrangler.toml`) keeps the query string (with `from`/`to`) out of Cloudflare's invocation logs and traces. The retention `N` is a placeholder (above).
+- [x] "Approximate location" is rounded on the device before it is sent: ICGC `focus.point` to 3 decimals (~100 m, `src/data/geocode-icgc.ts` `roundIcgcFocus`), the Worker / Photon bias to 0.01° (~1 km, `src/data/worker-client.ts` `poi`; the Worker re-rounds for its cache key). The phone gets only the 3-decimal bias from the glasses runtime (`runtime/phone-link.ts` `searchBias`). ICGC `invers` ("what is here", precise coordinates) is implemented but unused; if a screen starts using it, add it back to section 4.2. Nominatim is not used in v1 (removed from §4.1).
+- [x] Location: the stream runs only in the journey states (WALK / EXITING at 1 s, AT_STATION at 1 s, underground at 5 s); otherwise single `getAppLocation` reads (Home's GPS line, planning); `stopAppLocationUpdates` on End route, 30 s after arrival and on `SYSTEM_EXIT` (`src/runtime/location-mode.ts`, `src/location/location.ts`). Logs never contain coordinates (`src/glasses/log.ts`).
+- [x] The phone compass is opt-in (user tap; iOS motion permission requested in that tap; after a restart iOS needs that tap again, so Settings offers "Re-enable compass" instead of listening silently) and its readings never leave the device or reach the logs (`src/location/compass.ts`, `runtime/phone-link.ts`; the listener runs only while the setting is on).
+- [x] The active journey (`routex.activeJourney` in `localStorage`, with the last accepted fix) is removed on arrival and End route and discarded when older than 4 h or invalid (`src/store/journey-store.ts`, `src/engine/resume.ts`). Other keys: `routex.places`, `routex.recents`, `routex.settings` (`src/store/storage.ts`).
+- [x] Map tiles (`src/map/tiles.ts`): the requests carry only the tile path (z/x/y: a z16 tile is ~460 m wide, OpenFreeMap parents at z14 ~1.8 km), no identifier, no coordinates; prefetch asks ICGC for the tiles around the chosen route's walk legs once (never OpenFreeMap). The IndexedDB cache `routex-tiles` holds only the `transportation` layer, ≤ 200 tiles, 7 days each, LRU; logs never contain tile x/y or coordinates.
+- [x] Keep-alive (`even-toolkit/keep-alive`: a silent WebAudio context and a Web Lock) runs only while a journey exists (`src/runtime/lifecycle.ts`); no microphone.
+- [x] Dev-only features (mock GPS, fake clock, fixtures, gallery, dev panel) are excluded from production builds: `src/dev/*` is reached only through `if (import.meta.env.DEV) await import(...)` and `scripts/check-bundle.ts` fails the build if the dev sentinel reaches `dist/` ([testing](./testing.md)). Trace recording (testing §7.1) is not implemented.
+- [ ] Spanish translation published alongside the English text; the listing links to the hosted policy URL (user, before submission).
+- [x] Attributions (TMB, FGC, ATM, ICGC, OpenStreetMap, OpenFreeMap / OpenMapTiles, Transitous, FOSSGIS, Photon) live in the in-app Licences screen (`src/phone/licences-data.ts`), not in this policy.

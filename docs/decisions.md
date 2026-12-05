@@ -1,6 +1,6 @@
 # Routex: Architecture Decision Records
 
-**Status:** Draft v0.1, 2026-12-04
+**Status:** v1.0, 2026-12-05 (all ADRs implemented in v1; open checks 6 and 7 move to the [beta checklist](./beta-checklist.md))
 
 This file logs the architecture decisions for Routex v1 (walking + metro, Catalunya only). Each ADR records the context, the decision, its consequences, the alternatives considered, and the trigger for revisiting it. To change a decision, add a new ADR that supersedes the old one. Don't rewrite an accepted ADR.
 
@@ -16,10 +16,10 @@ Related docs: [data-sources.md](./data-sources.md) (endpoints, licences, limits)
 
 | ADR | Title | Status | Revisit when |
 | --- | --- | --- | --- |
-| [ADR-001](#adr-001-tmb-planner-as-primary-journey-planner-transitous-as-fallback) | TMB Planner as primary journey planner, Transitous as fallback | Accepted | Open check 1 is answered; Transitous traffic nears 720 `/plan` per day |
+| [ADR-001](#adr-001-tmb-planner-as-primary-journey-planner-transitous-as-fallback) | TMB Planner as primary journey planner, Transitous as fallback | Accepted | Transitous traffic nears 720 `/plan` per day (open check 1 answered 2026-12-04) |
 | [ADR-002](#adr-002-single-worker-proxy-one-whitelisted-api-origin) | Single Worker proxy, one whitelisted API origin | Accepted | A provider needs a direct client call; Worker limits are hit |
 | [ADR-003](#adr-003-text-first-hud-with-a-sparse-image-minimap) | Text-first HUD with a sparse image minimap | Accepted | Hardware measurements on SDK 0.0.16; image-channel bug fixed |
-| [ADR-004](#adr-004-heading-strategy-gps-course-then-phone-compass-then-north-up) | Heading strategy: GPS course → phone compass → north-up | Accepted | Open check 7; the SDK exposes a magnetometer |
+| [ADR-004](#adr-004-heading-strategy-gps-course-then-phone-compass-then-north-up) | Heading strategy: GPS course → phone compass → north-up | Accepted | Open check 7 (beta checklist); the SDK exposes a magnetometer |
 | [ADR-005](#adr-005-icgc-for-geocoding-and-map-tiles) | ICGC for geocoding and map tiles | Accepted | ICGC throttles us; offline maps are needed |
 | [ADR-006](#adr-006-metro-means-tmb-l1l5-l9l11-and-fgc-l6-l7-l8-l12) | "Metro" means TMB L1–L5, L9–L11 and FGC L6, L7, L8, L12 | Accepted | v2 (FGC rail and Rodalies) planning starts |
 | [ADR-007](#adr-007-repo-create-app-scaffold-instead-of-the-official-minimal-template) | Repo `create-app` scaffold instead of the official minimal template | Accepted | SDK upgrade; official templates catch up |
@@ -550,7 +550,7 @@ The awesome-even-realities-g2 index lists about 50 navigation/transit apps and n
 
 ## Open-check status
 
-Checks as numbered in [data-sources](./data-sources.md#open-checks). Results are recorded there; this table tracks status.
+Checks as numbered in [data-sources](./data-sources.md#open-checks). Results are recorded there; this table tracks status. Checks 1–5 are closed; 6 and 7 need a beta build on real hardware and are part of the [beta checklist](./beta-checklist.md), whose results log is where their answers go first.
 
 | # | Owner | Status | Result |
 |---|---|---|---|
@@ -558,6 +558,6 @@ Checks as numbered in [data-sources](./data-sources.md#open-checks). Results are
 | 2 | user (TMB keys) | **Answered 2026-12-04** | `accessos` / `fisics` / `corresp` fields known; `CODI_GRUP_ESTACIO` = TMB GTFS parent digits; `EXIT_STATION` name = `NOM_ACCES` |
 | 3 | user (TMB keys) | **Answered 2026-12-04** (re-check off-peak) | iMetro trains for L1–L5, L11; none for L9N/L9S/L10N/L10S |
 | 4 | — | **Answered 2026-12-04** | TMB metro alerts are in the ATM feed (`TMB_1.<line>.1`) |
-| 5 | — | **Answered 2026-12-04** | FGC GTFS-RT covers both networks, no `route_id` (infer from stop sequences); PHP prefix absent in the second probe (guard kept) |
-| 6 | user (hardware, beta build) | Open | — |
-| 7 | user (hardware, beta build) | Open | — |
+| 5 | — | **Answered 2026-12-04** | FGC GTFS-RT covers both networks, no `route_id`: the line comes from stop sequences plus the static trip-id key ([ADR-010](#adr-010-fgc-line-of-a-gtfs-rt-trip-from-its-static-trip-id-key), 100 % of L-line trips in three snapshots); the PHP prefix is intermittent (guard kept). Live check against trains: [beta checklist B2 #12](./beta-checklist.md#b2-hardware-only-checks-collected-during-v1) |
+| 6 | user (hardware, beta build) | **Open, hardware only** | Not answerable in the simulator (no location API, no lock). Run [beta checklist B2 #1–#2](./beta-checklist.md#b2-hardware-only-checks-collected-during-v1); the runtime already re-arms a stopped stream (location watchdog, slice 7) |
+| 7 | user (hardware, beta build) | **Open, hardware only** | The compass opt-in, the iOS re-tap after a restart and the north-up fallback are implemented (slice 8); whether `AppLocation.heading` arrives while walking and the prompt inside the Even app: [beta checklist B2 #3](./beta-checklist.md#b2-hardware-only-checks-collected-during-v1) |

@@ -1,5 +1,6 @@
 // Every screen × variant in a fixed order (S1 first, S12 last): the dev gallery, the page-budget
 // tests and the README screenshots all read this list. Not imported by production code.
+import type { Lang } from '../../i18n';
 import type { HudScreenView, RenderFlags, ScreenId } from '../types';
 import { VARIANTS as APPROACH } from './approach';
 import { VARIANTS as ARRIVED } from './arrived';
@@ -16,7 +17,8 @@ import { VARIANTS as SYSTEM } from './system';
 import { VARIANTS as TRANSFER } from './transfer';
 import { VARIANTS as WALK } from './walk';
 
-const BY_SCREEN: Record<ScreenId, () => ReadonlyArray<ScreenVariant<HudScreenView>>> = {
+/** Variants that carry feed text (alerts) take the HUD language; the rest ignore it. */
+const BY_SCREEN: Record<ScreenId, (lang: Lang) => ReadonlyArray<ScreenVariant<HudScreenView>>> = {
   home: HOME,
   destinations: DESTINATIONS,
   routeOptions: ROUTE_OPTIONS,
@@ -69,14 +71,18 @@ export function engineGalleryItems(): GalleryItem[] {
     }));
 }
 
-/** Builder VARIANTS first (S1 … S12), then the engine-produced views (`<id>:engine`). */
-export function galleryItems(): GalleryItem[] {
-  return [...builderItems(), ...engineGalleryItems()];
+/**
+ * Builder VARIANTS first (S1 … S12), then the engine-produced views (`<id>:engine`). `lang` picks
+ * the example alert texts (the Worker serves alerts in the requested language); ids and order do
+ * not depend on it.
+ */
+export function galleryItems(lang: Lang = 'es'): GalleryItem[] {
+  return [...builderItems(lang), ...engineGalleryItems()];
 }
 
-function builderItems(): GalleryItem[] {
+function builderItems(lang: Lang): GalleryItem[] {
   return SCREENS.flatMap((module) =>
-    BY_SCREEN[module.id]().map((v) => ({
+    BY_SCREEN[module.id](lang).map((v) => ({
       screen: module.id,
       code: module.code,
       variant: v.name,

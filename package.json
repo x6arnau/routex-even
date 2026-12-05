@@ -18,7 +18,8 @@
     "test:worker": "vitest run --project worker",
     "test:hud": "tsx tests/hud/run-hud.ts",
     "sim:smoke": "tsx tests/hud/run-hud.ts --scenario smoke",
-    "screens": "tsx tests/hud/run-hud.ts --scenario gallery --lang en,es",
+    "screens": "tsx tests/hud/screens.ts",
+    "readme:screens": "tsx scripts/readme-screens.ts",
     "check:app-json": "tsx scripts/check-app-json.ts",
     "fixtures:record": "tsx scripts/record-fixtures.ts",
     "fixtures:synthetic": "tsx scripts/make-synthetic-journey.ts",
@@ -27,7 +28,7 @@
     "data:fgc": "tsx scripts/data/build-fgc-index.ts",
     "data:fgc-coverage": "tsx scripts/data/fgc-coverage.ts",
     "data:osm": "tsx scripts/data/build-osm-exits.ts",
-    "deploy:worker": "wrangler deploy",
+    "deploy:worker": "tsx scripts/deploy-worker.ts",
     "make:icon": "tsx scripts/make-icon.ts",
     "check:prod-bundle": "tsx scripts/check-prod-bundle.ts"
   },

@@ -5,7 +5,7 @@ import { formatClock } from '../../i18n/format';
 import { LAYOUT_SYSTEM, textBox } from '../layouts';
 import type { HudRenderState, LayoutDescriptor, SystemView, TextColor } from '../types';
 import { build, clockAnd, header, line, lines, paragraph, sourceLine, type ScreenModule, type ScreenVariant } from './common';
-import { DEMO, madrid, T0 } from './demo';
+import { DEMO, DEMO_ALERTS, madrid, T0 } from './demo';
 
 interface Card {
   hdrLeft: string;
@@ -164,11 +164,11 @@ export function renderSystem(view: SystemView, lang: Lang): HudRenderState {
 // ─────────────────────────── VARIANTS ───────────────────────────
 
 /** Named example view models (gallery, page-budget tests). A function, so production builds drop the data. */
-export function VARIANTS(): ScreenVariant<SystemView>[] {
+export function VARIANTS(lang: Lang = 'es'): ScreenVariant<SystemView>[] {
   const L4_ALERT = {
     lines: ['L4'],
-    header: 'frecuencia reducida',
-    description: 'Obras entre Verdaguer y Urquinaona. Trenes cada 8 min hasta el 14/12. Usa la L5 o la L2 como alternativa entre Verdaguer y Passeig de Gràcia.',
+    header: DEMO_ALERTS.reducedFrequency[lang],
+    description: DEMO_ALERTS.l4Works[lang],
     source: 'TMB',
     updatedAt: madrid(18, 1),
   };
@@ -197,7 +197,7 @@ export function VARIANTS(): ScreenVariant<SystemView>[] {
     {
       name: 'alertDetail',
       title: 'S12 Alert detail',
-      view: sys({ screen: 'system', now: madrid(18, 14), variant: 'alertDetail', index: 0, moving: false, alerts: [L4_ALERT, { ...L4_ALERT, lines: ['L5'], header: 'ascensor fuera de servicio en Verdaguer', description: '' }] }),
+      view: sys({ screen: 'system', now: madrid(18, 14), variant: 'alertDetail', index: 0, moving: false, alerts: [L4_ALERT, { ...L4_ALERT, lines: ['L5'], header: DEMO_ALERTS.liftVerdaguer[lang], description: '' }] }),
     },
     {
       name: 'alertMoving',

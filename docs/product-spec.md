@@ -1,6 +1,6 @@
 # Routex – Product specification
 
-> **Status:** Draft v0.1 — 2026-12-04. Design only: no feature code exists yet.
+> **Status:** v1.0 — 2026-12-05 (Routex 0.1.0). F01–F17 are implemented and validated in the Even Hub simulator with mocked data and GPS (status per feature in [§5](#5-feature-list)); the success criteria in §9 are measured on hardware with the [beta checklist](./beta-checklist.md).
 > **Scope of this doc:** what Routex is for, who uses it, what v1 contains, and how we judge success. How the HUD looks is in [hud-design.md](./hud-design.md); how it is built is in [architecture.md](./architecture.md) and [navigation-engine.md](./navigation-engine.md); where the data comes from is in [data-sources.md](./data-sources.md).
 
 ## Contents
@@ -135,6 +135,30 @@ Priority legend: **P0** = MVP, must ship in the first beta; **P1** = in v1, user
 | L08 | "Leave now" reminder | Later | — | Time-to-leave nudge | Only works while app is open (no push) |
 
 Features F01–F17 are in v1. L01–L06 are the explicitly excluded candidates; L07–L08 were considered and deferred.
+
+### v1 status (2026-12-05)
+
+Every feature is implemented. "Simulator" means validated with mocked data and a mocked GPS in Even Hub simulator 0.9.5 (HUD scenarios in [testing §4.4](./testing.md#44-final-scenario-list-v1-2026-12-05)); "Hardware" lists what only the [beta checklist](./beta-checklist.md) can confirm.
+
+| ID | Status | Where it is checked | Hardware still to confirm |
+|---|---|---|---|
+| F01 | Done | `phone-search`; phone tests | — |
+| F02 | Done (TMB planner; Transitous on failure) | `happy-path`, `rec-*`, Worker tests | — |
+| F03 | Done (TMB `steps`, Valhalla → OSRM for reroutes; minimap + 3-zoom overview) | `walk-swipe`, `map-*` | Image rendering and timings (B2 #4–#5) |
+| F04 | Done (TMB accesses; FGC from the OSM extract; lift preference) | `s10-lift`, `fgc-ft3-exit` | — |
+| F05 | Done (iMetro, FGC GTFS-RT; L9/L10 scheduled) | `fgc-l6`, `l9-scheduled` | FGC line inference against live trains (B2 #12) |
+| F06 | Done (reroute with back-off; re-plan when a train is lost or a line is suspended) | `offroute`, `offroute-fail`, `turn-around`, `replan` | Real-GPS off-route behaviour (field tests) |
+| F07 | Done (≤ 4 h, stop check on board) | `resume-*`, `lifecycle` | Android cold restart (B2 #9) |
+| F08 | Done | `root-exit`, `gallery` | Exit dialog + image channel (B2 #10) |
+| F09 | Done (boot card, S11, phone Licences) | `phone-licences` | — |
+| F10 | Done (ES / EN, follows the phone or the setting) | every scenario in ES and EN | Text fit with the real font |
+| F11 | Done (incl. assumed boarding underground) | `s8-getoff`, `s8-assumed`, `checkpoint-onboard-getoff` | Underground heuristic with real GPS (B2 #6–#7) |
+| F12 | Done | `phone-places` | — |
+| F13 | Done (ATM for TMB lines, FGC GTFS-RT) | `alerts-*`, `alert-detail` | L9/L10 alert codes on a live alert (B2 #13) |
+| F14 | Done | `approach-tight` | — |
+| F15 | Done (in-station vs street transfers, curated corridor hints) | `s9-transfer`, `checkpoint-transfer` | — |
+| F16 | Done (items 1–5) | `alerts-demo`, `replan`, `approach-tight` | — |
+| F17 | Done (opt-in, iOS re-tap after restart) | `phone-settings`; unit tests | Open check 7 (B2 #3) |
 
 ---
 
@@ -384,5 +408,7 @@ These need TMB keys (registered by the user at developer.tmb.cat) or hardware. O
 3. Which lines does iMetro cover (L9/L10)?
 4. Are TMB metro alerts in the ATM GTFS-RT alerts feed?
 5. Which FGC lines appear in the FGC GTFS-RT, and does the PHP prefix persist?
-6. Does SDK location keep updating with the phone locked (beta build)?
-7. Heading: is `AppLocation.heading` present while walking, and does the phone-compass prompt appear inside the Even app?
+6. Does SDK location keep updating with the phone locked (beta build)? **Open:** [beta checklist](./beta-checklist.md) B2 #1–#2.
+7. Heading: is `AppLocation.heading` present while walking, and does the phone-compass prompt appear inside the Even app? **Open:** beta checklist B2 #3.
+
+Checks 1–5 were answered on 2026-12-04 ([results](./data-sources.md#results-2026-12-04)).

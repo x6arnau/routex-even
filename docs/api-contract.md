@@ -1,6 +1,6 @@
 # Routex – Worker API contract
 
-Status: **Draft v0.1 — 2026-12-04**
+Status: **v1.0 — 2026-12-05** (implemented in `server/`; types in `shared/types.ts`)
 
 This file is the source of truth for the HTTP API between the Routex client (phone WebView + glasses HUD) and the Routex Cloudflare Worker, and for the normalized types in `shared/types.ts`. **Implemented so far (slices 3–5, 2026-12-04):** `/v1/health`, `/v1/plan` (TMB Planner → Transitous fallback, slice 5), `/v1/walk` (Valhalla → OSRM foot, slice 5), `/v1/realtime/*` (slice 4), `/v1/stations/:stationId/exits` and `/transfers` (`server/`), and the client in `src/data/worker-client.ts`. The other routes answer `404 NOT_FOUND` until their slice lands.
 
@@ -1484,7 +1484,7 @@ Matching fallback when an id cannot be mapped (e.g. a new station): match by nor
 | `TransferInfo` shape | [§3](#3-types-sharedtypests) | The brief named the type without fields |
 | `shared/polyline.ts` | planned layout | One encoder for client and Worker |
 | `server/data/{stations,fgc-patterns,transfers,osm-exits}.json` | Worker | Station index, FGC stop-sequence patterns, curated transfers, FGC exits from OSM (ODbL); see [§9](#9-station-identifier-mapping) |
-| `BUILD` Worker var | `/v1/health` `data.build` | Which Worker build answers (`dev` locally) |
+| `BUILD` Worker var | `/v1/health` `data.build` | Which Worker build answers: `dev` locally; `<app.json version>+<git short SHA>` (`.dirty` suffix with uncommitted changes) when deployed with `npm run deploy:worker` |
 
 **Main assumptions** (each is also marked inline):
 
@@ -1505,9 +1505,9 @@ Numbering as in [data-sources](./data-sources.md#open-checks).
 
 | # | Check | What changes here if the answer differs |
 |---|---|---|
-| 1 | TMB Planner returns FGC legs? WALK legs carry OTP `steps`? Leg/geometry field names? | `TMB_PLANNER_HAS_FGC`; whether plan WALK legs carry `steps` (client skips `/walk`); [§4.4](#44-upstream-tmb-planner) mapping and polyline precision |
-| 2 | `accessos` / `fisics` contents; can they be matched to planner station ids? | [§9](#9-station-identifier-mapping) mapping table; `StationExit` mapping in [§7.1](#71-get-v1stationsstationidexits); maybe the GTFS-entrances source instead |
-| 3 | Which lines iMetro covers (L9/L10) | How many stations fall back to the itinerary schedule in [§6.1](#61-get-v1realtimemetrostationcode-tmb-imetro); whether a scheduled-times source is needed later |
+| 1 | TMB Planner returns FGC legs? WALK legs carry OTP `steps`? Leg/geometry field names? | **Answered 2026-12-04:** FGC legs with `mode=SUBWAY,WALK` and OTP `steps`, so the §4.6 FGC merge (and its `TMB_PLANNER_HAS_FGC` switch) was never implemented; [§4.4](#44-upstream-tmb-planner) mapping as recorded |
+| 2 | `accessos` / `fisics` contents; can they be matched to planner station ids? | **Answered 2026-12-04:** matched by station code + access name ([§9](#9-station-identifier-mapping), [§7.1](#71-get-v1stationsstationidexits)) |
+| 3 | Which lines iMetro covers (L9/L10) | **Answered 2026-12-04:** no L9/L10 trains, so those lines use the itinerary schedule ([§6.1](#61-get-v1realtimemetrostationcode-tmb-imetro)); a scheduled-times source may come later |
 | 4 | TMB metro alerts in the ATM GTFS-RT feed? | `/alerts` coverage for TMB lines; maybe another source. **Yes** (2026-12-04 / 05): implemented in slice 10 (§8.1) |
 | 5 | FGC GTFS-RT line coverage; PHP prefix persists? | FGC sanitizer kept or removed; lines without RT fall back to the itinerary schedule. **2026-12-04:** both FGC networks, no `route_id` (§6.2 inference: stop sequence + trip-id key, 100 % of L-line trips attributed in three snapshots); prefix seen at 13:33, absent at ~20:50, 21:04, 21:10, 22:05: sanitizer kept |
-| 6, 7 | Location while locked; `AppLocation.heading` | No contract change (client only) |
+| 6, 7 | Location while locked; `AppLocation.heading` | No contract change (client only); hardware checks in [beta-checklist.md](./beta-checklist.md) |

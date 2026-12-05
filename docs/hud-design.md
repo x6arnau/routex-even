@@ -1,6 +1,6 @@
 # Routex: HUD design
 
-> Status: **Draft v0.1, 2026-12-04**. Slice 1 implements every screen below as a pure builder (`src/glasses/screens/*`, typed view models in `src/glasses/types.ts`); the gallery (`npm run screens`) captures them in the simulator. Engine wiring comes in later slices.
+> Status: **v1.0, 2026-12-05**. Every screen below is implemented as a pure builder (`src/glasses/screens/*`, typed view models in `src/glasses/types.ts`) driven by the engine (`src/glasses/view.ts`). `npm run screens` captures the whole gallery in the simulator; `npm run screens -- --lang en,es --out docs/screenshots --flatten` writes the README set ([screenshots](./screenshots/), shown in the [README](../README.md#screens)).
 
 This document specifies everything Routex draws on the Even Realities G2 glasses: layout grid, typography, glyphs, copy, the twelve screens (S1–S12), gestures, the contextual menu, alerts, the image budget and the text-only fallback. v1 covers **walking + metro** (TMB L1–L5, L9–L11 and FGC L6, L7, L8, L12) in Catalunya.
 

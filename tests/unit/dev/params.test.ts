@@ -10,6 +10,12 @@ describe('dev URL params', () => {
     expect(p.images).toBe('on');
   });
 
+  it('parses the README gallery subset (items=, slice 11)', () => {
+    expect(parseDevParams('gallery=1&items=home:default, walk:far,,menu').galleryIds).toEqual(['home:default', 'walk:far', 'menu']);
+    expect(parseDevParams('gallery=1&items=').galleryIds).toBeUndefined();
+    expect(parseDevParams('gallery=1').galleryIds).toBeUndefined();
+  });
+
   it('parses a full simulator scenario URL', () => {
     const p = parseDevParams('?now=2026-12-04T18:05:00%2B01:00&speed=0&mockGps=route&scenario=espanya-sagrada&lang=es&gpsGap=120-180&fail=plan:UPSTREAM_ERROR&imageHealth=ignore');
     expect(p.now).toBe(Date.parse('2026-12-04T17:05:00Z'));

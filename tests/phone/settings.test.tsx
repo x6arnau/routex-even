@@ -143,4 +143,23 @@ describe('phone Settings', () => {
     expect(h.location()).toBe('/licences');
     expect(screen.getByRole('heading', { level: 1, name: 'Licences' })).toBeTruthy();
   });
+
+  it('dev build: shows the dev server line and the dev panel', async () => {
+    renderScreen(<SettingsScreen />, '/settings');
+    expect(screen.getByText(/Routex server: local dev proxy/)).toBeTruthy();
+    expect(await screen.findByTestId('dev-panel')).toBeTruthy();
+  });
+
+  it('storeShot screenshot mode (dev only): no dev server line and no dev panel', async () => {
+    document.documentElement.dataset.routexStoreShot = '1';
+    try {
+      renderScreen(<SettingsScreen />, '/settings');
+      await settle();
+      expect(screen.getByRole('link', { name: /Licences and data sources/ })).toBeTruthy();
+      expect(screen.queryByText(/Routex server/)).toBeNull();
+      expect(screen.queryByTestId('dev-panel')).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.routexStoreShot;
+    }
+  });
 });

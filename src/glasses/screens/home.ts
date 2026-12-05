@@ -78,6 +78,11 @@ export function VARIANTS(): ScreenVariant<HomeView>[] {
       title: 'S1 Home: offline, no GPS',
       view: { screen: 'home', now: T0, items: IDLE_ITEMS, info: { metroAlerts: 0, gpsAccuracyM: null, offline: true } },
     },
+    {
+      name: 'ended',
+      title: 'S1 Home: route ended',
+      view: { screen: 'home', now: madrid(18, 52), items: IDLE_ITEMS, info: { metroAlerts: 0, gpsAccuracyM: 8, ended: true } },
+    },
   ];
 }
 

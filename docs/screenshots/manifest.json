@@ -1,0 +1,570 @@
+{
+  "simulator": "0.9.5",
+  "note": "Even Hub simulator, mocked data and GPS",
+  "langs": [
+    "en",
+    "es"
+  ],
+  "screens": [
+    {
+      "n": 1,
+      "id": "boot",
+      "screen": "system",
+      "variant": "boot",
+      "title": {
+        "en": "S12 Start-up",
+        "es": "S12 Arranque"
+      },
+      "description": {
+        "en": "Splash with the data sources while GPS and the network start.",
+        "es": "Presentación con las fuentes de datos mientras arrancan el GPS y la red."
+      },
+      "file": "01-boot.png"
+    },
+    {
+      "n": 2,
+      "id": "first-run",
+      "screen": "system",
+      "variant": "firstRun",
+      "title": {
+        "en": "S12 First run",
+        "es": "S12 Primer uso"
+      },
+      "description": {
+        "en": "Nothing saved yet: open Routex on the phone to save Home.",
+        "es": "Aún no hay nada guardado: abre Routex en el móvil para guardar Casa."
+      },
+      "file": "02-first-run.png"
+    },
+    {
+      "n": 3,
+      "id": "resuming",
+      "screen": "system",
+      "variant": "resuming",
+      "title": {
+        "en": "S12 Resuming a route",
+        "es": "S12 Reanudando la ruta"
+      },
+      "description": {
+        "en": "After a restart, the saved journey picks up where it should be now.",
+        "es": "Tras un reinicio, el viaje guardado sigue donde debería estar ahora."
+      },
+      "file": "03-resuming.png"
+    },
+    {
+      "n": 4,
+      "id": "home",
+      "screen": "home",
+      "variant": "default",
+      "title": {
+        "en": "S1 Home",
+        "es": "S1 Inicio"
+      },
+      "description": {
+        "en": "Root page: saved places, recents, search on the phone; metro and GPS status.",
+        "es": "Página raíz: sitios guardados, recientes, buscar en el móvil; estado del metro y del GPS."
+      },
+      "file": "04-home.png"
+    },
+    {
+      "n": 5,
+      "id": "home-active",
+      "screen": "home",
+      "variant": "active",
+      "title": {
+        "en": "S1 Home: journey running",
+        "es": "S1 Inicio: viaje en curso"
+      },
+      "description": {
+        "en": "Double-tap during a trip comes here; the journey keeps running.",
+        "es": "Un doble toque durante el viaje vuelve aquí; el viaje sigue en marcha."
+      },
+      "file": "05-home-active.png"
+    },
+    {
+      "n": 6,
+      "id": "home-ended",
+      "screen": "home",
+      "variant": "ended",
+      "title": {
+        "en": "S1 Home: route ended",
+        "es": "S1 Inicio: ruta terminada"
+      },
+      "description": {
+        "en": "A saved journey too old to resume is dropped.",
+        "es": "Un viaje guardado demasiado antiguo para reanudarlo se descarta."
+      },
+      "file": "06-home-ended.png"
+    },
+    {
+      "n": 7,
+      "id": "destinations",
+      "screen": "destinations",
+      "variant": "saved",
+      "title": {
+        "en": "S2 Destinations",
+        "es": "S2 Destinos"
+      },
+      "description": {
+        "en": "Home, Work and favourites with their distance.",
+        "es": "Casa, Trabajo y favoritos con su distancia."
+      },
+      "file": "07-destinations.png"
+    },
+    {
+      "n": 8,
+      "id": "routes-loading",
+      "screen": "routeOptions",
+      "variant": "loading",
+      "title": {
+        "en": "S3 Route options: loading",
+        "es": "S3 Opciones de ruta: cargando"
+      },
+      "description": {
+        "en": "Planning the trip.",
+        "es": "Planificando el viaje."
+      },
+      "file": "08-routes-loading.png"
+    },
+    {
+      "n": 9,
+      "id": "routes",
+      "screen": "routeOptions",
+      "variant": "options",
+      "title": {
+        "en": "S3 Route options",
+        "es": "S3 Opciones de ruta"
+      },
+      "description": {
+        "en": "Up to 3 walk + metro itineraries; `[!]` flags a line with a service alert.",
+        "es": "Hasta 3 itinerarios a pie + metro; `[!]` marca una línea con aviso de servicio."
+      },
+      "file": "09-routes.png"
+    },
+    {
+      "n": 10,
+      "id": "replan",
+      "screen": "routeOptions",
+      "variant": "replanAlert",
+      "title": {
+        "en": "S3 Re-plan",
+        "es": "S3 Recalcular"
+      },
+      "description": {
+        "en": "Other routes from where you are when a line ahead is suspended.",
+        "es": "Otras rutas desde donde estás cuando una línea por delante está suspendida."
+      },
+      "file": "10-replan.png"
+    },
+    {
+      "n": 11,
+      "id": "walk",
+      "screen": "walk",
+      "variant": "far",
+      "title": {
+        "en": "S4 Walk",
+        "es": "S4 A pie"
+      },
+      "description": {
+        "en": "Turn arrow, distance and street, with the heading-up minimap.",
+        "es": "Flecha de giro, distancia y calle, con el minimapa orientado a la marcha."
+      },
+      "file": "11-walk.png"
+    },
+    {
+      "n": 12,
+      "id": "walk-near",
+      "screen": "walk",
+      "variant": "near",
+      "title": {
+        "en": "S4 Walk: near the turn",
+        "es": "S4 A pie: cerca del giro"
+      },
+      "description": {
+        "en": "The full instruction replaces the next-turn card at 50 m.",
+        "es": "La instrucción completa sustituye a la tarjeta del siguiente giro a 50 m."
+      },
+      "file": "12-walk-near.png"
+    },
+    {
+      "n": 13,
+      "id": "walk-rerouting",
+      "screen": "walk",
+      "variant": "rerouting",
+      "title": {
+        "en": "S4 Walk: rerouting",
+        "es": "S4 A pie: recalculando"
+      },
+      "description": {
+        "en": "Off the route: the arrow points straight at the target while a new path loads.",
+        "es": "Fuera de la ruta: la flecha apunta al destino mientras llega el nuevo camino."
+      },
+      "file": "13-walk-rerouting.png"
+    },
+    {
+      "n": 14,
+      "id": "walk-turn-around",
+      "screen": "walk",
+      "variant": "turnAround",
+      "title": {
+        "en": "S4 Walk: turn around",
+        "es": "S4 A pie: da la vuelta"
+      },
+      "description": {
+        "en": "Walking the wrong way along the route.",
+        "es": "Caminando en sentido contrario por la ruta."
+      },
+      "file": "14-walk-turn-around.png"
+    },
+    {
+      "n": 15,
+      "id": "walk-text",
+      "screen": "walk",
+      "variant": "text",
+      "title": {
+        "en": "S4t Walk: text only",
+        "es": "S4t A pie: solo texto"
+      },
+      "description": {
+        "en": "The layout used when image sends fail (no arrow or minimap images).",
+        "es": "El diseño que se usa cuando fallan los envíos de imágenes (sin flecha ni minimapa)."
+      },
+      "file": "15-walk-text.png"
+    },
+    {
+      "n": 16,
+      "id": "overview",
+      "screen": "overview",
+      "variant": "map",
+      "title": {
+        "en": "S5 Overview",
+        "es": "S5 Vista general"
+      },
+      "description": {
+        "en": "Click on S4: north-up map of the whole trip with the ETA.",
+        "es": "Clic en S4: mapa con el norte arriba de todo el viaje, con la llegada."
+      },
+      "file": "16-overview.png"
+    },
+    {
+      "n": 17,
+      "id": "overview-zoom1",
+      "screen": "overview",
+      "variant": "zoom1",
+      "title": {
+        "en": "S5 Overview: zoomed in",
+        "es": "S5 Vista general: ampliada"
+      },
+      "description": {
+        "en": "Swipe to zoom (three levels).",
+        "es": "Desliza para ampliar (tres niveles)."
+      },
+      "file": "17-overview-zoom1.png"
+    },
+    {
+      "n": 18,
+      "id": "overview-text",
+      "screen": "overview",
+      "variant": "text",
+      "title": {
+        "en": "S5t Overview: text only",
+        "es": "S5t Vista general: solo texto"
+      },
+      "description": {
+        "en": "The trip as a list of legs when images are off.",
+        "es": "El viaje como lista de tramos cuando no hay imágenes."
+      },
+      "file": "18-overview-text.png"
+    },
+    {
+      "n": 19,
+      "id": "approach",
+      "screen": "approach",
+      "variant": "ok",
+      "title": {
+        "en": "S6 Approach",
+        "es": "S6 Llegando a la estación"
+      },
+      "description": {
+        "en": "The entrance to use and the next trains, about 300 m before the station.",
+        "es": "El acceso que debes usar y los próximos trenes, unos 300 m antes de la estación."
+      },
+      "file": "19-approach.png"
+    },
+    {
+      "n": 20,
+      "id": "approach-only-just",
+      "screen": "approach",
+      "variant": "onlyJust",
+      "title": {
+        "en": "S6 Approach: only just",
+        "es": "S6 Llegando: muy justo"
+      },
+      "description": {
+        "en": "You will barely make the train.",
+        "es": "Llegarás al tren por muy poco."
+      },
+      "file": "20-approach-only-just.png"
+    },
+    {
+      "n": 21,
+      "id": "platform",
+      "screen": "platform",
+      "variant": "realtime",
+      "title": {
+        "en": "S7 Platform",
+        "es": "S7 Andén"
+      },
+      "description": {
+        "en": "Line and direction, live countdown, stops to ride.",
+        "es": "Línea y dirección, cuenta atrás en tiempo real, paradas del trayecto."
+      },
+      "file": "21-platform.png"
+    },
+    {
+      "n": 22,
+      "id": "on-board",
+      "screen": "onBoard",
+      "variant": "normal",
+      "title": {
+        "en": "S8 On board",
+        "es": "S8 En el tren"
+      },
+      "description": {
+        "en": "Next stop, stops remaining and a progress bar.",
+        "es": "Próxima parada, paradas restantes y barra de progreso."
+      },
+      "file": "22-on-board.png"
+    },
+    {
+      "n": 23,
+      "id": "get-off",
+      "screen": "onBoard",
+      "variant": "getOff",
+      "title": {
+        "en": "S8 Get off at the next stop",
+        "es": "S8 Bájate en la próxima"
+      },
+      "description": {
+        "en": "The P1 alert at the stop before yours.",
+        "es": "El aviso P1 en la parada anterior a la tuya."
+      },
+      "file": "23-get-off.png"
+    },
+    {
+      "n": 24,
+      "id": "on-board-assumed",
+      "screen": "onBoard",
+      "variant": "assumed",
+      "title": {
+        "en": "S8 On board: boarding assumed",
+        "es": "S8 En el tren: subida supuesta"
+      },
+      "description": {
+        "en": "Underground, boarding is inferred from the timetable; the menu undoes it.",
+        "es": "Bajo tierra, la subida se deduce del horario; el menú la deshace."
+      },
+      "file": "24-on-board-assumed.png"
+    },
+    {
+      "n": 25,
+      "id": "transfer",
+      "screen": "transfer",
+      "variant": "default",
+      "title": {
+        "en": "S9 Transfer",
+        "es": "S9 Transbordo"
+      },
+      "description": {
+        "en": "Which line and direction to change to, with the next trains.",
+        "es": "A qué línea y dirección cambiar, con los próximos trenes."
+      },
+      "file": "25-transfer.png"
+    },
+    {
+      "n": 26,
+      "id": "exit",
+      "screen": "exit",
+      "variant": "default",
+      "title": {
+        "en": "S10 Exit",
+        "es": "S10 Salida"
+      },
+      "description": {
+        "en": "The exit to leave by and the first turn outside.",
+        "es": "La salida que debes tomar y el primer giro fuera."
+      },
+      "file": "26-exit.png"
+    },
+    {
+      "n": 27,
+      "id": "exit-lift",
+      "screen": "exit",
+      "variant": "lift",
+      "title": {
+        "en": "S10 Exit: lift alternative",
+        "es": "S10 Salida: alternativa con ascensor"
+      },
+      "description": {
+        "en": "A lift exit nearby, and how much longer it is.",
+        "es": "Una salida con ascensor cerca, y cuánto más larga es."
+      },
+      "file": "27-exit-lift.png"
+    },
+    {
+      "n": 28,
+      "id": "arrived",
+      "screen": "arrived",
+      "variant": "default",
+      "title": {
+        "en": "S11 Arrived",
+        "es": "S11 Has llegado"
+      },
+      "description": {
+        "en": "Trip summary.",
+        "es": "Resumen del viaje."
+      },
+      "file": "28-arrived.png"
+    },
+    {
+      "n": 29,
+      "id": "alert-banner",
+      "screen": "walk",
+      "variant": "alertBanner",
+      "title": {
+        "en": "P2 Service alert banner",
+        "es": "P2 Aviso de servicio"
+      },
+      "description": {
+        "en": "A disruption on a line ahead, shown once during the trip; the alert text comes in your language when the operator publishes it.",
+        "es": "Una incidencia en una línea por delante, mostrada una vez durante el viaje; el texto del aviso llega en tu idioma cuando el operador lo publica."
+      },
+      "file": "29-alert-banner.png"
+    },
+    {
+      "n": 30,
+      "id": "menu",
+      "screen": "menu",
+      "variant": "overlay",
+      "title": {
+        "en": "Navigation menu",
+        "es": "Menú de navegación"
+      },
+      "description": {
+        "en": "The system contextual menu: Overview, Reroute, Next train, Alerts, End route.",
+        "es": "El menú contextual del sistema: Vista general, Recalcular, Siguiente tren, Avisos, Terminar ruta."
+      },
+      "file": "30-menu.png"
+    },
+    {
+      "n": 31,
+      "id": "alert-detail",
+      "screen": "system",
+      "variant": "alertDetail",
+      "title": {
+        "en": "S12 Alert detail",
+        "es": "S12 Detalle del aviso"
+      },
+      "description": {
+        "en": "Menu → Alerts: the full text of each alert on your lines.",
+        "es": "Menú → Avisos: el texto completo de cada aviso de tus líneas."
+      },
+      "file": "31-alert-detail.png"
+    },
+    {
+      "n": 32,
+      "id": "gps-wait",
+      "screen": "system",
+      "variant": "gpsWait",
+      "title": {
+        "en": "S12 Waiting for GPS",
+        "es": "S12 Esperando al GPS"
+      },
+      "description": {
+        "en": "No position fix yet.",
+        "es": "Aún no hay posición."
+      },
+      "file": "32-gps-wait.png"
+    },
+    {
+      "n": 33,
+      "id": "offline",
+      "screen": "system",
+      "variant": "offline",
+      "title": {
+        "en": "S12 Offline",
+        "es": "S12 Sin conexión"
+      },
+      "description": {
+        "en": "No network: planning needs internet; click to retry.",
+        "es": "Sin red: planificar necesita internet; clic para reintentar."
+      },
+      "file": "33-offline.png"
+    },
+    {
+      "n": 34,
+      "id": "error",
+      "screen": "system",
+      "variant": "error",
+      "title": {
+        "en": "S12 Error",
+        "es": "S12 Error"
+      },
+      "description": {
+        "en": "A data source failed; click to retry.",
+        "es": "Ha fallado una fuente de datos; haz clic para reintentar."
+      },
+      "file": "34-error.png"
+    }
+  ],
+  "phone": [
+    {
+      "id": "phone-search",
+      "title": {
+        "en": "Search",
+        "es": "Buscar"
+      },
+      "description": {
+        "en": "ICGC addresses and stations plus OpenStreetMap places, nearest first.",
+        "es": "Direcciones y estaciones del ICGC más lugares de OpenStreetMap, los más cercanos primero."
+      },
+      "file": "phone-search.png"
+    },
+    {
+      "id": "phone-route",
+      "title": {
+        "en": "Route preview",
+        "es": "Vista previa de la ruta"
+      },
+      "description": {
+        "en": "The options the glasses found; Start on glasses.",
+        "es": "Las opciones que han encontrado las gafas; Empezar en las gafas."
+      },
+      "file": "phone-route.png"
+    },
+    {
+      "id": "phone-places",
+      "title": {
+        "en": "Places",
+        "es": "Lugares"
+      },
+      "description": {
+        "en": "Home, Work, favourites and recents, the same lists the glasses show.",
+        "es": "Casa, Trabajo, favoritos y recientes, las mismas listas que muestran las gafas."
+      },
+      "file": "phone-places.png"
+    },
+    {
+      "id": "phone-settings",
+      "title": {
+        "en": "Settings",
+        "es": "Ajustes"
+      },
+      "description": {
+        "en": "Language, prefer lifts, phone compass, licences.",
+        "es": "Idioma, preferir ascensores, brújula del móvil, licencias."
+      },
+      "file": "phone-settings.png"
+    }
+  ]
+}
