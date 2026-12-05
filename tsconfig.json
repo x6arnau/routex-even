@@ -28,6 +28,7 @@
     "src",
     "shared",
     "tests/unit",
+    "tests/phone",
     "tests/hud",
     "scripts",
     "vite.config.ts",
