@@ -177,6 +177,8 @@ export const DEFAULT_CONFIG = {
   RESUME_MAX_AGE_H: 4,
   RESUME_GRACE_S: 3600,
   RESTORE_WAIT_S: 10,
+  /** §18.3 a restored ride whose estimated arrival is more than this in the past is over (→ S9/S10, asked). */
+  RESUME_RIDE_OVER_S: 300,
   /** Options kept from a /plan answer (READY). */
   MAX_OPTIONS: 3,
 };
