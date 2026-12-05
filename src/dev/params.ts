@@ -18,6 +18,10 @@ export interface DevParams {
   gpsGap?: [number, number];
   headingOff: boolean;
   offroute?: number;
+  /** Mock GPS route mode: metres the offroute excursion stays 40 m off (default 40; offroute-fail uses 200). */
+  offrouteHold?: number;
+  /** Mock GPS route mode: turn around after N metres of the first walk leg (turn-around scenario). */
+  reverse?: number;
   /** Mock GPS route-mode walking speed (m/s), e.g. 0.6 for a slow walker (approach-tight). */
   walkSpeed?: number;
   seed: number;
@@ -81,6 +85,8 @@ export function parseDevParams(search: string): DevParams {
     gpsGap: gapRaw ? [Number(gapRaw[1]), Number(gapRaw[2])] : undefined,
     headingOff: q.get('heading') === 'off',
     offroute: num(q.get('offroute')),
+    offrouteHold: num(q.get('offrouteHold')),
+    reverse: num(q.get('reverse')),
     walkSpeed: num(q.get('walkSpeed')),
     seed: num(q.get('seed')) ?? 1,
     fixtures: q.get('fixtures') === 'off' ? 'off' : q.get('fixtures') === 'client' || scenario ? 'client' : 'off',

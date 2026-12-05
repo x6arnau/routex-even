@@ -6,6 +6,7 @@ import { realtimeScenarios } from './realtime';
 import { recordedScenarios } from './recorded';
 import { rootExit } from './root-exit';
 import { smoke } from './smoke';
+import { walkGuidanceScenarios } from './walk-guidance';
 
 export const scenarios: Record<string, Scenario> = {
   [smoke.id]: smoke,
@@ -15,4 +16,5 @@ export const scenarios: Record<string, Scenario> = {
   ...Object.fromEntries(checkpointScenarios.map((s) => [s.id, s])),
   ...Object.fromEntries(recordedScenarios.map((s) => [s.id, s])),
   ...Object.fromEntries(realtimeScenarios.map((s) => [s.id, s])),
+  ...Object.fromEntries(walkGuidanceScenarios.map((s) => [s.id, s])),
 };
