@@ -32,6 +32,10 @@ Autoritat del Transport Metropolità (ATM) / T-mobilitat
 Institut Cartogràfic i Geològic de Catalunya (ICGC)
   Geocoder (https://eines.icgc.cat) and ContextMaps vector tiles. Licence: CC BY 4.0 for
   Catalonia; tiles include © OpenMapTiles © OpenStreetMap contributors (ODbL) outside it.
+  tests/fixtures/icgc/autocompletar-sagrada-familia.json is an unmodified geocoder answer
+  (recorded 2026-12-05) used by the tests and the dev fixture geocoder. Credit shown on the
+  phone Licences screen: "Search: Institut Cartogràfic i Geològic de Catalunya (ICGC)
+  Geocoder, CC BY 4.0."
 
 OpenStreetMap
   © OpenStreetMap contributors. Data available under the Open Database Licence (ODbL 1.0),
@@ -52,6 +56,8 @@ Online services used with their usage policies (no data redistributed):
   FOSSGIS e.V. routing servers, Valhalla and OSRM (https://routing.openstreetmap.de/about.html;
     about 1 request per second, no heavy use, identify the application, attribution required).
   Photon by komoot (https://photon.komoot.io; fair use, data © OpenStreetMap contributors).
+    tests/fixtures/photon/search-sagrada-familia.json is an unmodified Photon answer (ODbL,
+    recorded 2026-12-05) used by the tests and the dev fixture geocoder.
   Requests to these services identify Routex with the User-Agent
   "Routex/0.1 (+https://github.com/x6arnau/routex-even)" and carry no personal contact data.
 

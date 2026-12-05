@@ -32,6 +32,7 @@ All example data in mockups (times, stations, exits, streets) is illustrative.
 14. [Copy table (ES / EN)](#14-copy-table-es--en)
 15. [Validate on hardware](#15-validate-on-hardware)
 16. [Assumptions](#16-assumptions)
+17. [Phone UI companion](#17-phone-ui-companion)
 
 ---
 
@@ -375,7 +376,7 @@ flowchart TD
 
 Solid arrows are forward transitions (gesture or engine event); dotted arrows are back, undo and menu paths. Notes:
 
-- S3 (and the S3 loading card) double-tap returns to S1 instead of S2 when the destination came from the phone search.
+- S3 (and the S3 loading card) double-tap returns to S1 instead of S2 when the destination came from the phone search (implemented in slice 8: `RoutexApp` remembers that the plan came from the phone).
 - `NAV` stands for whichever of S4–S10 matches the current engine state. Double-tap from it goes to S1 **without ending the journey**; S1 then offers `▶ Continuar`.
 - Only S1, the boot card and the first-run card are root pages. Nothing else ever calls `shutDownPageContainer`.
 - An out-of-station change (TMB ↔ FGC, or any change with a street walk) is not S9: it flows S10 → S4 → S6 like any walk to a station.
@@ -1728,3 +1729,23 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 - **Spanish only for ES copy.** Catalan HUD copy is not in v1 (`supported_languages` is `es`, `en`); names stay Catalan.
 - **Example data** in mockups (exits, times, streets, alerts) is illustrative, not real TMB data.
 - **`zOrderIndex` values start at 1**; whether 0 is accepted was not checked.
+
+---
+
+## 17. Phone UI companion
+
+The phone UI (slice 8, [architecture §2.1](./architecture.md#21-phone-ui-react--even-toolkit--implemented-in-slice-8)) is optional: the HUD never waits for it, and every phone action ends in the same HUD flow a gesture would produce. Phone copy lives in `src/i18n/phone.ts` (not in §14: the phone may use `…`, `«»`, `›`); it follows the same language setting as the HUD.
+
+| Phone action | HUD result |
+|---|---|
+| Search → pick a result (or tap a place in Places / Search) | Leaves the boot / first-run card or S1–S2 without a frame of its own; then S12 `gpsWait` (if no fresh fix within 1 s) or the S3 loading card → S3 options. The pick is added to recents. Double-tap on S3 returns to S1, and so does a double-tap on `gpsWait` (a phone pick has no S2 to return to); a later HUD pick from S2 returns to S2 again |
+| Route → choose an option → **Start on glasses** | The same as a click on that S3 row: `routeChosen` with the lift preference → S4 (or S6 within 300 m of the entrance) |
+| Route → Cancel (PLANNING / READY, or while the HUD waits for a fix) | The S3 double-tap: S1. While waiting for a fix the pending destination is dropped without planning (the `gpsWait` card, if shown, closes) |
+| Route → End route (confirmed on the phone) | Menu item 5 "End route" without the S12 confirmation card (the phone already confirmed): S1, saved journey cleared |
+| A pick while a route runs on the glasses | Refused on the phone ("End it first in Route"); the HUD does not change |
+| Places: set / remove Home, Work, favourites, recents | S1 / S2 are rebuilt at once if shown; otherwise the next time they are built. The first saved place replaces the S12 `firstRun` card with S1 at once (first run is shown only until a place exists) |
+| Settings: language | The HUD re-renders the current screen in the new language at once (`lang=` log) |
+| Settings: prefer lifts | Read at the next `routeChosen` (S6 / S10 door choice) |
+| Settings: phone compass | Compass readings feed the heading only while it is on (S4 minimap and arrow, navigation-engine §6). On iOS the motion permission does not survive a WebView restart: if the setting is on but no reading arrives within 3 s of starting, Settings shows "Re-enable compass", whose tap asks again (refused → the setting goes off) |
+
+Phone screens (Search, Places, Route, Settings, Licences) use the even-toolkit light theme with two contrast overrides (secondary text `#5f5f5f`, red `#c4271d`, ≥ 4.5:1), one `h1` per screen that takes focus on navigation, live status text for search and planning, labelled switches, and radio groups (language, route options) with the ARIA keyboard pattern: one tab stop on the checked radio, arrow keys / Home / End move the selection and the focus. A language switch re-translates the page without moving focus. Simulator screenshots: `tests/hud/out/phone-*/<lang>/NN-web-*.png` ([testing §4.3](./testing.md#43-scenarios)).

@@ -267,6 +267,7 @@ Heading-source priority, evaluated on every location update:
   - ICGC `autocompletar` with `focus.point` from the last fix, debounced. Stale responses are dropped.
   - In parallel, Photon through the Worker (`/geocode/poi`, with the Catalunya bbox `0.15,40.5,3.35,42.9`, `lang=default`, cached 24 h).
   - The two result lists are merged and deduplicated.
+  - *Implemented (slice 8):* ICGC focus rounded to 3 decimals, Photon bias to 0.01°; either source alone is enough (ICGC down → the Photon list with a "some results may be missing" note); ranking: every typed word matched, then 1 km distance buckets, then stations / landmarks / places / addresses / other POIs; ≤ 8 results ([data-sources](./data-sources.md#photon)). The phone UI talks to the glasses runtime through an in-page bus, never the SDK ([architecture §2.1](./architecture.md#21-phone-ui-react--even-toolkit--implemented-in-slice-8)).
 - **Reverse geocoding:** ICGC `invers`.
 - **Nominatim:** only a one-shot fallback through the Worker at 1 req/s or less. Never for autocomplete.
 - **Tiles:**

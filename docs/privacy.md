@@ -35,7 +35,7 @@ Routex is developed by **[developer name]**, [city, country]. Contact: **[contac
 | Saved places (Home, Work, up to 8 favourites) | When you save them | Pick a destination from the glasses | Only on your phone (app storage) |
 | Recent destinations (last 10) | When you start a route | Pick a recent destination quickly | Only on your phone |
 | Active journey (chosen route, progress, time started, your last known position) | During a route | Resume your trip if the phone closes the app in the background | Only on your phone; deleted when you arrive or end the route, and discarded when it was last updated more than 4 hours ago or the trip is over |
-| Settings (language, preferences) | When you change them | Remember your choices | Only on your phone |
+| Settings (language, lift preference, phone compass on/off) | When you change them | Remember your choices | Only on your phone |
 | Phone compass direction (optional) | Only if you turn it on in the app | Point the direction arrow when you are walking slowly or standing still | Used on your phone only; never sent anywhere |
 | Map tiles | While a map is shown | Draw the small map and overview | May be cached on your phone to save data |
 
@@ -56,14 +56,14 @@ Most requests go through a small server we run on **Cloudflare Workers** (`[rout
 | ATM / T-mobilitat open data | Autoritat del Transport Metropolità | Nothing about you: the server downloads the full feed | Service alerts |
 | Transitous | Transitous community project | Start and end coordinates and travel time | Backup route planner |
 | Valhalla and OSRM (FOSSGIS servers) | FOSSGIS e.V. | Start and end coordinates of a walking section | Walking directions |
-| Photon | komoot | Search text and an approximate location to rank nearby results | Points of interest (e.g. a museum or hospital) |
+| Photon | komoot | Search text and an approximate location (rounded to about 1 km) to rank nearby results | Points of interest (e.g. a museum or hospital) |
 | Nominatim | OpenStreetMap Foundation | Search text (only when you submit a search and the other services find nothing) | Search fallback |
 
 ### 4.2 Directly from your phone
 
 | Service | Operator | What is sent | Purpose |
 |---|---|---|---|
-| ICGC geocoder (`eines.icgc.cat`) | Institut Cartogràfic i Geològic de Catalunya | Search text and an approximate location to rank nearby results; for "what is here" lookups, the coordinates | Address search |
+| ICGC geocoder (`eines.icgc.cat`) | Institut Cartogràfic i Geològic de Catalunya | Search text and an approximate location (rounded to about 100 m) to rank nearby results | Address search |
 | ICGC map tiles (`geoserveis.icgc.cat`) | Institut Cartogràfic i Geològic de Catalunya | Which map tiles are needed (this reveals the area being shown) | Map drawing |
 | OpenFreeMap (`tiles.openfreemap.org`) | OpenFreeMap | Which map tiles are needed (backup) | Map drawing |
 
@@ -136,9 +136,9 @@ Commitments the implementation must honour for the text above to be true:
 - [ ] No analytics, crash-reporting or ad SDKs in the phone UI or the HUD.
 - [ ] The Worker adds no user identifier, cookie or fingerprint to cache keys or upstream requests; cache keys contain only request parameters, hashed with SHA-256 (`server/lib/cache.ts`). Rate-limit counters use the IP only in memory for 60 s.
 - [ ] Worker logs (`[observability] enabled = true` in `wrangler.toml`) do not record full coordinates or query text. Done in slice 3: the Worker's own log line carries only the route template, provider status/latency, cache status and fixed notes (`server/lib/log.ts`), and `redact_query_string = true` keeps the query string (with `from`/`to`) out of Cloudflare's invocation logs and traces. Still to do: fill in `[N]` days from the Cloudflare plan's actual log retention before publishing.
-- [ ] "Approximate location" for ICGC `focus.point` and Photon ranking is actually rounded (proposal: 3 decimals, ~100 m) – or change the wording.
+- [x] "Approximate location" is rounded on the device before it is sent (slice 8): ICGC `focus.point` to 3 decimals (~100 m, `src/data/geocode-icgc.ts` `roundIcgcFocus`), the Worker / Photon bias to 0.01° (~1 km, `src/data/worker-client.ts` `poi`; the Worker re-rounds for its cache key). The phone gets only the 3-decimal bias from the glasses runtime (`runtime/phone-link.ts` `searchBias`). ICGC `invers` ("what is here", precise coordinates) is implemented but unused; if a screen starts using it, add it back to section 4.2.
 - [ ] Location updates start only on the glasses navigation flow and stop when the route ends or the app closes (`stopAppLocationUpdates`).
-- [ ] The phone compass is opt-in (user tap) and its readings never leave the device.
+- [x] The phone compass is opt-in (user tap; iOS motion permission requested in that tap; after a restart iOS needs that tap again, so Settings offers "Re-enable compass" instead of listening silently) and its readings never leave the device or reach the logs (slice 8: `src/location/compass.ts`, `runtime/phone-link.ts`; the listener runs only while the setting is on).
 - [ ] Active journey in `localStorage` is cleared on arrival / end route and ignored after 4 h.
 - [ ] Dev-only features (mock GPS, trace recording, fixture mode) are excluded from production builds (see [testing](./testing.md)).
 - [ ] Spanish translation published alongside the English text; the listing links to the hosted policy URL.

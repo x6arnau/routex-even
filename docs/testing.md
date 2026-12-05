@@ -13,6 +13,7 @@ How Routex is tested, from fast unit tests on the navigation engine up to walkin
 | Layer | What | Tool | Runs where | When |
 |---|---|---|---|---|
 | 1. Unit – engine | `src/engine/*`, `src/store/*`, `src/map/quantize.ts`, `src/i18n/*`, page-budget checks of `src/glasses/screens/*` | Vitest (node env, fake timers) | Laptop / CI | Every change; `npm test` |
+| 1b. Unit – phone UI | `src/phone/*` screens with the real store and phone bus (search debounce / stale drop, places CRUD, settings persistence, route preview, licences content) | Vitest project `phone` (jsdom + `@testing-library/react`) | Laptop / CI | Every change; `npm test` (or `npm run test:phone`) |
 | 2. Worker | `server/providers/*` adapters, `server/routes/*`, `server/lib/cache.ts`, `lib/cors.ts` | Vitest + recorded fixtures (optionally `@cloudflare/vitest-pool-workers` for the real `caches.default`) | Laptop / CI | Every change; `npm run test:worker` |
 | 3. HUD – simulator | Whole app in `evenhub-simulator` with the automation API, mock GPS replay and the dev fixture client (no Worker needed) | Node script driving `http://127.0.0.1:9898` | Laptop (CI later) | Before every PR that touches `src/glasses/*`; `npm run test:hud` |
 | 4. Hardware – QR sideload | Real glasses, real input timing, image transfer | `npm run dev` + `npm run qr` | Desk / short walks on the same Wi-Fi | UI changes, image pipeline changes |
@@ -45,7 +46,7 @@ tests/
 
 | Script (planned) | Command |
 |---|---|
-| `test` | `vitest run tests/unit` |
+| `test` | `vitest run --project unit --project phone` (implemented; `test:unit`, `test:phone` run one project) |
 | `test:worker` | `vitest run --project worker` (implemented: `tests/worker/{lib,providers,routes}`, `setup.ts` mocks `caches.default` and resets the per-isolate memory tier; KV is a fake `ROUTEX_CACHE` in the cache/route tests) |
 | `test:hud` | `node tests/hud/run-hud.mjs` |
 | `fixtures:record` | `tsx scripts/record-fixtures.ts` (needs `.dev.vars` with TMB keys; see §8.2) |
@@ -191,7 +192,11 @@ Slice 7 implements J4–J10 in `tests/unit/engine/resume.test.ts` (engine: forma
 | Input (`glasses/input.ts`) | Click as `undefined` eventType; click on `textEvent`, `listEvent` and `sysEvent`; swipe throttle ~300 ms; root double-tap → `shutDownPageContainer(1)`; non-root double-tap → back; `long_press` + release pair handled; click followed within 350 ms by `long_press` or `FOREGROUND_ENTER` → no `confirm` emitted (menu tap guard, HUD §7) |
 | Menu (`glasses/menu.ts`) | itemIDs 1 Overview, 2 Reroute, 3 Next train, 4 Alerts, 5 End route; ≤ 10 items; each `itemName` ≤ 32 UTF-8 bytes in **both** ES and EN; `menuObject` present on every navigation rebuild |
 | i18n parity | `es.ts` and `en.ts` have identical keys; no string contains emoji or glyphs outside the supported set in [display](../../../docs/display.md) |
-| Saved places / recents (`store/places.ts`) | Home + Work + ≤ 8 favourites; recents capped at 10, most recent first, de-duplicated by place |
+| Saved places / recents (`store/places.ts`) | Home + Work + ≤ 8 favourites; recents capped at 10, most recent first, de-duplicated by place; phone CRUD: slots set / cleared, favourites full / duplicate within 50 m, recents removed / cleared (`tests/unit/store/phone-store.test.ts`) |
+| Settings (`store/settings.ts`) | Defaults; partial updates keep unknown fields; persisted across a new store on the same storage; language setting over the phone language; `preferLift` → engine prefs |
+| Phone search (`data/geocode*.ts`) | ICGC mapping of the recorded answer (labels, kinds, km → m); focus rounded to 3 decimals in the URL, POI bias to 0.01°; merge ranking and 50 m dedupe; ICGC down → Photon only (partial), both down → error; session: ≥ 3 chars, one request per 300 ms burst, newer query aborts the older, late answers dropped, Retry (`tests/unit/data/geocode.test.ts`) |
+| Phone link (`runtime/phone-link.ts` + `RoutexApp.handlePhone`) | plan → READY snapshot without an S1 flash, recent added; choose → routeChosen with stored prefs; busy / notReady refusals; cancel → S1; a phone plan waiting for a fix then cancelled on the phone or by the `gpsWait` double-tap → S1, after which a HUD pick from S2 returns to S2 (the `phonePlan` flag is cleared); end; placesChanged rebuilds S2 and ends first run at the first saved place; settingsChanged → `lang=`, compass on / off and readings into the engine only while on; iOS-style compass silent for 3 s → `compassBlocked` in the snapshot, cleared by a reading or by turning it off; detach (`tests/unit/runtime/phone-link.test.ts`); compass maths and permission (`tests/unit/location/compass.test.ts`) |
+| Phone screens (`tests/phone/*.test.tsx`, jsdom) | Search: labelled search box, debounce, stale drop, bias, partial / error + Retry, pick → plan + `/route`, busy notice, save as favourite, picker mode, Spanish; Places: lists, remove / clear with `placesChanged`, tap → plan, 8-favourite cap, Set Home via the picker; Settings: language (UI switches, `lang` attribute), radio-group keyboard (roving tabindex, arrows / Home, focus kept on a language switch), lift switch, compass permission granted / denied / unsupported / no prompt, "Re-enable compass" after a silent start (granted / refused → off), persistence across a remount, Licences link; RoutePreview: empty, no glasses, PLANNING cancel, READY options + Start, arrow keys on the options, source credit with the update time (TMB, Transitous), active + End route confirm, error + retry; Licences: MIT, every NOTICE provider, data-sources wording, dates, links, Spanish |
 
 ### 2.9 Page budget test (every screen)
 
@@ -266,6 +271,7 @@ Decoding validation: after stripping, the decoded `FeedMessage` must have a head
 | CORS | Preflight `OPTIONS` answers with the configured origin, `GET` only, `Content-Type` |
 | Secrets | No response body, header or log line contains `TMB_APP_ID`/`TMB_APP_KEY` values (TMB planner echoes `requestParameters` – the adapter must drop it) |
 | Privacy | Request logs contain no full coordinates or query text (see [privacy](./privacy.md)) |
+| `/geocode/poi` (implemented, `tests/worker/routes/geocode.test.ts`) | Photon mapping of the recorded answer (stations once, no stop nodes or defibrillators, ≤ 10, distances); 400s (`q` length, `lat` without `lon`, not a number) and `OUT_OF_AREA`; MISS then HIT for the same normalized text and 0.01° bias; negative cache; 502 without a copy, `stale` last-good after 24 h; the 1 req/s slot (≤ 1 s wait, else 503 without a marker); logs without the text or the bias; 30/min rate limit |
 | Upstream etiquette | FOSSGIS/Transitous/Photon requests carry the app User-Agent; Worker-side rate limit (≤ 1 req/s for FOSSGIS) enforced (implemented for Valhalla, OSRM and Transitous: `tests/worker/routes/walk-plan-fallback.test.ts` checks the header, the ~1 s wait for a second Valhalla slot and the skip to OSRM when the wait would exceed 2 s; `setup.ts` puts the guard on a virtual clock) |
 | `/walk` and the `/plan` fallback (implemented, same file) | Valhalla → OSRM; both fail → 502, both time out → 504; 10 min cache, 24 h last-good served `stale`; validation (5 m – 5 km, `lang`); `WALK_ROUTERS` / `PLAN_PROVIDERS` force a chain with its own cache key; TMB 5xx / no path → Transitous (`source: transitous`); TMB 429 + Transitous down → 503; both down → 502; TMB ok → Transitous never called; logs without coordinates |
 
@@ -289,6 +295,7 @@ Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/s
 | Storage | Browser `localStorage` started empty on the 2026-12-04 smoke launch; `getLocalStorage` returns `''`. **But it can survive a relaunch** (slice 7, 2026-12-05: a journey saved at `SYSTEM_EXIT` by one scenario was found by the next launch), so the HUD runner always adds `reset=1` and every seed is applied after it. Seed state with URL params, never rely on persistence (or its absence) between runs. |
 | Lifecycle events | Opening the contextual menu sends `FOREGROUND_ENTER` (event type 4), closing it `FOREGROUND_EXIT` (5). `SYSTEM_EXIT` / `ABNORMAL_EXIT` are never sent (dev `sysExitAfter=` injects one through the app's handler). |
 | Console API | `GET /api/console` entries are `{id, level, message, ts}`; Vite's own `debug` lines appear first. |
+| WebView (slice 8, 2026-12-05) | `GET /api/screenshot/webview` returns an RGB PNG of the phone page, 900×1170 (a ~600×780 CSS px viewport at 1.5×). The page's DOM can be driven from page code only (the API has no WebView input), hence `phoneScript=`. A `location.replace()` reload works: the bridge comes back, `createStartUpPageContainer` succeeds again and localStorage survives it (`phone-settings`). `DeviceOrientationEvent` exists without `requestPermission` (no prompt, no events). |
 
 ### 4.1 Mock GPS replay (dev only)
 
@@ -318,7 +325,16 @@ Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/s
 
 The same set is listed in [architecture §11.1](./architecture.md#111-mock-gps-clock-and-fixtures-locationmock-gpsts-srcdev).
 
-The same parameters will work in QR sideload once the Settings dev panel mirrors them (slice 8).
+Slice 8 adds (dev only):
+
+| Param | Example | Meaning |
+|---|---|---|
+| `lang` | `es` | Seeds the language **setting** (the HUD and the phone UI read it); the runner always passes it |
+| `geocode` | `fixtures` | Phone search from the recorded ICGC + Photon answers (`tests/fixtures/{icgc,photon}`, `src/dev/fixture-geocode.ts`; default with `fixtures=client` or a scenario); `live` = ICGC direct + the Worker. `fail=icgc:OFFLINE` / `poi:…` / `geocode:…` fail one side or both |
+| `phoneRoute` | `licences` | Open that phone screen at launch (`search`, `places`, `route`, `settings`, `licences`) |
+| `phoneScript` | `search` | Drive the phone UI through the DOM (`src/dev/phone-script.ts`): `search`, `places`, `settings` (+ `settings-verify` after its reload), `licences`, `tour`; it logs `phone shot=<name>` and holds 1.8 s for each WebView capture |
+
+The same parameters work in the QR sideload through the **Settings dev panel** (dev builds only): it saves them under `routex.devParams` and they apply, under the URL's, at the next launch (`reset`, `smoke`, `gallery`, `phoneScript` are never taken from storage). The panel has one field per setting-like parameter `parseDevParams` reads (a unit test keeps the list complete) plus an "Other params" field; stored keys without a field of their own show there and survive a save.
 
 ### 4.2 Running
 
@@ -375,6 +391,10 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | Contextual menu | `context_menu` → `down`… → `click` on each item | Items 1–5 act as specified; menu still present after any rebuild |
 | Back | `double_click` on S3, S5 | Goes back, does not exit |
 | Long press | `long_press` + `long_press_release` | Visible feedback per the HUD spec's assigned action. Simulator 0.9.5 delivers no long press (§4.0): S4 "repeat the instruction" is covered by `tests/unit/runtime/reroute.test.ts` |
+| **Phone search** (`phone-search`, slice 8) | `scenario=espanya-sagrada&mockGps=route&speed=1&phoneScript=search`: the script types `sagr`, then `sagrada familia`, picks the basilica, waits for the preview and taps "Start on glasses" | Exactly one `search seq= n=` (the partial query was debounced away), ≥ 3 results; `phone cmd=plan ok=1` → `state=READY`, S3 options lit; `phone cmd=choose ok=1` → `state=WALK`, S4 lit; WebView captures `search-empty`, `search`, `route-preview`, `route-active` |
+| **Phone places** (`phone-places`, slice 8) | `mockGps=static&geocode=fixtures&phoneScript=places` (nothing seeded): Home, Work and a favourite through the Places picker; then `click`s on the glasses | `phone places home=1 work=1 fav=1`, a `phone cmd=placesChanged ok=1` per write; S1 → Saved places → S2 lists Casa / Trabajo / ★ favourite (Home / Work in EN); WebView `places-empty`, `places` |
+| **Phone settings** (`phone-settings`, slice 8) | `seedPlaces=demo&phoneScript=settings`: language switched to the other one, lift and compass switched on, then a reload without `reset` / `lang` | `phone settings lang=<other> lift=1 compass=1`; the HUD logs `lang=<other>` and re-renders S1 in it; `compass=on`; after the reload `ready … lang=<other>` and `phone verify lang=<other> lift=1 compass=1 ui=<other>,1,1`; WebView `settings-before`, `settings`, `settings-reloaded` |
+| **Phone licences** (`phone-licences`, slice 8) | `speed=0&seedPlaces=demo&phoneScript=licences` | `phone licences entries=9`; WebView `licences` (top) and `licences-end` (scrolled to the bottom) |
 | **Resume on board** (`resume-onboard`, slice 7) | `scenario=espanya-sagrada&seedJourney=onboard-l5&mockGps=route&speed=1&seedPlaces=demo` (saved on the L5 40 s before), then `click` | `journey found state=ON_BOARD`, the boot card (`screen=system:boot`, the 5 s attribution splash), then S12 `screen=system:resuming`; 10 s later (the mock is silent underground) `resume from=ON_BOARD to=ON_BOARD cold=1 fix=0 check=1` and S8 with `Ruta reanudada · comprueba la parada`, `~` values and `¿Próxima correcta? Clic: sí`; the click logs `resume-check=confirmed` and restores `Clic: siguiente parada` |
 | **Resume transfer** (`resume-transfer`, slice 7) | `seedJourney=transfer-diagonal` (L3 → L5 at Diagonal, saved 20 s before) | S12 resuming → `resume from=TRANSFER to=TRANSFER … check=0` → S9 with a fresh L5 poll (`realtime fetch key=3:…:L5`) |
 | **Resume expired** (`resume-expired`, slice 7) | `seedJourney=expired-4h` (saved 4 h 01 min before), `click` the boot card | `journey discarded reason=expired detail=age ageMin=241`; never `state=PAUSED`; S1 (not first run) with `Ruta terminada` (`home-note=ended`) |
@@ -438,6 +458,7 @@ Platform-specific:
 | Android cold restart > 4 h | Change the saved timestamp in a debug build, or wait | Journey discarded, S1 shown |
 | iOS background | Lock 5 min, Even app backgrounded | WebView keeps running; location re-armed on foreground if it stopped |
 | Network loss | Airplane mode 30 s mid-walk | S12 banner; navigation continues; recovers without restart |
+| Phone compass after a cold start (check 7) | iOS: enable Settings → Phone compass (allow motion), kill the Even app, relaunch Routex and stand still on S4 | Within ~3 s Settings shows "Re-enable compass"; its tap brings the permission prompt and readings back (minimap heading-up while standing); refusing turns the setting off. Android: readings resume with no prompt |
 
 ---
 
@@ -512,8 +533,9 @@ tests/fixtures/
   transitous/      plan-ft1.json  plan-ft3-gracia.json   (+ .meta.json; recorded 2026-12-04, slice 5; echoes scrubbed)
   valhalla/        route-provenca-pedrera.json  route-espanya-hotel.json   (+ .meta.json; slice 5)
   osrm/            route-provenca-pedrera.json  route-espanya-hotel.json   (+ .meta.json; slice 5)
-  photon/          sagrada-familia.json  hospital.json  construction-filter.json
-  icgc/            autocompletar-*.json  cerca-*.json  invers-*.json
+  photon/          search-sagrada-familia.json (+ .meta.json; recorded 2026-12-05, slice 8, unmodified ODbL answer)
+  icgc/            autocompletar-sagrada-familia.json (+ .meta.json; recorded 2026-12-05, slice 8, ICGC CC BY 4.0)
+                   (both serve the Worker / unit tests and the dev fixture geocoder; cerca / invers not recorded: unused)
   tiles/
     icgc-contextmaps/16/<x>/<y>.pbf     (few tiles around FT routes, for map render tests)
   traces/          ft1-sants-sagrada.json  ft2-espanya-parkguell.json  ft6-catalunya-palau.json  synthetic-detour.json

@@ -48,6 +48,19 @@ Extras (also in v1):
 9. **Exit and walk.** Routex tells you which exit to use, then walks you to your destination.
 10. **Arrive.** A short summary appears. Double-tap to go back, and double-tap on **Home** to exit through the system exit dialog.
 
+## On the phone
+
+Open Routex in the Even app on your phone (the phone side of the app). Four tabs at the bottom:
+
+| Tab | What you do there |
+| --- | --- |
+| **Search** | Type at least 3 letters of an address, place or station (Catalunya only; results near you first). Tap a result to plan the trip on the glasses, or **Save** it as Home, Work or a favourite. With an empty box it lists your places. |
+| **Places** | Set or change **Home** and **Work**, add up to 8 **favourites**, remove them, and clear the last 10 **recent** destinations. These are exactly what the glasses list under Saved places and Recent. Tap one to plan a trip there. |
+| **Route** | The options the glasses found (time, lines, walking, changes, departure and arrival, service alerts). Pick one and tap **Start on glasses**, or **Cancel**. While a route runs, it shows where you are in the trip and lets you **End route**. |
+| **Settings** | **Language** (follow the phone, Español, English) for the phone and the glasses, **Prefer lifts** (entrances and exits with a lift when there is one), **Phone compass** (opt-in: the arrow follows the phone compass when you walk slowly or stand still; readings never leave the phone), and **Licences and data sources**. |
+
+The phone is optional during a trip: the glasses keep guiding you with the phone in your pocket or locked. Everything you save stays on the phone.
+
 ## Glasses Gestures
 
 | Screens | Click | Swipe up / down | Double-tap | Long press |
@@ -78,7 +91,7 @@ Extras (also in v1):
 
 ## Project status
 
-Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3), live arrivals and "only just" (4), walking guidance with rerouting: smoothing, off-route detection, turn-around, heading, the Valhalla → OSRM `/v1/walk` route and the Transitous `/v1/plan` fallback (5), and stations and transit (6): entrance and exit choice (approach side, optional lift preference), FGC exits from OpenStreetMap, the underground heuristic, assumed boarding with undo, on-board corrections, the get-off alert and in-station vs street transfers, and resume and lifecycle (7): the active journey saved eagerly, restored after a cold start (≤ 4 h) with a "Resuming route" card and a stop check on the metro, foreground/exit events, a location watchdog and keep-alive during a journey. Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
+Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3), live arrivals and "only just" (4), walking guidance with rerouting: smoothing, off-route detection, turn-around, heading, the Valhalla → OSRM `/v1/walk` route and the Transitous `/v1/plan` fallback (5), and stations and transit (6): entrance and exit choice (approach side, optional lift preference), FGC exits from OpenStreetMap, the underground heuristic, assumed boarding with undo, on-board corrections, the get-off alert and in-station vs street transfers, resume and lifecycle (7): the active journey saved eagerly, restored after a cold start (≤ 4 h) with a "Resuming route" card and a stop check on the metro, foreground/exit events, a location watchdog and keep-alive during a journey, and the phone UI (8): search (ICGC + Photon POIs through `/v1/geocode/poi`), places, route preview with "Start on glasses", settings (language, lift preference, compass opt-in) and licences. Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
 
 Open checks 1–5 were answered on 2026-12-04 with the TMB keys ([results](docs/data-sources.md#results-2026-12-04)): the planner returns FGC L6/L7/L8/L12 legs with `mode=SUBWAY,WALK` and full OTP walking `steps`; `accessos`/`fisics` match planner stops; iMetro has no L9/L10 trains; TMB metro alerts are in the ATM feed; FGC GTFS-RT covers both networks. Still open (hardware, beta build):
 
@@ -102,8 +115,8 @@ routex/
 ├── public/
 │   └── icon.png            # 24×24 1-bit icon (scripts/make-icon.ts)
 ├── src/
-│   ├── main.tsx            # React entry; side-effect-imports glasses-main
-│   ├── App.tsx             # Phone UI (even-toolkit/web)
+│   ├── main.tsx            # React entry (hash router); side-effect-imports glasses-main
+│   ├── App.tsx             # Phone UI shell: header, tabs, routes (even-toolkit/web)
 │   ├── app.css             # Tailwind + even-toolkit theme imports
 │   ├── glasses-main.ts     # HUD bootstrap (bridge + event loop)
 │   ├── glasses/
@@ -114,20 +127,20 @@ routex/
 │   │   ├── screens/        # One module per screen (S1 home … S12 system)
 │   │   ├── menu.ts         # Contextual menu items
 │   │   └── input.ts        # Gesture normalization
-│   ├── phone/              # planned: Search, Places, RoutePreview, Settings, Licences
+│   ├── phone/              # Search, Places, RoutePreview, Settings, Licences
 │   ├── engine/             # Journey state machine, progress, alerts, timing (off-route, heading planned)
 │   ├── map/                # planned: tile fetch + cache, render, 4-bit quantize, minimap, overview
-│   ├── data/               # Provider interfaces, Worker client (ICGC geocoder planned)
-│   ├── store/              # localStorage wrapper, places (journey store, settings planned)
-│   ├── location/           # SDK location wrapper, mock GPS for dev
-│   ├── i18n/               # es.ts, en.ts, formatting
+│   ├── data/               # Provider interfaces, Worker client, ICGC geocoder + phone search
+│   ├── store/              # localStorage wrapper, places, settings, journey store, phone bus
+│   ├── location/           # SDK location wrapper, phone compass, mock GPS for dev
+│   ├── i18n/               # es.ts, en.ts (HUD), phone.ts (phone UI), formatting
 │   ├── runtime/            # App loop, effect runner, clock, ticker
 │   ├── dev/                # Dev-only harness (fixtures, fake clock, gallery); never in prod builds
 │   └── config.ts           # Worker URL (VITE_WORKER_URL / dev proxy)
 ├── shared/                 # Wire types, polyline6, line names, maneuvers (client + Worker)
 ├── server/                 # Cloudflare Worker (Hono): routes/, providers/, lib/, data/
 ├── scripts/                # check-bundle, check-app-json, record-fixtures, data/ (station index)
-├── tests/                  # unit/, worker/, hud/ (simulator), fixtures/
+├── tests/                  # unit/, phone/ (jsdom), worker/, hud/ (simulator), fixtures/
 ├── wrangler.toml           # Worker config (secrets in .dev.vars / wrangler secret)
 ├── .dev.vars.example
 ├── .env.example
@@ -152,13 +165,17 @@ npm run dev
 npm run emulator
 #    Offline demo without the Worker or keys: add ?scenario=espanya-sagrada&mockGps=route
 #    (fixture client, fake clock, mock GPS). Recorded real plans: ?scenario=ft1 (ft3, ft4,
-#    ft5, espanya-sagrada-rec, l8-probe, l12-probe).
+#    ft5, espanya-sagrada-rec, l8-probe, l12-probe). The phone UI is the simulator's
+#    WebView window; &phoneRoute=places opens a phone screen directly. On a phone (QR
+#    sideload) the same dev params can be saved in Settings > Dev panel (dev builds only).
 
 # 5. Tests
 npm run typecheck      # client + Worker
-npm test               # unit (engine, HUD, client)
+npm test               # unit (engine, HUD, client) + phone UI components (jsdom)
 npm run test:worker    # Worker adapters, routes, cache (recorded fixtures, no network)
 npm run test:hud -- --scenario happy-path --lang es,en   # simulator scenarios
+npm run test:hud -- --scenario phone-search,phone-places,phone-settings,phone-licences --lang es,en
+                       # phone UI + HUD together (WebView screenshots: tests/hud/out/phone-*/)
 
 # 6. Builds
 npm run build          # dev-mode check build + bundle check

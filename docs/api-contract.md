@@ -252,7 +252,7 @@ Storage: a per-isolate memory LRU, the Workers Cache API (`caches.default`, only
 | Valhalla FOSSGIS, OSRM FOSSGIS | ~1 req/s, no heavy use | 1 request/s per host (`server/lib/upstream-guard.ts`: each request reserves the next 1 s slot and waits for it); the first router waits ≤ 1 s, the last ≤ 2 s (and never past the [§2.12](#212-timeouts-and-retries) chain budget), else it is skipped (log note `valhalla-throttled` / `osrm-throttled`). When every router is skipped this way the answer is `503 UPSTREAM_QUOTA` with `retryAfterS: 2` and **no** 30 s error marker: nothing upstream failed, so the client's retry a second later gets a real attempt |
 | FGC ODS | 5,000 req/day (**Verified**, `x-ratelimit-limit`) | Feed fetched centrally (60 s trip updates, 5 min alerts); never per client request. Below 20 % `x-ratelimit-remaining`, snapshot TTLs double |
 | Transitous | > 720 `/plan` per 24 h = heavy use | Fallback only; same 1 request/s guard; every call logged (`transitous-call`) |
-| Photon | Fair use, throttled when extensive | 24 h cache + 1 req/s bucket |
+| Photon | Fair use, throttled when extensive | 24 h cache + 1 request/s slot (`upstream-guard.ts`, wait ≤ 1 s, else 503 without an error marker) |
 | TMB | Unpublished | Cache per TTL table; log every 403/429 |
 
 All Worker → upstream requests send `User-Agent: ${UPSTREAM_USER_AGENT}` (for example `Routex/0.1 (+https://github.com/x6arnau/routex-even)`), as Transitous, FOSSGIS and Photon ask. No personal contact data.
@@ -292,7 +292,7 @@ The client derives credits from `source` / item `source` and shows them on the p
 
 - The Worker never forwards client query strings: every upstream URL is rebuilt from validated, typed parameters. `app_id` / `app_key` are appended server-side and redacted from logs.
 - Logs record route, provider chain, upstream status, cache status and latency, and **never** coordinates, search text or IPs ([architecture §9.7](./architecture.md#97-secrets-and-observability)).
-- The client rounds the POI search bias to 0.01° before sending it. Plan and walk coordinates must stay precise to be useful; they reach TMB, Transitous and FOSSGIS through the Worker, which [privacy](./privacy.md) must disclose.
+- The client rounds the POI search bias to 0.01° before sending it (and the ICGC focus point, which it sends directly, to 3 decimals; [privacy](./privacy.md)). Plan and walk coordinates must stay precise to be useful; they reach TMB, Transitous and FOSSGIS through the Worker, which [privacy](./privacy.md) must disclose.
 
 ---
 
@@ -1385,13 +1385,19 @@ POI search (stations, landmarks, shops) to complement the ICGC geocoder that the
 | `osm_key=osm_value` | `category` |
 | distance from `lat`/`lon` | `distanceM` |
 
-Filters: drop `railway=construction` (**Verified** to appear), `railway=proposed|abandoned|disused`, anything outside the bbox, and duplicates with the same name within 50 m. Photon properties other than `osm_key`/`osm_value` are from its documentation, not re-verified (Assumption).
+Filters: drop `railway=construction` (**Verified** to appear), `railway=proposed|abandoned|disused|razed`, anything outside the bbox, and duplicates with the same name within 50 m. **Implemented (slice 8, `shared/photon.ts`):** also dropped as non-destinations, seen in the recorded answer (`tests/fixtures/photon/search-sagrada-familia.json`, 2026-12-05): `emergency=*` (defibrillators), `railway=stop|platform` and `public_transport=platform|stop_position` (the stop nodes around a station); a same-name twin within 50 m keeps the list position of the first and the better kind (`station` > `poi` > `address`), so a metro station is listed once, as a station. `railway=halt` also maps to `station`. Photon properties other than `osm_key`/`osm_value` are from its documentation; `name`, `street`, `housenumber`, `city`, `osm_type`, `osm_id` are present in the recorded answer.
 
 | Situation | Response |
 |---|---|
 | Photon ok | `200` (`data: []` allowed; negative cache 24 h) |
 | Photon fails, last-good (7 d) | `200`, `stale: true` |
+| Photon times out (4 s) | `504 UPSTREAM_TIMEOUT` (or the last-good copy) |
+| The 1 req/s slot is more than 1 s away | `503 UPSTREAM_QUOTA`, `retryAfterS: 2`, no 30 s error marker (a local throttle, [§2.11](#211-rate-limiting)) |
 | Otherwise | `502` (the phone still shows ICGC results) |
+
+Validation errors are `400 BAD_REQUEST` with `param` (`q` outside 2–100 characters after trimming; only one of `lat` / `lon`; not a number) or `400 OUT_OF_AREA` (bias outside the bbox). The slot wait is capped at 1 s so wait + the 4 s Photon timeout stays under the client's 6 s.
+
+Client side (`src/data/worker-client.ts` `poi.search`, slice 8): the bias is rounded to 0.01° and **left out when it lies outside the bbox** (an unbiased search still answers, instead of a 400 that would hide the Photon results); the POI search is **never retried** (the §2.12 retry of a 5xx / network error does not apply: a 503 throttle or 504 timeout fails at once and the next keystroke searches again). The phone shows ICGC's results as soon as they arrive and merges Photon's when they do (`src/data/geocode.ts`).
 
 ### 8.3 `GET /v1/health` (Addition)
 

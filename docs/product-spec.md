@@ -150,6 +150,7 @@ Thresholds are the engine defaults; they are tunables documented in [navigation-
 - Given the phone UI is open, when I type ≥ 3 characters, then autocomplete suggestions (addresses and POIs, Catalunya only, biased to my position) appear, and responses that arrive after a newer query are discarded.
 - Given I pick a suggestion, when the planner returns, then route options appear on the phone and on the glasses (S3).
 - Given the geocoder fails, then the phone shows an error with a retry, and the glasses stay on their current screen.
+- *Implemented (slice 8):* ICGC (direct) and the Worker's Photon POIs run in parallel; the first to answer is shown at once and the other is merged in when it arrives; when only one fails, the other's results are shown with a "some results may be missing" note. Complete answers are cached for the session (retyping a query does not refetch). Results are biased to the glasses' last fix, rounded to ~100 m (ICGC) / ~1 km (Photon). A pick plans on the glasses (S3) and the phone shows the same options in Route ("Start on glasses" = a click on S3); a route already running on the glasses is never replaced from the phone (End route first). Each result can also be saved as Home, Work or a favourite.
 
 **F02 — Route options**
 *As Marta, I want up to three walk + metro options, so that I can choose between fewer changes and less time.*
@@ -207,11 +208,13 @@ Thresholds are the engine defaults; they are tunables documented in [navigation-
 
 - Given any data is displayed, then the phone Licences screen credits its source (TMB, FGC, ICGC, OpenStreetMap contributors, OpenMapTiles, router) with the data's last-update date.
 - Given a route finishes, then S11 shows a one-line source credit.
+- *Implemented (slice 8):* phone Settings → Licences: MIT licence, one entry per data provider in NOTICE (TMB and FGC with their update dates, ATM, ICGC, OpenStreetMap / ODbL, FOSSGIS Valhalla / OSRM, Transitous, Photon), the coverage limits and the not-for-emergencies statement. Route preview credits the planner with the plan's update time (`Source: TMB · upd. 18:05`, as the HUD S3 detail line). The TMB / FGC / OSM dates are checked against the data files' metadata by a unit test.
 
 **F10 — Bilingual UI**
 
 - Given the user's language is Spanish, then HUD and phone UI copy is Spanish; otherwise English.
 - Given any language, then station and street names are shown in their official form.
+- *Implemented (slice 8):* phone Settings → Language: Phone (default: Spanish when the phone language is Spanish, else English), Español, English. The HUD and the phone UI switch at once and the choice persists.
 
 ### P1
 
@@ -228,6 +231,7 @@ Thresholds are the engine defaults; they are tunables documented in [navigation-
 - Given I saved Home, Work and favourites on the phone (up to 8 favourites), then S1 → S2 lists them; clicking one plans a route to it.
 - Given I completed trips, then the last 10 distinct destinations appear under "Recent", newest first.
 - Given I delete a place on the phone, then it disappears from S2 the next time S2 is built.
+- *Implemented (slice 8):* phone Places: Home and Work (set or change through the search picker, remove), up to 8 favourites, the last 10 recents (remove one, clear all); tapping one plans a route. Every change rebuilds S1/S2 at once if they are on screen.
 
 **F13 — Service alerts**
 *As Marta, I want to see disruptions on my lines before I leave, so that I can choose another option.*
@@ -257,6 +261,7 @@ Thresholds are the engine defaults; they are tunables documented in [navigation-
 
 - Given I enabled the phone compass on the phone (user tap), when I walk slower than 1 m/s, then the minimap heading uses the compass; otherwise GPS course; otherwise north-up.
 - Given the active heading source, then the HUD shows which one is in use.
+- *Implemented (slice 8):* phone Settings → Phone compass (off by default). The tap asks for the motion permission where the phone has one (iOS); refused or unsupported leaves it off with an explanation. On iOS the grant does not survive a restart of the Even app: when the setting is on but no reading arrives within 3 s, Settings shows "Re-enable compass" (the tap asks again; refused turns the setting off). Only while it is on does the runtime listen to the compass and feed the engine (navigation-engine §6); readings never leave the phone. Real compass behaviour is a hardware check (beta checklist, check 7). Settings → Prefer lifts edits the slice 6 lift preference.
 
 ---
 
