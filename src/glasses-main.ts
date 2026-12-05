@@ -6,19 +6,24 @@
 // Phone UI link (slice 8): the store is the page's shared one (store/app-store.ts), the language
 // comes from the phone Settings (store/settings.ts), and runtime/phone-link.ts connects the app
 // to the phone bus (commands in, journey snapshot out, compass opt-in).
+// Map images (slice 9): vector tiles from ICGC (OpenFreeMap fallback) through map/tiles.ts with
+// the IndexedDB LRU cache; one ImageHealth (glasses/image-health.ts) is shared by the session
+// (send results) and the runtime (text-only layouts, recovery probes). Dev: `tiles=fixtures`,
+// `images=off|fail`, `imagesFailN`, `imageProbeS`, `imageHealth=ignore`.
 import { waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { workerConfig } from './config';
 import { createUnavailableProviders, type Providers } from './data/providers';
 import { createWorkerProviders } from './data/worker-client';
 import { InputMapper, type HudCommand } from './glasses/input';
 import { rlog, rwarn } from './glasses/log';
-import { HudSession } from './glasses/session';
-import type { HudScreenView } from './glasses/types';
+import { ImageHealth } from './glasses/image-health';
+import { HudSession, type BridgeLike } from './glasses/session';
 import type { Lang } from './i18n';
 import { createPhoneCompass } from './location/compass';
 import { SdkLocationSource } from './location/location';
 import type { LocationSource } from './location/types';
 import { preloadArrowSprites } from './map/arrows';
+import { httpTileFetcher, MemoryTileStore, openTileStore, TileLoader, type TileFetcher } from './map/tiles';
 import { RoutexApp } from './runtime/app';
 import { systemClock, type Clock } from './runtime/clock';
 import { toolkitKeepAlive } from './runtime/lifecycle';
@@ -49,9 +54,14 @@ async function boot(): Promise<void> {
     : createUnavailableProviders();
   if (!workerConfig.apiBase) rwarn(`worker ${workerConfig.label}`);
   let location: LocationSource = new SdkLocationSource(bridge, (line) => rwarn(line));
-  let decorate: ((view: HudScreenView) => Promise<HudScreenView>) | undefined;
   let frozen = false;
   let imageHealthIgnore = false;
+  let imagesMode: 'on' | 'off' | 'fail' = 'on';
+  let imagesFailN: number | undefined;
+  let firstProbeMs: number | undefined;
+  let overviewAutoReturn = true;
+  let tileFetcher: TileFetcher | undefined;
+  let imageBridge: BridgeLike = bridge;
   let afterStart: ((app: RoutexApp, emit: (event: EvenHubEvent) => void) => void) | undefined;
   let observeCommand: ((command: HudCommand) => void) | undefined;
 
@@ -63,15 +73,38 @@ async function boot(): Promise<void> {
     clock = dev.clock;
     providers = dev.providers ?? providers;
     location = dev.location ?? location;
-    decorate = dev.decorate;
     frozen = dev.frozen;
     imageHealthIgnore = dev.imageHealthIgnore;
+    imagesMode = dev.params.images;
+    imagesFailN = dev.params.imagesFailN;
+    if (dev.params.imageProbeS !== undefined && dev.params.imageProbeS > 0) firstProbeMs = dev.params.imageProbeS * 1000;
+    tileFetcher = dev.tileFetcher;
+    overviewAutoReturn = dev.params.overviewReturn;
+    if (imagesMode === 'fail') {
+      const { failingImages } = await import('./dev/image-fail');
+      imageBridge = failingImages(bridge, imagesFailN);
+    }
     afterStart = (app, emit) => dev.afterStart(app, emit);
     observeCommand = (command) => dev.onCommand(command);
   }
 
-  const session = new HudSession(bridge, { ignoreImageHealth: imageHealthIgnore });
+  let appRef: RoutexApp | null = null;
+  const imageHealth = new ImageHealth({
+    ignore: imageHealthIgnore,
+    forcedOff: imagesMode === 'off',
+    ...(firstProbeMs !== undefined ? { firstProbeMs } : {}),
+    log: rlog,
+    onChange: () => appRef?.refresh(),
+  });
+  const session = new HudSession(imageBridge, { health: imageHealth });
   const sprites = await preloadArrowSprites().catch(() => undefined);
+  // Recorded tiles (dev) live in memory only; real tiles go to the IndexedDB LRU. The IndexedDB
+  // open is not awaited here: the first map draw waits for it, the boot frame never does.
+  const tiles = new TileLoader({
+    fetcher: tileFetcher ?? httpTileFetcher(),
+    store: tileFetcher ? new MemoryTileStore(200) : openTileStore(),
+    log: rlog,
+  });
   let unsubscribe: (() => void) | null = null;
   const app = new RoutexApp({
     clock,
@@ -81,6 +114,11 @@ async function boot(): Promise<void> {
     lang,
     render: (state) => session.render(state),
     imagesHealthy: () => session.imageChannelHealthy,
+    imageHealth,
+    tiles,
+    medianImageSendMs: () => session.medianImageSendMs,
+    imageSendsLeft: () => session.imageSendsLeft(),
+    overviewAutoReturn,
     shutdown: async () => {
       rlog('shutdown exitMode=1');
       try {
@@ -92,7 +130,6 @@ async function boot(): Promise<void> {
     log: rlog,
     warn: (line) => rwarn(line),
     ...(sprites ? { sprites } : {}),
-    ...(decorate ? { decorate } : {}),
     frozen,
     // Keep-alive only while a journey exists (runtime/lifecycle.ts); SYSTEM_EXIT unsubscribes.
     keepAlive: toolkitKeepAlive(),
@@ -104,6 +141,7 @@ async function boot(): Promise<void> {
     onJourney: (state, info) => link.publish(state, info),
   });
 
+  appRef = app;
   const input = new InputMapper();
   const onEvent = (event: EvenHubEvent) => {
     const command = input.map(event);

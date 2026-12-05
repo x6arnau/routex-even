@@ -224,6 +224,8 @@ export interface OverviewView extends ViewBase {
   legs: OverviewLegView[];
   /** NW, NE, SW, SE tiles (288×124). */
   tiles: [MapImageView, MapImageView, MapImageView, MapImageView];
+  /** The tile under the user: sent first (hud-design S5 "Updates"). */
+  userTile?: 'tileNW' | 'tileNE' | 'tileSW' | 'tileSE';
   /** Header mode tag: `a pie` on a walk leg, else the line badge. */
   modeLine?: string;
 }
@@ -420,4 +422,6 @@ export interface HudRenderState {
   images: Record<string, number[] | null>;
   /** Contextual menu; omitted = no menu (a rebuild without menuObject clears it). */
   menu?: MenuItem[];
+  /** Image containers to send first (S5: the tile under the user, hud-design §12 rule 3). */
+  imagePriority?: string[];
 }

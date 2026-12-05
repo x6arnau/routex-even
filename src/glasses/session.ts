@@ -11,7 +11,14 @@
 // - Same page: textContainerUpgrade only for texts (or text colours) that changed.
 // - Images: latest frame wins per container, FNV-1a dedupe, a generation counter drops frames
 //   queued for an older page, 350 ms pause before the first image after a (re)build, one retry
-//   after 120 ms on sendFailed, 3 consecutive failures → imageChannelHealthy = false.
+//   after 120 ms on sendFailed. Health and recovery probes live in image-health.ts: 3 consecutive
+//   failures (or sends slower than 3 s) → imageChannelHealthy = false (S4t / S5t); a probe send
+//   that succeeds restores it. `imagePriority` puts named containers first (S5: the user's tile).
+// - Global cap (hud-design §12): at most IMAGE_CAP_PER_MIN image sends in any 60 s window.
+//   At the cap the queued frames are held (latest wins per container, texts and rebuilds still
+//   go) and the queue wakes when the window frees a slot; `imageSendsLeft` lets the runtime refuse
+//   work that would not fit (S5 zoom). Logs `image cap held pending=<n> inMs=<n>` once per hold.
+// - Logs `image container=<name> ok=<0|1> ms=<n>` per image send (no content, no coordinates).
 // - Logs `screen=<id>[:variant] gen=<n>` on a screen change and
 //   `frame-complete gen=<n> images=<ok>/<total>` once the queue drains after a rebuild.
 import {
@@ -22,6 +29,7 @@ import {
   StartUpPageCreateResult,
   TextContainerUpgrade,
 } from '@evenrealities/even_hub_sdk';
+import { ImageHealth } from './image-health';
 import { rlog, rwarn } from './log';
 import { pageSignature, sendableText, toSdkPage } from './page';
 import type { HudRenderState, TextColor } from './types';
@@ -39,16 +47,25 @@ export interface HudSessionOptions {
   /** Dev flag `imageHealth=ignore`: keep the image lane alive whatever the results. */
   ignoreImageHealth?: boolean;
   onImageHealthChange?: (healthy: boolean) => void;
+  /** Shared health state machine (the runtime starts probes on it); default: a private one. */
+  health?: ImageHealth;
   log?: (line: string) => void;
   warn?: (line: string) => void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Wakes the queue when the image cap frees a slot (tests: a fake). */
+  setTimer?: (fn: () => void, ms: number) => unknown;
 }
 
 export const FIRST_IMAGE_DELAY_MS = 350;
 export const IMAGE_RETRY_MS = 120;
-export const IMAGE_FAILURES_UNHEALTHY = 3;
+export { IMAGE_FAILURES_UNHEALTHY } from './image-health';
+/** Send times kept for the adaptive map cadence (hud-design §12 rule 6). */
+const SEND_STATS = 5;
 export const IMAGE_SLOW_MS = 3_000;
+/** Global image cap (hud-design §12): sends per IMAGE_CAP_WINDOW_MS. */
+export const IMAGE_CAP_PER_MIN = 30;
+export const IMAGE_CAP_WINDOW_MS = 60_000;
 
 interface TextJob {
   content: string;
@@ -100,22 +117,34 @@ export class HudSession {
   private resolveIdle: (() => void) | null = null;
 
   private frame = { gen: 0, ok: 0, total: 0, logged: true };
-  private failures = 0;
-  private healthy = true;
+  private readonly health: ImageHealth;
+  private readonly sendMs: number[] = [];
+  /** Start times of the image bridge calls in the cap window (oldest first). */
+  private readonly sendTimes: number[] = [];
+  private capTimer = false;
 
   private readonly log: (line: string) => void;
   private readonly warn: (line: string) => void;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly setTimer: (fn: () => void, ms: number) => unknown;
 
   constructor(
     private readonly bridge: BridgeLike,
-    private readonly options: HudSessionOptions = {},
+    options: HudSessionOptions = {},
   ) {
     this.log = options.log ?? rlog;
     this.warn = options.warn ?? ((line) => rwarn(line));
     this.now = options.now ?? (() => Date.now());
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    this.health =
+      options.health ??
+      new ImageHealth({
+        ignore: options.ignoreImageHealth,
+        log: this.log,
+        onChange: (healthy) => options.onImageHealthChange?.(healthy),
+      });
   }
 
   get generation(): number {
@@ -123,7 +152,42 @@ export class HudSession {
   }
 
   get imageChannelHealthy(): boolean {
-    return this.healthy;
+    return this.health.healthy;
+  }
+
+  /** Median of the last image send times (ms), null before the first send. */
+  get medianImageSendMs(): number | null {
+    if (!this.sendMs.length) return null;
+    const sorted = [...this.sendMs].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  }
+
+  /** Image sends still allowed in the current cap window (hud-design §12: 30/min). */
+  imageSendsLeft(): number {
+    this.pruneSends(this.now());
+    return Math.max(0, IMAGE_CAP_PER_MIN - this.sendTimes.length);
+  }
+
+  private pruneSends(now: number): void {
+    while (this.sendTimes.length && now - this.sendTimes[0] >= IMAGE_CAP_WINDOW_MS) this.sendTimes.shift();
+  }
+
+  /** ms until the cap allows one more send (0 = now). */
+  private capWaitMs(now: number): number {
+    this.pruneSends(now);
+    if (this.sendTimes.length < IMAGE_CAP_PER_MIN) return 0;
+    return Math.max(1, this.sendTimes[0] + IMAGE_CAP_WINDOW_MS - now);
+  }
+
+  /** At the cap: the pending frames stay queued (latest wins) and the queue wakes when a slot frees. */
+  private holdForCap(waitMs: number): void {
+    if (this.capTimer) return;
+    this.capTimer = true;
+    this.log(`image cap held pending=${this.pendingImages.size} inMs=${Math.round(waitMs)}`);
+    this.setTimer(() => {
+      this.capTimer = false;
+      this.kick();
+    }, waitMs);
   }
 
   /** The state the glasses show (after the last successful create/rebuild + upgrades). */
@@ -200,7 +264,10 @@ export class HudSession {
   }
 
   private queueImages(state: HudRenderState): void {
-    for (const d of state.layout.image) {
+    const first = state.imagePriority ?? [];
+    const rank = (name: string) => (first.includes(name) ? first.indexOf(name) : first.length);
+    const ordered = [...state.layout.image].sort((a, b) => rank(a.containerName) - rank(b.containerName));
+    for (const d of ordered) {
       const bytes = state.images[d.containerName];
       if (!bytes || bytes.length === 0) continue;
       const hash = fnv1a(bytes);
@@ -265,6 +332,12 @@ export class HudSession {
             await this.sleep(wait);
             continue;
           }
+          const capWait = this.capWaitMs(this.now());
+          if (capWait > 0) {
+            // Never sleep here: texts and rebuilds keep flowing while images wait for the window.
+            this.holdForCap(capWait);
+            break;
+          }
           this.pendingImages.delete(name);
           await this.sendImage(name, job);
           continue;
@@ -273,7 +346,8 @@ export class HudSession {
       }
     } finally {
       this.running = false;
-      if (this.active && !this.frame.logged && this.frame.gen === this.gen) {
+      // Images held by the cap: the frame completes when they go.
+      if (this.active && !this.frame.logged && this.frame.gen === this.gen && this.pendingImages.size === 0) {
         this.frame.logged = true;
         this.log(`frame-complete gen=${this.gen} images=${this.frame.ok}/${this.frame.total}`);
       }
@@ -370,10 +444,12 @@ export class HudSession {
     if (!d) return;
     const countsForFrame = this.frame.gen === job.gen && !this.frame.logged;
     if (countsForFrame) this.frame.total += 1;
-    const send = () =>
-      this.bridge.updateImageRawData(
+    const send = () => {
+      this.sendTimes.push(this.now());
+      return this.bridge.updateImageRawData(
         new ImageRawDataUpdate({ containerID: d.containerID, containerName: d.containerName, imageData: job.bytes }),
       );
+    };
     const started = this.now();
     let success = false;
     try {
@@ -388,29 +464,15 @@ export class HudSession {
     } catch (error) {
       this.warn(`image send threw container=${name}${error instanceof Error ? ` (${error.message})` : ''}`);
     }
-    const slow = this.now() - started > IMAGE_SLOW_MS;
+    const ms = this.now() - started;
+    const slow = ms > IMAGE_SLOW_MS;
     if (success) {
       this.sentImages.set(name, job.hash);
       if (countsForFrame) this.frame.ok += 1;
+      this.sendMs.push(ms);
+      if (this.sendMs.length > SEND_STATS) this.sendMs.shift();
     }
-    if (success && !slow) {
-      this.failures = 0;
-      if (!this.healthy) this.setHealthy(true);
-      return;
-    }
-    this.failures += 1;
-    if (this.failures >= IMAGE_FAILURES_UNHEALTHY && this.healthy) {
-      if (this.options.ignoreImageHealth) {
-        this.log(`image channel failures=${this.failures} (ignored by dev flag)`);
-      } else {
-        this.setHealthy(false);
-      }
-    }
-  }
-
-  private setHealthy(healthy: boolean): void {
-    this.healthy = healthy;
-    this.log(`image channel healthy=${healthy}`);
-    this.options.onImageHealthChange?.(healthy);
+    this.log(`image container=${name} ok=${success ? 1 : 0} ms=${Math.round(ms)}`);
+    this.health.record(success && !slow);
   }
 }

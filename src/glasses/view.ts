@@ -54,6 +54,8 @@ export interface HudUi {
   destMode: 'saved' | 'recent';
   /** S5 overview toggled on top of WALK / AT_STATION. */
   overview: boolean;
+  /** S5 zoom level: 0 = fit the remaining route, 1 = z15, 2 = z16 on the user (slice 9). */
+  overviewZoom?: number;
   /** Info card index (swipes). */
   card: number;
   errorReason?: 'generic' | 'noRoutes' | 'outOfArea' | 'upstream';

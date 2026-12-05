@@ -46,10 +46,25 @@
 // started on the phone makes S3's double-tap return to S1, not S2 (hud-design §8). `setLang`
 // switches the HUD language at once (phone Settings); `onCompass` feeds the opt-in phone compass
 // (F17) as engine `compass` events. Logs: `phone cmd=<type> ok=<0|1>[ reason=]`, `lang=<es|en>`.
+//
+// Map images (slice 9, architecture §2.4 / §6.4): runtime/map-frames.ts fills the S4/S6 minimap
+// and the S5 overview tiles at compose time (background draws, newest frame wins). Text-only
+// layouts follow the image-health state machine (glasses/image-health.ts): compose starts a
+// recovery probe when one is due and the screen is S4/S6 with no P1–P4 alert; a one-shot timer
+// wakes the render loop when the next probe falls due (never while it is due but not allowed:
+// the next screen change or banner change re-checks). An input event after the exit dialog was
+// opened (shutDownPageContainer(1)) means it was cancelled: the image channel is suspect
+// (`exit-dialog cancelled`, ImageHealth.suspect). On the image S5 swipes zoom (3 levels, ≤ 1 per
+// 2 s, only when the global image cap has room for the 4 tiles; logs `overview zoom=<n>` /
+// `overview zoom held reason=cap`); on S5t they only give the click feedback. S5 always opens at
+// zoom 0 and auto-returns to S4/S6 (hud-design S5 edge states; log `overview auto-return
+// reason=<alert|maneuver|moving>`) when a P1–P4 banner comes up, the next maneuver comes within
+// ANNOUNCE_NEAR_M, or after OVERVIEW_AUTO_RETURN_MS without a gesture while moving ≥ 1 m/s.
 import type { Place } from '../../shared/types';
 import type { Providers } from '../data/providers';
 import { DEFAULT_CONFIG, type EngineConfig } from '../engine/config';
 import { boardLegIndex, hasJourney, initialState, isActive, legAt, planOrigin, realtimeKey, step } from '../engine/journey';
+import { legModel, nextManeuverIndex } from '../engine/progress';
 import type { DepartureStatus, EngineAlert, EngineEvent, Fix, JourneyState } from '../engine/types';
 import { activeBanner, clearBanner, createBannerQueue, pushBanner, tickBanners, toBannerView, type BannerItem, type BannerQueue } from '../glasses/banners';
 import type { HudCommand } from '../glasses/input';
@@ -70,6 +85,10 @@ import type { Store } from '../store/storage';
 import { monotonicNow, type Clock } from './clock';
 import { Lifecycle, noKeepAlive, type KeepAlive } from './lifecycle';
 import { LocationModeController, locationContext } from './location-mode';
+import { MapFrames } from './map-frames';
+import type { ImageHealth } from '../glasses/image-health';
+import type { TileLoader } from '../map/tiles';
+import { OVERVIEW_NAMES, OVERVIEW_ZOOM_LEVELS } from '../map/overview';
 import { RenderLoop } from './render-loop';
 import { EffectRunner } from './runner';
 import { Ticker } from './ticker';
@@ -90,6 +109,12 @@ export const GPS_WAIT_RETRY_MS = 5_000;
 export const HOME_NOTE_MS = 60_000;
 /** P7 `Ruta reanudada` banner (hud-design §11). */
 export const RESUMED_BANNER_MS = 4_000;
+/** S5 zoom steps (hud-design S5: ≤ 1 zoom per 2 s), real time. */
+export const OVERVIEW_ZOOM_MS = 2_000;
+/** S5 auto-return while moving (hud-design S5 edge states): this long since open / the last gesture. */
+export const OVERVIEW_AUTO_RETURN_MS = 20_000;
+/** "Moving" for the S5 auto-return (m/s). */
+export const OVERVIEW_MOVING_MPS = 1;
 
 export interface AppDeps {
   clock: Clock;
@@ -99,14 +124,22 @@ export interface AppDeps {
   lang: Lang;
   /** Sends a frame to the glasses (HudSession.render). */
   render(state: HudRenderState): Promise<void>;
-  /** Image channel health (text-only layouts when false). */
+  /** Image channel health (text-only layouts when false); used when `imageHealth` is absent. */
   imagesHealthy(): boolean;
+  /** Health state machine shared with the session: text-only mode and recovery probes. */
+  imageHealth?: ImageHealth;
+  /** Vector tiles for the map images; absent = no map frames (tests), null = route-only maps. */
+  tiles?: TileLoader | null;
+  /** Median image send time (session), for the adaptive map cadence. */
+  medianImageSendMs?: () => number | null;
+  /** Image sends left under the global cap (session, hud-design §12); absent = no cap. */
+  imageSendsLeft?: () => number;
+  /** Dev `overviewReturn=off`: S5 never auto-returns (default true). */
+  overviewAutoReturn?: boolean;
   shutdown(): Promise<void>;
   log(line: string): void;
   warn(line: string): void;
   sprites?: RenderFlags['sprites'];
-  /** Dev: fills empty map frames with placeholders. */
-  decorate?: (view: HudScreenView) => Promise<HudScreenView>;
   config?: EngineConfig;
   /** Dev `speed=0`: no automatic boot timeout. */
   frozen?: boolean;
@@ -155,6 +188,16 @@ export class RoutexApp {
   private readonly locationMode: LocationModeController;
   private readonly renderLoop: RenderLoop;
   private readonly ticker: Ticker;
+  private readonly maps: MapFrames | null;
+  private probeTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastZoomAt = Number.NEGATIVE_INFINITY;
+  /**
+   * S5 open: since when (engine time; reset by a zoom), and the P1–P4 banner / near maneuver last
+   * seen, so only one that comes up while S5 is open closes it.
+   */
+  private overviewOpen: { since: number; alert: string | null; near: number | null } | null = null;
+  /** shutDownPageContainer(1) was issued: an input event after it means the dialog was cancelled. */
+  private exitDialogOpen = false;
 
   constructor(private readonly deps: AppDeps) {
     this.cfg = deps.config ?? DEFAULT_CONFIG;
@@ -206,6 +249,23 @@ export class RoutexApp {
       config: this.cfg,
     });
     deps.location.onFix((fix) => this.onFix(fix));
+    this.maps =
+      deps.tiles === undefined
+        ? null
+        : new MapFrames({
+            loader: deps.tiles,
+            // Urgent: a finished map frame skips the 1 s text throttle (frames come ≤ 1 per 3 s).
+            requestRender: () => this.renderLoop.request(true),
+            log: deps.log,
+            warn: deps.warn,
+            ...(deps.medianImageSendMs ? { medianSendMs: deps.medianImageSendMs } : {}),
+            cfg: this.cfg,
+          });
+  }
+
+  /** Asks for a frame (image-health changes from the session). */
+  refresh(): void {
+    this.renderLoop.request(true);
   }
 
   get journey(): JourneyState {
@@ -233,6 +293,8 @@ export class RoutexApp {
     this.lifecycle.stop();
     if (this.bootTimer) clearTimeout(this.bootTimer);
     if (this.homeNoteTimer) clearTimeout(this.homeNoteTimer);
+    if (this.probeTimer) clearTimeout(this.probeTimer);
+    this.probeTimer = null;
     this.cancelPendingClick();
     this.cancelGpsWait();
   }
@@ -281,6 +343,8 @@ export class RoutexApp {
     this.state = state;
     this.ui = { ...initialUi(), ...ui };
     this.banners = createBannerQueue();
+    this.overviewOpen = null;
+    this.syncOverview();
     this.ticker.resync();
     this.deps.log(`state=${state.name}`);
     for (const [key, entry] of Object.entries(state.arrivals)) {
@@ -337,9 +401,10 @@ export class RoutexApp {
     this.syncRouteBanner();
     this.syncGpsBanner();
     this.syncStartHint();
+    const closed = this.syncOverview();
     // Ticks, fixes and compass readings follow the ~1 s text cadence; transitions, alerts and data answers render now.
     const routine = event.type === 'tick' || event.type === 'fix' || event.type === 'compass';
-    this.renderLoop.request(result.state.name !== prev.name || result.alerts.length > 0 || !routine);
+    this.renderLoop.request(closed || result.state.name !== prev.name || result.alerts.length > 0 || !routine);
     this.notifyJourney();
   }
 
@@ -349,7 +414,7 @@ export class RoutexApp {
     this.banners = createBannerQueue();
     // The click feedback of the previous screen does not carry over to the new one.
     this.feedbackUntil = 0;
-    this.ui = { ...this.ui, card: 0, overview: false };
+    this.ui = { ...this.ui, card: 0, overview: false, overviewZoom: 0 };
     if (next.name === 'PLANNING') this.ui = { ...this.ui, page: 'journey' };
     // Under the boot card (a restored journey that ended while the splash is up) leaveBoot decides.
     if (next.name === 'IDLE' && this.ui.page !== 'boot') {
@@ -631,7 +696,76 @@ export class RoutexApp {
     this.banners = tickBanners(this.banners, now);
     // A banner the assumed-boarding one yielded to may just have ended: it comes back now.
     this.syncAssumedBanner();
-    if (activeBanner(this.banners) !== before) this.renderLoop.request(true);
+    const closed = this.syncOverview();
+    if (closed || activeBanner(this.banners) !== before) this.renderLoop.request(true);
+  }
+
+  // ─────────────────────────── S5 overview ───────────────────────────
+
+  /** The active P1–P4 banner (id + copy key), the alerts S5 has no slot for. */
+  private alertKey(): string | null {
+    const b = activeBanner(this.banners);
+    return b && b.priority <= 4 ? `${b.id}|${b.msg.key}` : null;
+  }
+
+  /** The next maneuver of the walk leg (index; -1 = the leg's end) when within ANNOUNCE_NEAR_M, else null. */
+  private nearManeuver(): number | null {
+    const s = this.state;
+    if (s.name !== 'WALK' && s.name !== 'REROUTING') return null;
+    const leg = legAt(s);
+    if (!leg || leg.mode !== 'WALK') return null;
+    const model = legModel(leg, this.cfg);
+    const progressM = s.walk?.legIndex === s.legIndex ? s.walk.progressM : 0;
+    const i = nextManeuverIndex(model.maneuvers, progressM, this.cfg);
+    const alongM = i >= 0 ? model.maneuvers[i].alongM : model.geom.length;
+    return alongM - progressM < this.cfg.ANNOUNCE_NEAR_M ? i : null;
+  }
+
+  /**
+   * S5 bookkeeping (hud-design S5): every opening starts at zoom 0, and the overview auto-returns
+   * to S4/S6 when a P1–P4 banner comes up, the next maneuver comes near, or after
+   * OVERVIEW_AUTO_RETURN_MS while moving. Returns true when it closed the overview.
+   */
+  private syncOverview(): boolean {
+    const open = this.ui.page === 'journey' && this.ui.overview;
+    if (!open) {
+      this.overviewOpen = null;
+      if (this.ui.overviewZoom) this.ui = { ...this.ui, overviewZoom: 0 };
+      return false;
+    }
+    const now = this.now();
+    const alert = this.alertKey();
+    const near = this.nearManeuver();
+    const seen = this.overviewOpen;
+    if (!seen) {
+      this.overviewOpen = { since: now, alert, near };
+      if (this.ui.overviewZoom) this.ui = { ...this.ui, overviewZoom: 0 };
+      return false;
+    }
+    const s = this.state;
+    const speed = s.pace?.v ?? s.gps.last?.speed ?? 0;
+    const reason =
+      alert !== null && alert !== seen.alert
+        ? 'alert'
+        : near !== null && near !== seen.near
+          ? 'maneuver'
+          : now - seen.since >= OVERVIEW_AUTO_RETURN_MS && speed >= OVERVIEW_MOVING_MPS
+            ? 'moving'
+            : null;
+    seen.alert = alert;
+    seen.near = near;
+    if (!reason || this.deps.overviewAutoReturn === false) return false;
+    this.deps.log(`overview auto-return reason=${reason}`);
+    this.ui = { ...this.ui, overview: false, overviewZoom: 0 };
+    this.overviewOpen = null;
+    this.feedbackUntil = 0;
+    return true;
+  }
+
+  /** Image layouts are in use (S5 with tiles, not S5t). */
+  private imagesShown(): boolean {
+    const health = this.deps.imageHealth;
+    return health ? !health.textOnly() : this.deps.imagesHealthy();
   }
 
   private onFix(fix: Fix): void {
@@ -651,6 +785,7 @@ export class RoutexApp {
     this.ui = { ...this.ui, ...patch };
     this.cursor = 0;
     this.feedbackUntil = 0;
+    this.syncOverview();
     this.renderLoop.request(true);
   }
 
@@ -850,6 +985,13 @@ export class RoutexApp {
 
   handleCommand(command: HudCommand): void {
     if (this.lifecycle.hasExited) return;
+    if (this.exitDialogOpen && isGesture(command)) {
+      // Events keep arriving after shutDownPageContainer(1): the user cancelled the exit dialog,
+      // and the host's image channel is suspect until a probe succeeds (hud-design §13).
+      this.exitDialogOpen = false;
+      this.deps.log('exit-dialog cancelled');
+      this.deps.imageHealth?.suspect();
+    }
     if (command.type !== 'none') {
       const extra = command.type === 'click' && command.listIndex !== undefined ? ` list=${command.listIndex}` : command.type === 'menu' ? ` item=${command.itemID}` : '';
       this.deps.log(`input=${command.type}${extra} page=${this.ui.page}`);
@@ -919,6 +1061,34 @@ export class RoutexApp {
     if (this.ui.page === 'home' || this.ui.page === 'destinations' || (this.ui.page === 'journey' && this.state.name === 'READY')) {
       // The firmware moves the list highlight; track it for index-less clicks.
       this.cursor = Math.max(0, this.cursor + delta);
+      return;
+    }
+    if (this.ui.page === 'journey' && this.ui.overview) {
+      // S5t (text overview): nothing to zoom; the swipe gets the click feedback.
+      if (!this.imagesShown()) {
+        this.feedback();
+        return;
+      }
+      // S5: swipe up = zoom in, down = zoom out (hud-design S5), at most one step per 2 s.
+      const now = monotonicNow();
+      const zoom = Math.max(0, Math.min(OVERVIEW_ZOOM_LEVELS - 1, (this.ui.overviewZoom ?? 0) - delta));
+      if (zoom === (this.ui.overviewZoom ?? 0) || now - this.lastZoomAt < OVERVIEW_ZOOM_MS) {
+        this.feedback();
+        return;
+      }
+      // A zoom resends the 4 tiles: never above the global image cap (hud-design §12).
+      const left = this.deps.imageSendsLeft?.() ?? Number.POSITIVE_INFINITY;
+      if (left < OVERVIEW_NAMES.length) {
+        this.deps.log(`overview zoom held reason=cap left=${left}`);
+        this.feedback();
+        return;
+      }
+      this.lastZoomAt = now;
+      this.ui = { ...this.ui, overviewZoom: zoom };
+      if (this.overviewOpen) this.overviewOpen.since = this.now();
+      this.deps.log(`overview zoom=${zoom}`);
+      // The new tiles take a moment (tile load + raster): the click feedback shows the swipe landed.
+      this.feedback();
       return;
     }
     if (this.ui.page === 'journey' && isActive(this.state.name)) {
@@ -1029,6 +1199,7 @@ export class RoutexApp {
 
   private onBack(): void {
     if (isRootPage(this.ui)) {
+      this.exitDialogOpen = true;
       void this.deps.shutdown();
       return;
     }
@@ -1102,10 +1273,34 @@ export class RoutexApp {
     return buildView(this.state, this.viewContext());
   }
 
+  /**
+   * Text-only mode for this frame (hud-design §13). Starts a recovery probe when one is due and
+   * allowed: S4/S6 with no P1–P4 banner up, so a probe flicker never hides an alert.
+   */
+  private textOnlyFor(view: HudScreenView): boolean {
+    const health = this.deps.imageHealth;
+    if (!health) return !this.deps.imagesHealthy();
+    const banner = activeBanner(this.banners);
+    const alertUp = banner !== null && banner.priority <= 4;
+    health.maybeProbe((view.screen === 'walk' || view.screen === 'approach') && !alertUp);
+    const textOnly = health.textOnly();
+    const wait = health.probeInMs();
+    // Wake up when the next probe falls due. A probe that is due but not allowed here arms no
+    // timer (it would poll in a loop): the next screen change or banner change composes again.
+    if (wait !== null && wait > 0 && !this.probeTimer && !this.lifecycle.hasExited) {
+      this.probeTimer = setTimeout(() => {
+        this.probeTimer = null;
+        this.renderLoop.request(true);
+      }, wait + 50);
+    }
+    return textOnly;
+  }
+
   private async compose(): Promise<HudRenderState> {
     let view = this.currentView();
-    if (this.deps.decorate) view = await this.deps.decorate(view);
-    let state = renderScreen(view, this.lang, { textOnly: !this.deps.imagesHealthy(), ...(this.deps.sprites ? { sprites: this.deps.sprites } : {}) });
+    const textOnly = this.textOnlyFor(view);
+    if (!textOnly && this.maps) view = this.maps.fill(view, this.state, this.ui.overviewZoom ?? 0);
+    let state = renderScreen(view, this.lang, { textOnly, ...(this.deps.sprites ? { sprites: this.deps.sprites } : {}) });
     if (monotonicNow() < this.feedbackUntil) state = withFeedback(state);
     return state;
   }
@@ -1196,6 +1391,21 @@ export function nextTrainBanner(data: Record<string, string | number>, now: numb
       return { ...base, msg: msg('alert.noMoreMetro') };
     default:
       return null;
+  }
+}
+
+/** A user gesture on the glasses (not a lifecycle event). */
+function isGesture(command: HudCommand): boolean {
+  switch (command.type) {
+    case 'click':
+    case 'doubleClick':
+    case 'up':
+    case 'down':
+    case 'longPress':
+    case 'menu':
+      return true;
+    default:
+      return false;
   }
 }
 

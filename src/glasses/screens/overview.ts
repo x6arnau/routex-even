@@ -54,13 +54,14 @@ export function renderOverview(view: OverviewView, lang: Lang, flags?: RenderFla
   }
 
   const [nw, ne, sw, se] = view.tiles;
-  return build({
+  const state = build({
     screen: 'overview',
     layout,
     texts: { hdr: header(layout, left, flagged(right, view.alertFlag)) },
     images: { tileNW: nw.png, tileNE: ne.png, tileSW: sw.png, tileSE: se.png },
     menu,
   });
+  return view.userTile ? { ...state, imagePriority: [view.userTile] } : state;
 }
 
 // ─────────────────────────── VARIANTS ───────────────────────────
