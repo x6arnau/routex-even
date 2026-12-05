@@ -22,6 +22,11 @@ describe('dev URL params', () => {
     expect(p.imageHealthIgnore).toBe(true);
   });
 
+  it('parses the slice 5 walk options (offroute, offrouteHold, reverse, heading=off)', () => {
+    const p = parseDevParams('?mockGps=route&offroute=150&offrouteHold=200&reverse=120&heading=off');
+    expect(p).toMatchObject({ offroute: 150, offrouteHold: 200, reverse: 120, headingOff: true });
+  });
+
   it('treats lat/lng as a static mock and other names as traces', () => {
     expect(parseDevParams('?lat=41.38&lng=2.17').mockGps).toBe('static');
     expect(parseDevParams('?mockGps=ft1-sants-sagrada').mockGps).toEqual({ trace: 'ft1-sants-sagrada' });

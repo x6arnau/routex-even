@@ -4,6 +4,7 @@
 import type {
   Agency,
   Arrival,
+  DataSource,
   Itinerary,
   LatLon,
   Place,
@@ -71,6 +72,79 @@ export interface WalkProgress {
   arrivalHits: number;
   /** Full-search jump candidate waiting for a second fix (§4.2). */
   jump?: { segIndex: number; progressM: number; count: number };
+  /** Furthest snapped progress reached on this leg (good fixes): the peak a backward walk is measured from (§4.2). */
+  maxM?: number;
+  /** maxM − the last raw snapped progress (before the monotonic clamp). */
+  dropM?: number;
+  /** Consecutive good on-route fixes walking backwards ≥ TURN_AROUND_DROP_M below the peak. */
+  backFixes?: number;
+  /** Metres walked with a GPS course > WRONG_WAY_DEG off the route bearing (§6). */
+  wrongWayM?: number;
+  /** "Turn around / Da la vuelta" (P4, uturn arrow): backward walk (§4.2) or wrong way (§6). */
+  turnAround?: boolean;
+}
+
+/** §3.2 Kalman-lite smoothed position (local metres around the previous estimate). Not persisted (§18.1). */
+export interface SmoothedPosition {
+  lat: number;
+  lon: number;
+  /** Variance P (m²), the same on both axes. */
+  varM2: number;
+  /** Time of the fix it includes. */
+  at: number;
+}
+
+export type HeadingSource = 'gps' | 'compass' | 'none';
+
+/** §6 heading: source selection with hysteresis, circular EMA per source. Not persisted (§18.1). */
+export interface HeadingState {
+  /** Active, labelled source (the HUD shows heading-up vs north-up from it). */
+  source: HeadingSource;
+  /** Smoothed heading of `source` (undefined for `none`). */
+  deg?: number;
+  /** GPS-course condition (v ≥ 1.0 m/s on, < 0.7 m/s off, accuracy ≤ 25 m). */
+  gpsMoving: boolean;
+  /** Smoothed GPS course. */
+  gpsDeg?: number;
+  /** Last raw GPS course while moving (wrong-way check, §6). */
+  course?: { deg: number; at: number };
+  /** Anchor of the derived course (bearing between smoothed positions ≥ 8 m apart). */
+  ref?: { lat: number; lon: number };
+  /** A GPS course jump > 90° waiting for a second agreeing fix. */
+  jump?: { deg: number };
+  /** Last phone-compass reading. */
+  compass?: { deg: number; at: number; accuracyDeg?: number };
+  compassDeg?: number;
+  /** A different source whose condition must hold HEADING_SWITCH_S before it becomes active. */
+  pending?: { source: HeadingSource; since: number };
+}
+
+/** §8.1 off-route detection with hysteresis (good fixes in WALK / REROUTING only). */
+export interface OffRouteState {
+  off: boolean;
+  /** First good fix of the current away run (d > threshold, or walking back ≥ TURN_AROUND_REROUTE_M). */
+  awaySince?: number;
+  awayFixes: number;
+  /** While off: since when the fixes are back within OFFROUTE_RETURN_FACTOR × threshold. */
+  backSince?: number;
+  /** Last good fix considered (a gap longer than OFFROUTE_HOLD_S restarts the away run). */
+  lastAt?: number;
+}
+
+/** §8.2 walk reroutes: rate limit, back-off, timeout. Survives the reroute itself (persisted, §18.1). */
+export interface RerouteState {
+  /** Last /walk reroute request (automatic or menu). */
+  lastAt?: number;
+  /** Consecutive failures (back-off 15 → 30 → 60 s); reset by a new route. */
+  failures: number;
+  /** The pending request started (REROUTING). */
+  pendingSince?: number;
+  /** The pending request came from the menu (#8): not cancelled by a return on route. */
+  manual?: boolean;
+  /** The last reroute failed (P4 `Sin ruta nueva · sigue la flecha`) at this time. */
+  failedAt?: number;
+  /** Reroutes requested this journey. */
+  count: number;
 }
 
 /**
@@ -157,7 +231,8 @@ export interface JourneyState {
   planFrom?: LatLon;
   planRequestedAt?: number;
   planFetchedAt?: number;
-  planSource?: Itinerary['planner'];
+  /** Who produced the READY options (S3 credit): `merged` = TMB + Transitous. */
+  planSource?: Itinerary['planner'] | 'merged';
   /** READY options (≤ MAX_OPTIONS). */
   options?: Itinerary[];
   /** The chosen itinerary (walk legs may be replaced by /walk results). */
@@ -170,6 +245,16 @@ export interface JourneyState {
   walk?: WalkProgress;
   /** Walking pace of this journey (§3.3). */
   pace?: PaceState;
+  /** §3.2 smoothed position (drives snapping, off-route, reroute origin). */
+  smooth?: SmoothedPosition;
+  /** §6 heading source and value. */
+  heading?: HeadingState;
+  /** §8.1 off-route state of the current walk leg. */
+  offRoute?: OffRouteState;
+  /** §8.2 reroute rate limit and back-off (per journey). */
+  reroute?: RerouteState;
+  /** Walk legs whose maneuvers were derived from the leg shape (§5.5; the HUD marks distances `~`). */
+  derivedLegs?: Record<string, true>;
   target?: TargetDeparture;
   /** §14 status of `target` in WALK (to a station), AT_STATION and TRANSFER. */
   departure?: DepartureTracking;
@@ -221,10 +306,11 @@ export type EngineEvent =
   | { type: 'compass'; now: number; headingDeg: number; accuracyDeg?: number }
   /** `useCached`: the user accepted a cached fix on gpsWait (≤ PLAN_FIX_CACHED_MAX_S old). */
   | { type: 'destinationSelected'; now: number; place: Place; useCached?: boolean }
-  | { type: 'planResult'; now: number; requestId: number; itineraries: Itinerary[]; source?: Itinerary['planner'] }
+  | { type: 'planResult'; now: number; requestId: number; itineraries: Itinerary[]; source?: Itinerary['planner'] | 'merged' }
   | { type: 'planError'; now: number; requestId: number; code: string }
   | { type: 'routeChosen'; now: number; itineraryId: string }
-  | { type: 'walkResult'; now: number; requestId: number; legIndex: number; route: WalkRoute }
+  /** `source`: the envelope's (`derived` = the client-side third tier; the HUD marks it `~`). */
+  | { type: 'walkResult'; now: number; requestId: number; legIndex: number; route: WalkRoute; source?: DataSource }
   | { type: 'walkError'; now: number; requestId: number; code: string }
   | { type: 'stationData'; now: number; stationId: string; exits?: StationExit[]; transfers?: TransferInfo[] }
   | { type: 'arrivals'; now: number; key: string; arrivals: Arrival[]; stale?: boolean }
@@ -245,7 +331,7 @@ export type Effect =
   /** `requestId` is echoed in `planResult` / `planError`. */
   | { type: 'fetchPlan'; requestId: number; from: LatLon; to: LatLon; time: number }
   /** `requestId` is echoed in `walkResult` / `walkError`. */
-  | { type: 'fetchWalk'; requestId: number; legIndex: number; from: LatLon; to: LatLon }
+  | { type: 'fetchWalk'; requestId: number; legIndex: number; from: LatLon; to: LatLon; reroute?: boolean }
   | { type: 'fetchStationData'; stationId: StationId }
   | { type: 'startRealtime'; key: string; station: RealtimeStation; line: string; legIndex: number; everyS: number }
   /** Poll `key` now (menu Next train, #19b); the poll set itself follows the state (runtime/pollers.ts). */
@@ -282,7 +368,17 @@ export type EngineAlertKind =
   /** §14.3: re-plan advisable (delay > REPLAN_DELAY_S or nothing within MAX_WAIT_S). */
   | 'other_route'
   /** Menu item 3 answer: data.outcome = retarget | none | missed | info | onTrain | noMetro. */
-  | 'next_train';
+  | 'next_train'
+  /** §8.2 automatic reroute requested (WALK → REROUTING, #7); data.n = reroutes this journey. */
+  | 'off_route'
+  /** #8 menu Reroute inside REROUTE_MANUAL_MIN_S: data.n = seconds left (`Recalculando en {n}s`). */
+  | 'reroute_wait'
+  /** #10 the reroute failed or timed out; the old leg is kept. data.code. */
+  | 'reroute_failed'
+  /** §4.2 / §6: the user started walking the wrong way. */
+  | 'turn_around'
+  /** §5.3 long press: re-show the current instruction (maneuverIndex = leg.steps index, absent = arrival). */
+  | 'repeat';
 
 export interface EngineAlert {
   /** Dedupe id, e.g. `m:0:2:near`, `getoff:1`. */

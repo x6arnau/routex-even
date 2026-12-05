@@ -1,0 +1,15 @@
+{
+  "capturedAt": "2026-12-04T23:40:42+01:00",
+  "url": "https://routing.openstreetmap.de/routed-foot/route/v1/foot/2.158030,41.392820;2.161900,41.394920?overview=full&geometries=polyline6&steps=true",
+  "provider": "osrm-foot",
+  "status": 200,
+  "label": "FGC Provença → Casa Milà (api-contract §5.3)",
+  "from": {
+    "lat": 41.39282,
+    "lon": 2.15803
+  },
+  "to": {
+    "lat": 41.39492,
+    "lon": 2.1619
+  }
+}

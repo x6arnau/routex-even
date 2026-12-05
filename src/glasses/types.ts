@@ -144,7 +144,8 @@ export interface RouteOptionsView extends ViewBase {
   options: RouteOptionView[];
   /** Most severe alert touching any option (detail line 1). */
   alert?: { lines: string[]; header: string };
-  source: 'TMB' | 'Transitous';
+  /** Planner credit (`Fuente: Transitous` when the fallback produced the plan, api-contract §2.13). */
+  source: 'TMB' | 'Transitous' | 'TMB · Transitous';
   updatedAt: EpochMs;
 }
 
@@ -165,8 +166,15 @@ export interface WalkFamilyView extends ViewBase {
   banner: BannerView | null;
   headingSource: HeadingSource;
   gps: { state: GpsState; accuracyM?: number; lostForS?: number };
-  /** REROUTING / reroute failed: direct-bearing arrow + straight-line distance to `leg.to`. */
+  /** Off route / REROUTING / reroute failed: direct-bearing arrow + straight-line distance to `leg.to`. */
   direct?: BearingView;
+  /** Walking the wrong way (engine §4.2 / §6): uturn arrow with the P4 `Da la vuelta` banner. */
+  turnAround?: boolean;
+  /**
+   * No heading at the start of a leg (engine §6.1 row 3, hud-design S4 "No heading"): the first
+   * instruction names a cardinal, `Ve hacia el NE por C/ de Mallorca` (route bearing here, street).
+   */
+  departCue?: { absoluteDeg: number; street?: string };
   /** Bearing to the destination for the S4t foot. */
   destination: BearingView;
   /** `null` when the phone setting *Minimap* is off. */

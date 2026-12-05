@@ -122,7 +122,7 @@ These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is 
 
 ---
 
-## 3. Source layout (canonical; slices 0–4 implemented, the rest planned)
+## 3. Source layout (canonical; slices 0–5 implemented, the rest planned)
 
 File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
 
@@ -139,7 +139,7 @@ apps/routex/
 │   ├── polyline.ts               polyline6 codec
 │   ├── geo.ts                    haversine, bearings, Catalunya bbox
 │   ├── lines.ts                  line-name normalization, V1 allow-list helpers, summary chain
-│   └── maneuvers.ts              OTP steps → Maneuver, navigation-engine §5.2 normalization
+│   └── maneuvers.ts              OTP steps → Maneuver, navigation-engine §5.2 normalization, §5.5 derived turns (Douglas–Peucker + bearings)
 ├── src/
 │   ├── main.tsx                  React entry; mounts App and side-effect-imports ./glasses-main
 │   ├── App.tsx                   AppShell + router for the phone screens
@@ -189,9 +189,9 @@ apps/routex/
 │   │   ├── types.ts              JourneyState, EngineEvent, Effect, EngineAlert, Fix
 │   │   ├── geo.ts                local projection, haversine, bearings, polyline6 geometry, segment projection
 │   │   ├── journey.ts            journey state machine (reducer + effects), state → screen, entrance/exit selection
-│   │   ├── progress.ts           snap fix to leg geometry, distance along/remaining, current maneuver, stop progress
-│   │   ├── offroute.ts           off-route detection with accuracy-aware threshold and time hysteresis
-│   │   ├── heading.ts            heading source priority (GPS course → phone compass → north-up), smoothing
+│   │   ├── progress.ts           fix acceptance, §3.2 Kalman-lite smoothing, monotonic snapping, turn-around, pace, maneuver stages
+│   │   ├── offroute.ts           off-route detection (accuracy-aware threshold, hold + return hysteresis, suppression zones), reroute rate limit / back-off
+│   │   ├── heading.ts            heading source priority (GPS course → phone compass → north-up), 3 s switch hold, circular EMA; no IMU head-up
 │   │   ├── alerts.ts             maneuver, get-off/transfer and service alerts; dedupe; priorities
 │   │   ├── timing.ts             departure targeting, "only just / run", on-board dead-reckoning, ETAs
 │   │   └── config.ts             tunables (navigation engine §19)
@@ -221,7 +221,7 @@ apps/routex/
 │   │   ├── fake-clock.ts         start (now / scenario) + speed; 0 freezes; never patches Date or timers
 │   │   ├── prng.ts               stateless seeded noise (mock GPS, synthetic data)
 │   │   ├── seed.ts               seedPlaces=demo
-│   │   ├── fixture-client.ts     providers from tests/fixtures/** (lazy import.meta.glob, no fetch); latency/hold/fail/net=offline
+│   │   ├── fixture-client.ts     providers from tests/fixtures/** (lazy import.meta.glob, no fetch); latency/hold/fail/net=offline; /walk: recorded route, else a synthetic rejoin of the planned leg, else a straight line (`derived`)
 │   │   ├── synth-arrivals.ts     synthetic arrivals: boarding train at leg.start, then every 4 min; L9/L10 scheduled
 │   │   │                         (fixture-client.ts serves a recorded expected/realtime answer instead while the clock is ≤ 10 min from its capture)
 │   │   └── scenario-runner.ts    replays a scenario through the real engine to a checkpoint (in-app `checkpoint=`, gallery snapshots)
@@ -246,7 +246,7 @@ apps/routex/
 │   │   └── geocode.ts            GET /geocode/poi
 │   ├── providers/
 │   │   ├── tmb-planner.ts        TMB planner (OTP-style) → Itinerary[]
-│   │   ├── transitous.ts         Transitous /api/v6/plan fallback → Itinerary[]
+│   │   ├── transitous.ts         Transitous /api/v6/plan fallback → Itinerary[] (stops → TMB/FGC StationIds, v1 lines only)
 │   │   ├── valhalla.ts           Valhalla pedestrian → WalkRoute (primary)
 │   │   ├── osrm-foot.ts          OSRM foot → WalkRoute (backup)
 │   │   ├── tmb-imetro.ts         TMB iMetro → Arrival[]
@@ -261,6 +261,7 @@ apps/routex/
 │       ├── middleware.ts         request log, CORS, OPTIONS 204, per-route rate limit
 │       ├── rate-limit.ts         per-IP sliding window (in-isolate in v1)
 │       ├── upstream.ts           fetch with timeout + User-Agent, typed UpstreamError, TMB auth
+│       ├── upstream-guard.ts     ≤ 1 request/s per upstream host (FOSSGIS Valhalla / OSRM, Transitous); a wait > 2 s skips to the next provider
 │       ├── validate.ts           lat,lon / bbox / ISO time / station id validation
 │       ├── errors.ts, envelope.ts, log.ts
 │       ├── station-index.ts, data.ts   station index types and the bundled JSON
@@ -272,7 +273,7 @@ apps/routex/
 │       └── arrivals.ts           real-time post-processing (≥ now − 30 s, ≤ 3 per line+headsign, ≤ 12, sorted)
 ├── scripts/
 │   ├── check-bundle.ts, check-prod-bundle.ts, check-app-json.ts   build guards (dev code / secrets / local Worker URL in dist; manifest rules, Worker placeholder, workers.dev cache warning)
-│   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios; `--realtime` records iMetro, the FGC feed and the `rt` plan sets
+│   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios; `--realtime` records iMetro, the FGC feed and the `rt` plan sets; `--walk` / `--transitous` record the FOSSGIS routers and Transitous (≥ 1.1 s apart, Routex User-Agent, no keys)
 │   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts, fgc-coverage.ts (manual live probe of FGC line coverage)
 │   └── lib/                      dev-vars.ts (reads .dev.vars, redacts), scrub.ts
 └── tests/                        unit/ (engine, HUD, client), worker/ (adapters, routes, cache; recorded fixtures), hud/ (simulator), fixtures/
@@ -568,17 +569,19 @@ sequenceDiagram
   participant R as Runtime
   participant WC as worker-client
   participant W as Worker (Valhalla → OSRM)
-  E-->>R: WALK→REROUTING (off-route ≥ 4 s) — only if ≥ 15 s since last reroute
-  R->>WC: GET /walk?from=current&to=leg target (entrance or destination) [abort previous]
-  WC->>W: Valhalla pedestrian (≤ 1 req/s upstream)
-  W-->>R: WalkRoute
-  R->>E: step(state, {type:'walkResult', now, legIndex, route})
-  E->>E: if leg ends at a station: recompute walk ETA vs departure<br/>→ keep the line, shift to the next train if needed
+  E-->>R: WALK→REROUTING (off-route ≥ 4 s) — only if ≥ 15 s since last reroute<br/>(fetchWalk requestId, from = smoothed position)
+  R->>WC: GET /walk?from=current&to=leg target (entrance or destination)&lang [abort previous]
+  WC->>W: Valhalla pedestrian (≤ 1 req/s upstream) → OSRM foot on failure
+  W-->>R: WalkRoute (source valhalla | osrm-foot)
+  R->>E: step(state, {type:'walkResult', now, requestId, legIndex, route, source})
+  E->>E: replace geometry + steps (enter_station at an entrance), re-time the leg,<br/>reset snapping / stages / off-route; the next ticks re-run the §14 departure check
   E-->>R: REROUTING→WALK, persist
   Note over R,E: /plan is called again only from menu item 2 (Reroute),<br/>when the planned line is disrupted (alert), or when no train fits.
 ```
 
-- **Network failure** during a reroute: stay on the old route, show the P4 banner `Sin ruta nueva · sigue la flecha` with the direct-bearing arrow, and retry with back-off 15 → 30 → 60 s ([engine §8.2](./navigation-engine.md#82-reroute-walk-only)). Guidance keeps working off the stored geometry.
+- **Network failure** during a reroute (or no answer in `REROUTE_TIMEOUT_S`, 8 s): stay on the old route, show the P4 banner `Sin ruta nueva · sigue la flecha` with the direct-bearing arrow, and retry with back-off 15 → 30 → 60 s ([engine §8.2](./navigation-engine.md#82-reroute-walk-only)). Guidance keeps working off the stored geometry; a late answer is dropped by its request id.
+- **Back on route before the answer** (automatic reroutes only): the engine returns to `WALK` on the old leg and drops the pending request (testing O5).
+- **Implemented in slice 5:** `src/engine/{offroute,heading}.ts`, the reroute transitions in `journey.ts`, the P4 banners in `src/runtime/app.ts` (`route-banner=<key>` log), `/v1/walk` in `server/routes/walk.ts`.
 - **Menu item 2:** on S4 a walk reroute (`/walk`); on S6–S10, or while a P2 'Recalcular' banner shows, a re-plan (`/plan`) shown as the S3 re-plan list ([HUD §10](./hud-design.md#10-contextual-menu)).
 - Metro is high-frequency, so "missed the planned train" normally means "take the next one". A full replan is only needed for disruptions.
 
@@ -808,6 +811,8 @@ export interface Env {
   ALLOWED_ORIGIN?: string;      // [vars]
   BUILD?: string;               // [vars] build label reported by /v1/health ('dev' locally)
   UPSTREAM_USER_AGENT?: string; // [vars] identifies Routex to FOSSGIS, Photon, Transitous, FGC
+  WALK_ROUTERS?: string;        // [vars, optional] /walk chain, default 'valhalla,osrm-foot' (`--var WALK_ROUTERS:osrm-foot` forces the fallback locally)
+  PLAN_PROVIDERS?: string;      // [vars, optional] /plan chain, default 'tmb-planner,transitous' (`--var PLAN_PROVIDERS:transitous`)
   ROUTEX_CACHE?: KvLike;        // optional KV binding for the long-lived cache tiers (§9.3)
 }
 ```
@@ -818,8 +823,8 @@ Full request and response shapes are in [api-contract.md](./api-contract.md). Al
 
 | Route | Provider chain | Upstream(s) | Notes |
 |---|---|---|---|
-| `GET /plan?from&to&time&arriveBy` | `tmb-planner` → `transitous` | `api.tmb.cat/v1/planner/plan`; `api.transitous.org/api/v6/plan` | ISO time → `date` MM-DD-YYYY + `time` hh:mm(am\|pm) in Europe/Madrid. Requests `mode=SUBWAY,WALK` (Verified 2026-12-04: returns TMB and FGC L-lines; `TRANSIT,WALK` returns bus/Renfe). Line filter, trim to 3, attach entrance/exit |
-| `GET /walk?from&to` | `valhalla` → `osrm-foot` | `valhalla1.openstreetmap.de/route` (pedestrian, polyline6); `routing.openstreetmap.de/routed-foot` | Normalizes to `Maneuver` `type`/`direction`/`street`. Post-processing: merge, drop turns < ~15 m, collapse keep-left/right noise. HUD text is built from structured fields via i18n, not from upstream instruction strings |
+| `GET /plan?from&to&time&arriveBy` | `tmb-planner` → `transitous` | `api.tmb.cat/v1/planner/plan`; `api.transitous.org/api/v6/plan` | ISO time → `date` MM-DD-YYYY + `time` hh:mm(am\|pm) in Europe/Madrid. Requests `mode=SUBWAY,WALK` (Verified 2026-12-04: returns TMB and FGC L-lines; `TRANSIT,WALK` returns bus/Renfe). Line filter, trim to 3, attach entrance/exit (both planners; Transitous by geometry, `shared/exits.ts`) |
+| `GET /walk?from&to&lang` | `valhalla` → `osrm-foot` (`WALK_ROUTERS`) | `valhalla1.openstreetmap.de/route` (pedestrian, polyline6); `routing.openstreetmap.de/routed-foot` | Normalizes to `Maneuver` `type`/`direction`/`street`. Post-processing: merge, drop turns < ~15 m, collapse keep-left/right noise. HUD text is built from structured fields via i18n, not from upstream instruction strings. 1 req/s per router, whole chain ≤ 5 s (api-contract §2.12), 10 min cache, 24 h last-good; a local throttle is a 503 without error marker |
 | `GET /realtime/metro/:stationCode` | `tmb-imetro` | `api.tmb.cat/v1/itransit/metro/estacions?estacions=` | `propers_trens[].temps_arribada` (epoch ms) → `Arrival.at`; `desti_trajecte` → `headsign`; `nom_linia` → `line` |
 | `GET /realtime/fgc/:stopId` | `fgc-gtfsrt` | FGC ODS `trip-updates-gtfs_realtime` | Reads a shared feed snapshot (9.5) and filters by stop |
 | `GET /stations/:stationId/exits` | `tmb-transit` / `fgc-exits` | `transit/estacions/{grup}/accessos` (+ `/fisics`); static OSM extract for FGC | `kind` from physical accesses (lift/stairs/escalator); `source: 'TMB' \| 'OSM'` |
@@ -887,10 +892,10 @@ A failing backend (Cache API 413, KV quota) never fails the request; it is logge
 
 | Upstream | Policy | Worker behaviour |
 |---|---|---|
-| Valhalla / OSRM (FOSSGIS) | ~1 req/s, no heavy use, identify the app | Token bucket of 1 req/s per upstream; queued requests wait ≤ 2 s, then fall over to the other router; `User-Agent` + `Referer` set. Self-host Valhalla before public launch |
+| Valhalla / OSRM (FOSSGIS) | ~1 req/s, no heavy use, identify the app | One slot per second per upstream host (`server/lib/upstream-guard.ts`, slice 5); a request waits for its slot, and one that would wait > 2 s falls over to the other router (then to the client's derived turns); `User-Agent` set (no `Referer`: a Worker has no page). Self-host Valhalla before public launch |
 | FGC ODS | 5,000 req/day (`x-ratelimit-limit`) | Feed fetched centrally, never per client request (9.5). Reads `x-ratelimit-remaining`; below 20 % remaining, snapshot TTLs double |
 | Photon | Fair use, throttled when extensive | 24 h cache, 1 req/s token bucket, `User-Agent` set |
-| Transitous | > 720 `/plan` per 24 h is heavy use; open-source, non-commercial only | Fallback only; counted in logs; `User-Agent` with repo URL; attribution link in Licences |
+| Transitous | > 720 `/plan` per 24 h is heavy use; open-source, non-commercial only | Fallback only (TMB failed or answered no route); the same 1 req/s slot guard; every call logged (`transitous-call`); `User-Agent` with repo URL; attribution link in Licences and the S3 credit |
 | TMB | Quotas unpublished | Cache per the TTL table; log 403/429 |
 
 - In v1 the token buckets are per Worker isolate. That is adequate at low traffic but not a global guarantee.
@@ -1003,7 +1008,8 @@ Active only when `import.meta.env.DEV` is true: `glasses-main.ts` reaches `src/d
 | `seed` | Noise seed (default 1) |
 | `gpsGap` | Drop fixes between two seconds after the clock start (e.g. `120-180`) |
 | `heading` | `off` = strip `heading` from fixes (north-up fallback) |
-| `offroute` | 40 m perpendicular excursion after N metres of the walk |
+| `offroute` | 40 m perpendicular excursion after N metres of the first walk leg (once: after a reroute the walker follows the new route) |
+| `reverse` | Turn around after N metres of the first walk leg (walks back, course flipped; once): the turn-around scenario |
 | `scenario` | Load `tests/fixtures/scenarios/<id>.json` (start time, origin, destination, seeds) and turn on `fixtures=client` |
 | `fixtures` | `client` = the **client** answers from `tests/fixtures/expected/**` (`src/dev/fixture-client.ts`, lazy `import.meta.glob`, no fetch). The Worker has no fixture mode and there is no `X-Routex-Fixture` header |
 | `latency`, `hold`, `fail`, `net` | Fixture client: delay every answer (ms); never answer one route (`hold=plan`); fail one route (`fail=plan:UPSTREAM_ERROR`); `net=offline` fails everything with `OFFLINE` |

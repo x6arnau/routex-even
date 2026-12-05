@@ -5,10 +5,11 @@ import type { ManeuverType, TurnDirection } from '../../../shared/types';
 import { msg, resolve, t, type Lang, type MessageKey, type Msg, type MsgParam } from '../../i18n';
 import { formatCardinal, formatDistance, formatDuration, relativeArrow } from '../../i18n/format';
 import { ARROW_GLYPH, arrowKindFor, arrowKindForBearing, arrowKindForStage, type ArrowKind } from '../../map/arrows';
-import { LAYOUT_WALK, LAYOUT_WALK_NO_MINIMAP, LAYOUT_WALK_TEXT } from '../layouts';
+import { LAYOUT_WALK, LAYOUT_WALK_NO_MINIMAP, LAYOUT_WALK_TEXT, textBox } from '../layouts';
 import { menuFor } from '../menu';
 import type { BearingView, HudRenderState, RenderFlags, TextColor, WalkFamilyView } from '../types';
-import { abbreviateStreet } from '../utils';
+import { abbreviateStreet, wrapText } from '../utils';
+import { getTextWidth } from '@evenrealities/pretext';
 import { build, clockAnd, flagged, header, line, lines } from './common';
 
 const MANEUVER_KEY: Record<TurnDirection, MessageKey> = {
@@ -63,11 +64,12 @@ export function bearingText(lang: Lang, b: BearingView): string {
 
 /** Which sprite the `arrow` container shows. */
 export function walkArrowKind(view: WalkFamilyView): ArrowKind {
+  if (view.turnAround) return 'uturn';
   if (view.direct) return view.direct.relativeDeg === null ? 'straight' : arrowKindForBearing(view.direct.relativeDeg);
   return arrowKindForStage(view.maneuver.type, view.maneuver.direction, view.maneuver.stage);
 }
 
-function instrLines(view: WalkFamilyView, lang: Lang, textOnly: boolean, secondLine: string | null): string[] {
+function instrLines(view: WalkFamilyView, lang: Lang, textOnly: boolean, secondLine: string | null, widthPx: number): string[] {
   const m = view.maneuver;
   let distance: string;
   let street: string;
@@ -76,13 +78,44 @@ function instrLines(view: WalkFamilyView, lang: Lang, textOnly: boolean, secondL
     street = view.direct.relativeDeg === null ? formatCardinal(view.direct.absoluteDeg, lang) : '';
   } else {
     distance = m.stage === 'now' ? t(lang, 'walk.now') : `${m.derived ? '~' : ''}${formatDistance(m.distanceM, lang)}`;
-    if (m.derived) street = '';
+    if (view.departCue && secondLine === null) {
+      // No heading at the start of the leg: `Ve hacia el NE por C/ de Mallorca` (engine §6.1 row 3).
+      const cueStreet: MsgParam = view.departCue.street ? abbreviateStreet(view.departCue.street) : { msg: msg('man.genericStreet') };
+      const cue = t(lang, 'walk.headCardinal', { card: formatCardinal(view.departCue.absoluteDeg, lang), street: cueStreet });
+      // Too wide for one line next to the arrow: the cue takes both lines (the leg has not
+      // started; the header keeps the remaining distance), never a truncated street.
+      if (getTextWidth(cue) > widthPx) {
+        const wrapped = cueLines(cue, typeof cueStreet === 'string' ? cueStreet : resolve(lang, cueStreet.msg), widthPx);
+        if (textOnly) wrapped[0] = `${ARROW_GLYPH[walkArrowKind(view)]}  ${wrapped[0]}`;
+        return wrapped;
+      }
+      street = cue;
+    } else if (m.derived) street = '';
     else if (m.stage === 'far' && view.currentStreet) street = t(lang, 'walk.along', { street: abbreviateStreet(view.currentStreet) });
     else street = m.street ? abbreviateStreet(m.street) : '';
   }
   if (secondLine !== null) street = secondLine;
   const first = textOnly ? `${ARROW_GLYPH[walkArrowKind(view)]}  ${distance}` : distance;
   return [first, street];
+}
+
+/**
+ * The cardinal cue over two lines, broken before the street's preposition so the street stays
+ * whole: `Ve hacia el SE` / `por C/ de Tarragona` (`Head SE` / `on C/ de Tarragona`); plain
+ * word wrap when that split does not fit.
+ */
+function cueLines(cue: string, street: string, widthPx: number): string[] {
+  const at = cue.lastIndexOf(street);
+  if (at > 0) {
+    const head = cue.slice(0, at).trimEnd();
+    const cut = head.lastIndexOf(' ');
+    if (cut > 0) {
+      const first = head.slice(0, cut);
+      const second = `${head.slice(cut + 1)} ${street}`;
+      if (getTextWidth(first) <= widthPx && getTextWidth(second) <= widthPx) return [first, second];
+    }
+  }
+  return wrapText(cue, widthPx, 2);
 }
 
 export interface WalkFamilyExtras {
@@ -115,7 +148,7 @@ export function renderWalkFamily(
     hdr: header(layout, left, flagged(right, view.alertFlag)),
     banner: line(layout, 'banner', bannerText),
     main: extras.main.length ? lines(layout, 'main', extras.main) : ' ',
-    instr: lines(layout, 'instr', instrLines(view, lang, textOnly, extras.instrSecond ?? null)),
+    instr: lines(layout, 'instr', instrLines(view, lang, textOnly, extras.instrSecond ?? null, textBox(layout, 'instr').px)),
   };
   if (textOnly) texts.foot = line(layout, 'foot', `${bearingText(lang, view.destination)} · ${t(lang, 'common.textMode')}`);
 

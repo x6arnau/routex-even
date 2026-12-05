@@ -3,13 +3,13 @@
   "title": "S6 Approach Espanya (engine)",
   "state": "AT_STATION",
   "view": {
-    "now": 1796404072000,
-    "remainingM": 299,
-    "remainingS": 214,
+    "now": 1796404074000,
+    "remainingM": 298,
+    "remainingS": 213,
     "maneuver": {
       "type": "turn",
       "direction": "left",
-      "distanceM": 57,
+      "distanceM": 56,
       "street": "Plaça d'Espanya",
       "stage": "prepare"
     },
@@ -26,12 +26,12 @@
     "headingSource": "gps",
     "gps": {
       "state": "ok",
-      "accuracyM": 9
+      "accuracyM": 10
     },
     "destination": {
       "relativeDeg": -103,
       "absoluteDeg": 36,
-      "distanceM": 3777
+      "distanceM": 3778
     },
     "minimap": {
       "status": "ready",

@@ -128,6 +128,30 @@ describe('retries and errors (api-contract §2.12)', () => {
     await expect(second).resolves.toMatchObject({ data: [] });
   });
 
+  it('sends /walk with the HUD language (default es); a newer /walk (reroute) aborts the previous one', async () => {
+    const hang = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        setTimeout(() => resolve(ok({ data: {}, source: 'valhalla', fetchedAt: 1 })), 50);
+      });
+    const spy = vi.fn(hang);
+    const fetchImpl = spy as unknown as typeof fetch;
+    let lang: 'es' | 'en' = 'en';
+    const providers = createWorkerProviders({ apiBase: '/v1', now: () => NOW, fetchImpl, sleep: async () => {}, lang: () => lang });
+    const first = providers.walk.walk(FROM, TO).catch((e: unknown) => e);
+    lang = 'es';
+    const second = providers.walk.walk(TO, FROM);
+    expect(await first).toMatchObject({ code: 'ABORTED' });
+    await expect(second).resolves.toMatchObject({ source: 'valhalla' });
+    expect(spy.mock.calls.map((c) => c[0])).toEqual([
+      '/v1/walk?from=41.377800,2.145800&to=41.403600,2.174400&lang=en',
+      '/v1/walk?from=41.403600,2.174400&to=41.377800,2.145800&lang=es',
+    ]);
+    const plain = client(async () => ok({ data: {}, source: 'osrm-foot', fetchedAt: 1 }));
+    await plain.providers.walk.walk(FROM, TO);
+    expect(plain.fetch.mock.calls[0][0]).toMatch(/&lang=es$/);
+  });
+
   it('honours an external AbortSignal', async () => {
     const hang = (_url: string, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));

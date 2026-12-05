@@ -1,0 +1,82 @@
+{
+  "data": {
+    "from": {
+      "lat": 41.3778,
+      "lon": 2.1458
+    },
+    "to": {
+      "lat": 41.374951,
+      "lon": 2.148529
+    },
+    "distanceM": 455,
+    "durationS": 364,
+    "geometry": "o_o|mAo_~aCgAbBbAtAfCsD|Ws^vKuPlE_HlAiBd@s@^m@lCiERi@vKoOxIkN|JgNjD{En@{@XYJMhCuD`AmAx@iA`JiM~NsUn@aAzQzVBD`@h@bAs@v@g@l@a@|BEpAHj@iCr@wBhAeBrAeA",
+    "steps": [
+      {
+        "type": "depart",
+        "distanceM": 6,
+        "street": "Carrer de Tarragona",
+        "location": {
+          "lat": 41.3778,
+          "lon": 2.1458
+        },
+        "geometryIndex": 0
+      },
+      {
+        "type": "turn",
+        "direction": "uturn",
+        "distanceM": 354,
+        "street": "Carrer de Tarragona",
+        "location": {
+          "lat": 41.377836,
+          "lon": 2.14575
+        },
+        "geometryIndex": 1
+      },
+      {
+        "type": "turn",
+        "direction": "right",
+        "distanceM": 49,
+        "street": "Plaça d'Espanya",
+        "location": {
+          "lat": 41.375588,
+          "lon": 2.148659
+        },
+        "geometryIndex": 24
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 22,
+        "street": "Carrer de la Creu Coberta",
+        "location": {
+          "lat": 41.375267,
+          "lon": 2.148253
+        },
+        "geometryIndex": 27
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 24,
+        "street": "Carrer de la Creu Coberta",
+        "location": {
+          "lat": 41.375078,
+          "lon": 2.148314
+        },
+        "geometryIndex": 32
+      },
+      {
+        "type": "arrive",
+        "distanceM": 0,
+        "location": {
+          "lat": 41.374951,
+          "lon": 2.148529
+        },
+        "geometryIndex": 36
+      }
+    ]
+  },
+  "source": "osrm-foot",
+  "fetchedAt": 1796424045000
+}

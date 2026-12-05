@@ -1,0 +1,121 @@
+{
+  "data": {
+    "from": {
+      "lat": 41.377766,
+      "lon": 2.145755
+    },
+    "to": {
+      "lat": 41.374949,
+      "lon": 2.149076
+    },
+    "distanceM": 643,
+    "durationS": 482,
+    "geometry": "k}n|mAu|}aC~@sA|Wq^vKuPlEaHlAiBhU|o@`@S`@Y|@rAVp@|h@qPnb@eLr@KdA_@bCs@@yB@mAhC?`@}_@@mGAw@@gB@}AVuc@B}@?a@lHgOjGXdA{AcBiCt@aAUa@~IwNkSoW",
+    "steps": [
+      {
+        "type": "depart",
+        "distanceM": 122,
+        "street": "Carrer de Tarragona",
+        "instruction": "Camine hacia el sureste por Carrer de Tarragona.",
+        "location": {
+          "lat": 41.377766,
+          "lon": 2.145755
+        },
+        "geometryIndex": 0
+      },
+      {
+        "type": "turn",
+        "direction": "right",
+        "distanceM": 76,
+        "street": "Carrer del Consell de Cent",
+        "instruction": "Gire a la derecha hacia Carrer del Consell de Cent.",
+        "location": {
+          "lat": 41.376989,
+          "lon": 2.146783
+        },
+        "geometryIndex": 5
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 170,
+        "street": "Carrer de Béjar",
+        "instruction": "Gire a la izquierda para permanecer en Carrer del Consell de Cent.",
+        "location": {
+          "lat": 41.376632,
+          "lon": 2.146
+        },
+        "geometryIndex": 6
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 16,
+        "street": "Carrer de la Creu Coberta",
+        "instruction": "Gire a la izquierda hacia Carrer de la Creu Coberta/N-340.",
+        "location": {
+          "lat": 41.375189,
+          "lon": 2.146496
+        },
+        "geometryIndex": 15
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 145,
+        "street": "Carrer de la Creu Coberta",
+        "instruction": "Gire a la izquierda para permanecer en Carrer de la Creu Coberta.",
+        "location": {
+          "lat": 41.375118,
+          "lon": 2.146596
+        },
+        "geometryIndex": 18
+      },
+      {
+        "type": "turn",
+        "direction": "right",
+        "distanceM": 29,
+        "street": "Plaça d'Espanya",
+        "instruction": "Gire a la derecha hacia Plaça d'Espanya.",
+        "location": {
+          "lat": 41.374934,
+          "lon": 2.14828
+        },
+        "geometryIndex": 27
+      },
+      {
+        "type": "elevator",
+        "distanceM": 35,
+        "instruction": "Tome el ascensor a Level -2.",
+        "location": {
+          "lat": 41.374815,
+          "lon": 2.148382
+        },
+        "geometryIndex": 30
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 48,
+        "instruction": "Gire a la izquierda hacia la calzada.",
+        "location": {
+          "lat": 41.374623,
+          "lon": 2.148684
+        },
+        "geometryIndex": 33
+      },
+      {
+        "type": "arrive",
+        "distanceM": 0,
+        "instruction": "Su destino está a la izquierda.",
+        "location": {
+          "lat": 41.374949,
+          "lon": 2.149076
+        },
+        "geometryIndex": 34
+      }
+    ]
+  },
+  "source": "valhalla",
+  "fetchedAt": 1796424043000
+}

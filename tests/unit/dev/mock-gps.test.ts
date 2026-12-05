@@ -85,3 +85,39 @@ describe('mock GPS', () => {
     expect(got).toHaveLength(4);
   });
 });
+
+describe('mock GPS slice 5 options', () => {
+  it('offrouteHold keeps the excursion 40 m off for that many metres (default 40 m)', () => {
+    const offFor = (extra: Partial<ConstructorParameters<typeof MockGps>[0]>) =>
+      (collect(3, { offrouteM: 20, ...extra }, walkCtx, 300) as Fix[]).filter((f) => nearestOnLine(geom, geom.proj.toXY({ lat: f.latitude, lon: f.longitude })).d > 30).length;
+    const short = offFor({});
+    const long = offFor({ offrouteHoldM: 200 });
+    expect(short).toBeLessThan(45); // ~40 m hold (+ ramps) at 1.4 m/s
+    expect(long).toBeGreaterThan(130); // ~200 m hold
+  });
+
+  it('offroute applies once, on the first walk context only (a rerouted leg is walked straight)', () => {
+    let now = T0;
+    const mock = new MockGps({ mode: 'route', origin: leg.from.location, seed: 3, startMs: T0, now: () => now, offrouteM: 50 });
+    const first = (t: number) => {
+      now = T0 + t * 1000;
+      return mock.fixAt(now, walkCtx)!;
+    };
+    const p = first(55); // 77 m walked: inside the 40 m hold
+    expect(nearestOnLine(geom, geom.proj.toXY({ lat: p.latitude, lon: p.longitude })).d).toBeGreaterThan(30);
+    const second: LocationContext = { ...walkCtx, since: T0 + 60_000, key: 'walk:0:rerouted' };
+    now = T0 + 120_000; // 84 m into the second context: would be inside the excursion
+    const q = mock.fixAt(now, second)!;
+    expect(nearestOnLine(geom, geom.proj.toXY({ lat: q.latitude, lon: q.longitude })).d).toBeLessThan(7.5);
+  });
+
+  it('reverse turns the walker around after N metres with the course flipped', () => {
+    const fixes = collect(3, { reverseM: 40 }, walkCtx, 60) as Fix[];
+    const along = (f: Fix) => nearestOnLine(geom, geom.proj.toXY({ lat: f.latitude, lon: f.longitude })).s;
+    expect(along(fixes[28])).toBeGreaterThan(30); // 39 m
+    expect(along(fixes[50])).toBeLessThan(along(fixes[28]) - 15); // 40 − (70 − 40) = 10 m
+    const fwd = fixes[10].heading!;
+    const back = fixes[45].heading!;
+    expect(Math.abs((((back - fwd) % 360) + 360) % 360 - 180)).toBeLessThan(30);
+  });
+});

@@ -54,6 +54,8 @@ tests/
 
 All engine modules are pure TypeScript: every event carries `now`, so engine tests pass times explicitly and feed synthetic fixes (no fake timers). Fake timers or an injected clock are only for runtime tests (`tests/unit/runtime/ticker.test.ts` drives the ticker with `FakeClock` and a manual `wake()`). Geometry helpers are tested with real Barcelona coordinates so metre-level maths is checked at 41.4° N.
 
+Implemented in slice 5: `tests/unit/engine/guidance.test.ts` (P5–P7, P10 on the recorded Valhalla golden, the §3.2 smoothing, the turn-around rules, §5.5 derived maneuvers with `~`, `repeat`), `offroute.test.ts` (O1–O4, O6–O8, return hysteresis, suppression zones), `reroute.test.ts` (R1–R6, O5, #9, the 8 s timeout, the 15 → 30 → 60 s back-off), `heading.test.ts` (§6 source selection, hysteresis, jump filter, compass), `tests/unit/runtime/reroute.test.ts` (fake timers: the real ticker + mock GPS `offroute=150` / `reverse=120` + fixture /walk: one reroute, failing reroutes with `offrouteHold=200` ≥ 3 attempts 15 s then 30 s apart, `Turn around` then a reroute forward and `route-banner=none`, O7 with `gpsGap` (no reroute, the P7 `No GPS · Ns ago` banner on S4), long press on S4 repeats the instruction, long press during `Rerouting...` is feedback only (`alert=repeat shown=0`), the P7 start hint + cardinal first instruction with `heading=off` standing still), `tests/unit/engine/walk-carry-over.test.ts` (off-route / failed reroute end at #12 so S6 has no `direct`; no stale smoothed position after a ride; one egress `/walk` from the exit; a reroute that superseded the initial `/walk` leaves derived maneuvers), `tests/worker/routes/walk-budget.test.ts` (the `/walk` chain answers within 5 s with Valhalla hung; a local throttle is a 503 without error marker), `tests/unit/dev/{mock-gps,fixture-walk}.test.ts` (`offroute` / `reverse` once on the first walk leg; the fixture /walk tiers) and `tests/unit/data/worker-client.test.ts` (`/walk?…&lang=`, supersede). Shared walk helpers: `tests/unit/engine/walk-helpers.ts`.
+
 Implemented so far (slice 2): `tests/unit/engine/progress.test.ts` (P1–P4, P8, P9, fix acceptance), `timing.test.ts` (dead reckoning with and without stop times, A1–A3, A5, T1–T4, T7), `journey.test.ts` (J1–J3, key effects, replay determinism = engine scenario 25), `journey-guards.test.ts` (J11–J15: stale data never drives the state machine), `tests/unit/runtime/app.test.ts` (runtime wiring, menu tap guard, gpsWait planning origin), `purity.test.ts` (no `Date.now`/`new Date`/`fetch`/storage/DOM/SDK in `src/engine/**`), `tests/unit/dev/mock-gps.test.ts`, `tests/unit/runtime/ticker.test.ts`, `tests/unit/store/places.test.ts` and `tests/unit/gallery/build-gallery.test.ts` (engine-replayed view snapshots in `tests/fixtures/screens/`; regenerate with `npx vitest run tests/unit/gallery -u`).
 
 Default tunables (from the brief; tests import them from the same config object so a tuning change updates the tests):
@@ -223,9 +225,9 @@ The Worker adapters turn upstream responses into the normalized types in `shared
 | TMB transit `corresp` → `TransferInfo[]` (implemented) | `tmb/transit/corresp-<linia>-<estacio>.json` + `server/data/transfers.json` | Metro rows on v1 lines kept; curated rows win; golden `expected/stations/TMB-<grup>.transfers.json` |
 | FGC GTFS-RT trip updates → `Arrival[]` (implemented, `tests/worker/providers/fgc-gtfsrt.test.ts`, `tests/worker/lib/fgc-lines.test.ts`) | `fgc/gtfs-rt/tripupdates-clean.pb` + `server/data/fgc-patterns.json` (bundled static patterns; no `fgc/gtfs-static/` subset needed) → goldens `expected/realtime/fgc-<stop>.json` | Only L6/L7/L8/L12; stop-sequence inference (L6 to Sarrià, L7 to Tibidabo, L8 vs S/R on the Llobregat line, trunk-only trips dropped without a key, D6 acceptance at Sarrià); trip-id key (inbound L6/L7/S1 on the trunk, L8 into Pl. Espanya; a contradicting key ignored for the snapshot); **gate: ≥ 90 % of the trips with an L-line candidate attributed** on `tripupdates-clean.pb` and `tripupdates-php-prefix.pb`; stop time update → `at`; headsign from the static station; terminus skipped; `realtime: true`; `source: 'fgc-gtfsrt'` |
 | FGC / ATM GTFS-RT alerts → `ServiceAlert[]` | `fgc/gtfs-rt/alerts-*.pb`, `atm/alerts-*.pb` | `lines` filtered to v1 metro lines; `activeFrom`/`activeTo` from active periods; `header`/`description` translation chosen by app language with fallback |
-| Transitous plan → `Itinerary[]` (fallback) | `transitous/plan-*.json` | Same shape as TMB mapping; walk steps not used for turn-by-turn |
-| Valhalla → `WalkRoute` | `valhalla/route-*.json` | polyline6 geometry; maneuver types → `Maneuver.type`/`direction`; instructions kept in the request language |
-| OSRM foot → `WalkRoute` (fallback) | `osrm/route-*.json` | `type`/`modifier`/`name` → `Maneuver` |
+| Transitous plan → `Itinerary[]` (fallback; implemented, `tests/worker/providers/transitous.test.ts`) | `transitous/plan-{ft1,ft3-gracia}.json` (recorded 2026-12-04 23:40) → goldens `expected/plan/<set>.transitous.json` | Same shape as TMB mapping; stops → `TMB:<grup>` / `FGC:<parent>` + `realtimeId` (`1.518` → `TMB:6660319` / `518`, `GR1` → `FGC:GR`); v1 lines and operators only; walk-only `direct` dropped; walk steps not used for turn-by-turn |
+| Valhalla → `WalkRoute` (implemented, `tests/worker/providers/walk-routers.test.ts`) | `valhalla/route-{provenca-pedrera,espanya-hotel}.json` → goldens `expected/walk/<set>.valhalla.json` | polyline6 geometry; maneuver types → `Maneuver.type`/`direction` (table); instructions kept in the request language; `400` "no path" is a failure |
+| OSRM foot → `WalkRoute` (fallback; implemented, same file) | `osrm/route-{provenca-pedrera,espanya-hotel}.json` → goldens `expected/walk/<set>.osrm-foot.json` | `type`/`modifier`/`name` → `Maneuver` (table); `NoRoute` is a failure |
 | Photon → `Place[]` | `photon/*.json` | Results outside bbox `0.15,40.5,3.35,42.9` dropped; `railway=construction` dropped |
 
 ### 3.2 FGC GTFS-RT sanitising (PHP prefix)
@@ -258,7 +260,8 @@ Decoding validation: after stripping, the decoded `FeedMessage` must have a head
 | CORS | Preflight `OPTIONS` answers with the configured origin, `GET` only, `Content-Type` |
 | Secrets | No response body, header or log line contains `TMB_APP_ID`/`TMB_APP_KEY` values (TMB planner echoes `requestParameters` – the adapter must drop it) |
 | Privacy | Request logs contain no full coordinates or query text (see [privacy](./privacy.md)) |
-| Upstream etiquette | FOSSGIS/Transitous/Photon requests carry the app User-Agent; Worker-side rate limit (≤ 1 req/s for FOSSGIS) enforced |
+| Upstream etiquette | FOSSGIS/Transitous/Photon requests carry the app User-Agent; Worker-side rate limit (≤ 1 req/s for FOSSGIS) enforced (implemented for Valhalla, OSRM and Transitous: `tests/worker/routes/walk-plan-fallback.test.ts` checks the header, the ~1 s wait for a second Valhalla slot and the skip to OSRM when the wait would exceed 2 s; `setup.ts` puts the guard on a virtual clock) |
+| `/walk` and the `/plan` fallback (implemented, same file) | Valhalla → OSRM; both fail → 502, both time out → 504; 10 min cache, 24 h last-good served `stale`; validation (5 m – 5 km, `lang`); `WALK_ROUTERS` / `PLAN_PROVIDERS` force a chain with its own cache key; TMB 5xx / no path → Transitous (`source: transitous`); TMB 429 + Transitous down → 503; both down → 502; TMB ok → Transitous never called; logs without coordinates |
 
 ---
 
@@ -298,7 +301,9 @@ Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/s
 | `seed` | `7` | Mock GPS noise seed |
 | `gpsGap` | `120-180` | Drop fixes between those seconds after the clock start (tunnel / GPS loss) |
 | `heading` | `off` | Strip `heading` from fixes to test the north-up fallback |
-| `offroute` | `150` | 40 m perpendicular excursion after N metres, to exercise reroute (slice 5) |
+| `offroute` | `150` | 40 m perpendicular excursion after N metres of the first walk leg, once (slice 5) |
+| `offrouteHold` | `200` | Metres the `offroute` excursion stays 40 m off (default 40; `offroute-fail` uses 200 so the back-off gets ≥ 3 attempts) |
+| `reverse` | `120` | Turn around after N metres of the first walk leg, once (slice 5) |
 
 The same set is listed in [architecture §11.1](./architecture.md#111-mock-gps-clock-and-fixtures-locationmock-gpsts-srcdev).
 
@@ -334,6 +339,10 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | **Approach tight** (`approach-tight`, slice 4) | `scenario=espanya-sagrada&mockGps=route&speed=6&walkSpeed=0.6&seedPlaces=demo`: start the journey, the slow mock walker reaches S6, then menu → item 3 | S6 shows `Vas justo · tren en Nmin` and `Corre para llegar · tren en Nmin` (P3) as the engine logs `departure=only_just` / `departure=run` (either order); a miss on S6 logs `alert=departure_missed next=hh:mm` (a miss still in WALK logs ` shown=0` and does not count) and shows `Lo pierdes · siguiente hh:mm`; menu item 3 logs `effect=refreshRealtime` and `alert=next_train outcome=retarget` and shows `Siguiente: [L3] hh:mm (Nmin)`. Each wait continues from the entry after the previous match (`waitForLog` returns its index), so nothing logged during a screenshot is skipped |
 | **FGC L6** (`fgc-l6`, slice 4) | `scenario=ft3-gracia&checkpoint=AT_STATION`, then `click` | The runtime poller fetches the recorded GTFS-RT snapshot after the checkpoint (`realtime fetch key=1:GR1:L6 … realtime≥1`, not the replayed `arrivals key=` lines): S6 `[L6] → Sarrià` with live minutes, S7 `Próximo` + `FGC · act. hh:mm` |
 | **L9 scheduled** (`l9-scheduled`, slice 4) | `scenario=ft5&checkpoint=TRANSFER`, then `click` | The fixture client answers `[]` for L9S exactly like the Worker (`realtime fetch key=3:916:L9S n=0 realtime=0` after the checkpoint), so the production schedule path runs: S9 and S7 show the single scheduled `~` time of the itinerary (no `luego` list); S7 detail reads `Horario programado` |
+| **Off-route** (`offroute`, slice 5) | `scenario=espanya-sagrada&mockGps=route&offroute=150&speed=4&latency=1200&seedPlaces=demo`: start the journey; 150 m into the first walk the walker steps 40 m off | S4 shows `Recalculando...` / `Rerouting...` (P4, `route-banner=walk.rerouting`) with the dimmed direct-bearing distance; `walk result leg=0 … reroute=1` applies the new route (`route-banner=none`); the trip reaches S6. From the logs: automatic reroutes (`alert=off_route n= t=<fake ms>`) are ≥ 15 s apart and `state=REROUTING` appears once per reroute |
+| **Off-route, failing router** (`offroute-fail`, slice 5) | as `offroute` with `offrouteHold=200&fail=walk:UPSTREAM_ERROR` | `Sin ruta nueva · sigue la flecha` (P4); ≥ 3 attempts, the second ≥ 15 s and the third ≥ 30 s after the previous (back-off, asserted from `alert=off_route t=`); `route-banner=none` (back on route, or at the 300 m approach line while still off: #12 ends the reroute state), then S6 with the entrance guidance, never the direct-bearing arrow |
+| **Turn around** (`turn-around`, slice 5) | `…&reverse=120&speed=4&latency=1200` | `Da la vuelta` / `Turn around` (P4) with the U-turn arrow (`alert=turn_around`), then a reroute leads forward again |
+| **Walk cards** (`walk-swipe`, slice 5) | `…&speed=1`: on S4 `down` ×3, `up`, `down` ×2 | `card=<n>` logs; a screenshot per card: next maneuver, full instruction, arrival, next train, then the wrap to the first card |
 | **Recorded plans** (`rec-<set>-<state>`, implemented in slice 3) | `scenario=<set>&checkpoint=<STATE>` for the recorded TMB goldens (`espanya-sagrada-rec` READY / WALK / AT_STATION / TRANSFER / EXITING, `ft3` READY, `l8-probe` ON_BOARD); fixture client, no Worker | The engine reaches the state on real planner data and the screen renders lit with real station, exit and line names (ES and EN) |
 | **Gallery** (`gallery`, implemented) | `gallery=1`, `click` per item | Every builder variant plus the engine-produced `<checkpoint>:engine` views (`tests/fixtures/screens/*.json`) render lit |
 | Boot | — | No console errors; something lit; `screen=S1`; first-run copy on S12 if no Home saved |
@@ -342,14 +351,14 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | Route options | `down` → `click` | S4 (walk) or S6 depending on start position |
 | Walk | replay trace | Turn arrow + distance update; minimap region lit (bottom-right 288×144); upgrade cadence ≤ 1/s in log |
 | Overview | `click` in S4 | S5: all four image quadrants eventually lit; header shows ETA |
-| Off-route | trace with deliberate detour | `REROUTING` logged once; next reroute ≥ 15 s later |
+| Off-route | see `offroute` / `offroute-fail` above (mock GPS excursion instead of a trace) | `REROUTING` logged once per reroute; next reroute ≥ 15 s later |
 | Approach | trace reaches < 300 m of entrance | S6 with entrance name and arrivals (fixture); "only just" banner with a tight `now` |
 | Platform → on board | `click` ("I'm here") | S7 → S8; stops-remaining countdown; "Get off at next stop" at the right fake time |
 | Transfer | Diagonal fixture route | S9 with "Change to …" and next trains |
 | Exit + arrive | continue trace | S10 exit name → S4 → S11 |
 | Contextual menu | `context_menu` → `down`… → `click` on each item | Items 1–5 act as specified; menu still present after any rebuild |
 | Back | `double_click` on S3, S5 | Goes back, does not exit |
-| Long press | `long_press` + `long_press_release` | Visible feedback per the HUD spec's assigned action |
+| Long press | `long_press` + `long_press_release` | Visible feedback per the HUD spec's assigned action. Simulator 0.9.5 delivers no long press (§4.0): S4 "repeat the instruction" is covered by `tests/unit/runtime/reroute.test.ts` |
 | Cold restore | Seed `localStorage` with a saved journey (via a dev-only param, e.g. `seedJourney=onboard-l5`), reload | Resumes in the right screen; 4 h+ seed → S1 |
 | Offline | Worker stopped mid-route | S12 "no network" banner; navigation continues on cached route |
 | Image fallback | Force image send failure (dev flag) | Text-only HUD still usable |
@@ -477,9 +486,9 @@ tests/fixtures/
     gtfs-static/   (not needed: the Worker tests use the bundled server/data/{stations,fgc-patterns}.json built from the static GTFS)
     exits-osm.geojson               (subset of the build-time railway=subway_entrance extract)
   atm/             alerts-sample.pb  tripupdates-sample.pb
-  transitous/      plan-catalunya-sarria.json
-  valhalla/        route-espanya-parkguell.json  route-catalunya-palau.json
-  osrm/            route-catalunya-palau.json
+  transitous/      plan-ft1.json  plan-ft3-gracia.json   (+ .meta.json; recorded 2026-12-04, slice 5; echoes scrubbed)
+  valhalla/        route-provenca-pedrera.json  route-espanya-hotel.json   (+ .meta.json; slice 5)
+  osrm/            route-provenca-pedrera.json  route-espanya-hotel.json   (+ .meta.json; slice 5)
   photon/          sagrada-familia.json  hospital.json  construction-filter.json
   icgc/            autocompletar-*.json  cerca-*.json  invers-*.json
   tiles/
@@ -489,13 +498,16 @@ tests/fixtures/
   expected/        normalized golden outputs per adapter: plan/<set>.json, stations/TMB-<grup>.{exits,transfers}.json,
                    realtime/metro-<code>.json, realtime/fgc-<stop>.json (slice 4; the dev fixture client serves them
                    while the fake clock is ≤ 10 min from their capture, else synthetic arrivals)
-                   (Arrival[], WalkRoute, Place[], ServiceAlert[] in later slices); synthetic ones keep "synthetic": true
+                   walk/<set>.{valhalla,osrm-foot}.json and plan/<set>.transitous.json (slice 5; the dev fixture
+                   client serves a recorded walk whose ends are ≤ 30 m from the request)
+                   (Place[], ServiceAlert[] in later slices); synthetic ones keep "synthetic": true
   scenarios/       fixture-client scenarios: espanya-sagrada (synthetic, the HUD default) + one per recorded set
                    (ft3-gracia: FT3's FGC part, planned at the same moment as the GTFS-RT snapshot; `option` = route picked)
 ```
 
 ### 8.2 Rules
 
+- **Recording (slice 5):** `npm run fixtures:record -- --walk --transitous` records the FOSSGIS routers and Transitous only (no keys; ≥ 1.1 s between calls; `User-Agent: Routex/0.1 fixtures (+https://github.com/x6arnau/routex-even)`) and rebuilds their goldens.
 - **Recording:** `npm run fixtures:record` (`scripts/record-fixtures.ts`) calls the TMB Planner and Transit with the real `TMB_APP_ID`/`TMB_APP_KEY` from `.dev.vars` and writes raw responses. It **scrubs** `requestParameters` and `debugOutput`, drops elevation strings (size), redacts any key value and refuses to write a file that still contains one; `tests/unit/fixtures/no-secrets.test.ts` greps `tests/fixtures/` and `server/data/` for the key values and for `app_key=` / `app_id=`. It then regenerates the goldens from the raw files (`-- --goldens-only` to skip recording) with the same code the worker tests use (`tests/worker/golden.ts`).
 - **Time:** fixtures store their capture time in a sidecar `<name>.meta.json` (`capturedAt`, `url` without keys, `provider`). Tests use `now` = `capturedAt` so arrivals are in the future.
 - **Size:** keep binary fixtures small (GTFS-RT samples < 100 KB, static GTFS subset only for v1 lines); no full GTFS zips or PBF extracts in git.

@@ -10,11 +10,17 @@
 //             tripupdates-prefix-<n>.pb (synthetic PHP prefixes), tripupdates-php-prefix.pb when the
 //             live file has one} (+ .meta.json), and the `rt` planner sets (recorded at the same
 //             moment, departing now) → goldens tests/fixtures/expected/realtime/{metro-<code>,fgc-<stop>}.json
+//   walk (slice 5, `-- --walk`): tests/fixtures/{valhalla,osrm}/route-<set>.json (+ .meta.json), one
+//             request per router per set, ≥ 1.1 s apart, Routex User-Agent → goldens
+//             tests/fixtures/expected/walk/<set>.{valhalla,osrm-foot}.json
+//   transitous (slice 5, `-- --transitous`): tests/fixtures/transitous/plan-<set>.json (+ .meta.json)
+//             → goldens tests/fixtures/expected/plan/<set>.transitous.json. No keys involved.
 // Keys come from .dev.vars; responses are scrubbed (requestParameters/debugOutput dropped, key
 // values redacted) and the script refuses to write anything that still contains a key.
 // Usage: npm run fixtures:record            (record + goldens)
 //        npm run fixtures:record -- --goldens-only   (rebuild goldens from the recorded raw files)
 //        npm run fixtures:record -- --realtime       (iMetro + FGC GTFS-RT + the `rt` planner sets only)
+//        npm run fixtures:record -- --walk --transitous   (FOSSGIS routers / Transitous only; no keys)
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Place, StationId } from '../shared/types';
@@ -26,7 +32,10 @@ import { imetroUrl, type ImetroResponse } from '../server/providers/tmb-imetro';
 import { FGC_TRIP_UPDATES } from '../server/providers/fgc-gtfsrt';
 import { ODS_BASE, safeFileUrl } from '../server/lib/snapshot';
 import { sanitizeFeed, trimFeed } from '../server/lib/gtfs-rt';
-import { exitsGolden, fgcGolden, metroGolden, planGolden, serializeGolden, transfersGolden, transitFile } from '../tests/worker/golden';
+import { exitsGolden, fgcGolden, metroGolden, planGolden, serializeGolden, transfersGolden, transitFile, transitousGolden, walkGolden } from '../tests/worker/golden';
+import { valhallaUrl, type WalkParams } from '../server/providers/valhalla';
+import { osrmUrl } from '../server/providers/osrm-foot';
+import { TRANSITOUS_PLAN_URL, transitousQuery } from '../server/providers/transitous';
 import { readTmbKeys, safeLogger, type TmbKeys } from './lib/dev-vars';
 import { containsSecrets, dropEchoes, stripKeysFromUrl } from './lib/scrub';
 
@@ -447,13 +456,106 @@ async function goldens(): Promise<void> {
   }
 }
 
+// ─────────────────────────── Walking routers and Transitous (slice 5) ───────────────────────────
+
+const VALHALLA_DIR = path.join(FIX, 'valhalla');
+const OSRM_DIR = path.join(FIX, 'osrm');
+const TRANSITOUS_DIR = path.join(FIX, 'transitous');
+const EXPECTED_WALK = path.join(FIX, 'expected/walk');
+
+/** Short Barcelona walks (api-contract §5.3 example; the synthetic happy path's first leg). */
+export const WALK_SETS: Array<WalkParams & { id: string; label: string }> = [
+  { id: 'provenca-pedrera', label: 'FGC Provença → Casa Milà (api-contract §5.3)', from: { lat: 41.39282, lon: 2.15803 }, to: { lat: 41.39492, lon: 2.1619 }, lang: 'es' },
+  { id: 'espanya-hotel', label: "Hotel Plaça d'Espanya → Espanya L3 (happy path leg 0)", from: { lat: 41.3778, lon: 2.1458 }, to: { lat: 41.375, lon: 2.149 }, lang: 'es' },
+];
+
+/** Transitous fallback sets (recorded departing now): a TMB trip and an FGC L6 trip. */
+const TRANSITOUS_SETS = ['ft1', 'ft3-gracia'];
+
+/** FOSSGIS / Transitous ask for ≤ 1 request/s: every recorder call waits this long first. */
+const POLITE_GAP_MS = 1100;
+const pause = () => new Promise((r) => setTimeout(r, POLITE_GAP_MS));
+
+async function recordRaw(dir: string, file: string, url: string, provider: string, extra: Record<string, unknown> = {}): Promise<void> {
+  await pause();
+  const res = await fetch(url, { headers: UA });
+  const text = await res.text();
+  let body: unknown = text;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    /* keep text */
+  }
+  // MOTIS echoes the request (`requestParameters`, `debugOutput`): dropped like the TMB echoes.
+  writeChecked(path.join(dir, `${file}.json`), JSON.stringify(dropEchoes(body)));
+  writeChecked(path.join(dir, `${file}.meta.json`), serializeGolden({ capturedAt: madridIso(Date.now()), url, provider, status: res.status, ...extra }));
+  log(`${provider} ${file}: HTTP ${res.status}, ${text.length} bytes`);
+}
+
+async function recordWalk(): Promise<void> {
+  for (const set of WALK_SETS) {
+    await recordRaw(VALHALLA_DIR, `route-${set.id}`, valhallaUrl(set), 'valhalla', { label: set.label, from: set.from, to: set.to, lang: set.lang });
+    await recordRaw(OSRM_DIR, `route-${set.id}`, osrmUrl(set), 'osrm-foot', { label: set.label, from: set.from, to: set.to });
+  }
+}
+
+async function recordTransitous(): Promise<void> {
+  const time = Math.ceil(Date.now() / 60_000) * 60_000;
+  for (const id of TRANSITOUS_SETS) {
+    const set = SETS.find((x) => x.id === id);
+    if (!set) continue;
+    const params: PlanParams = { from: set.from, to: set.destination.location, time, arriveBy: false };
+    await recordRaw(TRANSITOUS_DIR, `plan-${id}`, `${TRANSITOUS_PLAN_URL}?${transitousQuery(params)}`, 'transitous', { label: set.label, requestTime: madridIso(time) });
+  }
+}
+
+async function walkAndTransitousGoldens(): Promise<void> {
+  for (const set of WALK_SETS) {
+    for (const [dir, source] of [[VALHALLA_DIR, 'valhalla'], [OSRM_DIR, 'osrm-foot']] as const) {
+      const file = path.join(dir, `route-${set.id}.json`);
+      if (!existsSync(file)) continue;
+      const meta = JSON.parse(readFileSync(path.join(dir, `route-${set.id}.meta.json`), 'utf8')) as { capturedAt: string; status: number };
+      if (meta.status !== 200) {
+        log(`${source} ${set.id}: HTTP ${meta.status}, no golden`);
+        continue;
+      }
+      const golden = walkGolden(JSON.parse(readFileSync(file, 'utf8')), source, Date.parse(meta.capturedAt));
+      writeChecked(path.join(EXPECTED_WALK, `${set.id}.${source}.json`), serializeGolden(golden));
+      log(`walk ${set.id} ${source}: ${golden.data.distanceM} m, ${golden.data.steps.map((m) => `${m.type}${m.direction ? `:${m.direction}` : ''}`).join(' ')}`);
+    }
+  }
+  for (const id of TRANSITOUS_SETS) {
+    const file = path.join(TRANSITOUS_DIR, `plan-${id}.json`);
+    if (!existsSync(file)) continue;
+    const meta = JSON.parse(readFileSync(path.join(TRANSITOUS_DIR, `plan-${id}.meta.json`), 'utf8')) as { capturedAt: string; status: number };
+    if (meta.status !== 200) {
+      log(`transitous ${id}: HTTP ${meta.status}, no golden`);
+      continue;
+    }
+    const lookup = (name: string) => readJsonIfExists(path.join(TRANSIT_DIR, name));
+    const golden = await transitousGolden(JSON.parse(readFileSync(file, 'utf8')), lookup, Date.parse(meta.capturedAt), stationIndex);
+    writeChecked(path.join(EXPECTED_PLAN, `${id}.transitous.json`), serializeGolden(golden));
+    const summary = golden.data.map((it) => `${it.summary} ${Math.round(it.durationS / 60)}min [${it.legs.filter((l) => l.mode === 'SUBWAY').map((l) => `${l.from.stationId ?? '?'}>${l.to.stationId ?? '?'}`).join(' ')}]`).join(' | ');
+    log(`transitous ${id}: ${golden.data.length} itineraries: ${summary || '(none)'}`);
+  }
+}
+
 const realtimeOnly = process.argv.includes('--realtime');
+const walkOnly = process.argv.includes('--walk');
+const transitousOnly = process.argv.includes('--transitous');
 
 async function main(): Promise<void> {
+  if (walkOnly || transitousOnly) {
+    if (walkOnly) await recordWalk();
+    if (transitousOnly) await recordTransitous();
+    await walkAndTransitousGoldens();
+    return;
+  }
   if (realtimeOnly) await recordRealtime();
   else if (!goldensOnly) await record();
   await goldens();
   realtimeGoldens();
+  await walkAndTransitousGoldens();
   const count = readdirSync(TRANSIT_DIR).length;
   log(`done (${count} transit files)`);
 }

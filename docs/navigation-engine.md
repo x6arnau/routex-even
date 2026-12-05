@@ -1,6 +1,6 @@
 # Routex – Navigation engine
 
-**Status:** Draft v0.2 — 2026-12-04. Slice 2 implements the skeleton: `src/engine/{config,types,geo,progress,timing,alerts,journey}.ts` with transitions #1–6, 12–13, 15, 17–18, 21–25, 27 and 32 (the rest are rejected as `ignored` until their slice lands).
+**Status:** Draft v0.3 — 2026-12-04. Slice 2 implements the skeleton: `src/engine/{config,types,geo,progress,timing,alerts,journey}.ts` with transitions #1–6, 12–13, 15, 17–18, 21–25, 27 and 32 (the rest are rejected as `ignored` until their slice lands). Slice 4 adds #19–21 and §14. Slice 5 adds walking guidance: §3.2 smoothing, §4.2 turn-around, §5.5 derived maneuvers, `repeat`, `engine/heading.ts` (§6), `engine/offroute.ts` and #7–10 (§8).
 
 The navigation engine turns a chosen `Itinerary` plus a live stream of location fixes, real-time arrivals, service alerts and clock ticks into a **journey state**, a **HUD view model** and **alerts**. Everything the glasses show during a journey comes from here.
 
@@ -14,7 +14,7 @@ Related docs: [architecture](./architecture.md) · [data sources](./data-sources
 
 - **Pure TypeScript**, no React, no SDK imports, no `fetch`, no `Date.now()`, no `localStorage`. It runs identically in the WebView, in unit tests and in a replay harness.
 - A **reducer with effects**: `step(state, event) → { state, effects, view, alerts }`. The clock is an input (`event.now`), never read inside.
-- Lives in `src/engine/` (`offroute.ts` and `heading.ts` arrive in slice 5):
+- Lives in `src/engine/`:
 
 | File | Responsibility |
 |---|---|
@@ -252,6 +252,14 @@ P      = (1 − K) · P_pred
 - Reset to the raw fix when `dt > 10 s` or after a confirmed jump.
 - The smoothed position drives snapping, the minimap and ETA. The raw fix is used only for arrival-radius checks (to avoid smoothing lag at the door).
 
+Implementation notes (slice 5; `smoothFix` in `engine/progress.ts`, `JourneyState.smooth`, not persisted in spirit (§18.1) — the runtime persists the whole state, a restore re-seeds it after 10 s anyway):
+
+- Applied to every accepted fix (good or degraded) in `WALK`, `REROUTING`, `AT_STATION` and `EXITING`; the smoothed position is snapped (§4) and is the reroute origin (§8.2).
+- **Prediction (deviation):** when the fix carries a speed and a course, the estimate is first moved `speed · dt` along that course (constant velocity), then the update above runs. The position-only filter trails a 1.4 m/s walker by ~9 m (steady-state K ≈ 0.13 at 10 m accuracy), which would fire maneuver stages late; fixes without a course (e.g. `heading=off`) use the formula as written.
+- **Dropped underground:** entering `WAITING` or `ON_BOARD` clears `smooth` (and the §6 derived-course anchor `heading.ref`), so a point from before the ride can never be the "current position" of the egress walk (slice 5 review).
+- **Fresh snaps only:** entering `WALK` and applying a `/walk` answer (#4 / #9) seed the progress from the smoothed position, else the last fix, only if it is ≤ `FIX_MAX_AGE_S` old and within `max(OFFROUTE_MIN_M, accuracy)` of the leg; otherwise the progress starts at `s = 0`. A stale point would stick the monotonic progress anywhere on the leg (false arrival, or a reroute loop).
+- **Off-route uses the raw fix (deviation):** the §8.1 cross-track `d` is measured from the raw fix around the snapped progress. With Q = 2 m²/s the smoothed position needs ~15 s to show a sustained 30 m sideways step, so testing O2 (off-route after 4.0 s at 30 m) could not hold; the 4 s hold already filters noise.
+
 ### 3.3 Speed
 
 - `v_fix = fix.speed` when defined and ≥ 0.
@@ -262,7 +270,7 @@ P      = (1 − K) · P_pred
 
 Implementation notes (slice 4; `updatePace` / `etaSpeedMps` in `engine/progress.ts`, state `JourneyState.pace`, not persisted):
 
-- Fed by the **good** fixes of `WALK`, `REROUTING`, `AT_STATION` and `EXITING` only (a fix on board would measure the train). Samples are clamped to `[0, MAX_WALK_SPEED_MPS]`. Until slice 5 adds the §3.2 smoothing, `v_derived` uses the raw accepted fixes (re-anchored every ≥ 5 s).
+- Fed by the **good** fixes of `WALK`, `REROUTING`, `AT_STATION` and `EXITING` only (a fix on board would measure the train). Samples are clamped to `[0, MAX_WALK_SPEED_MPS]`. `v_derived` uses the raw accepted fixes (re-anchored every ≥ 5 s), not the smoothed ones: over ≥ 5 s the noise is small and the smoothing would only add lag.
 - `movingS` counts the time between two moving samples, gaps over 10 s excluded. Reset at the start of every journey.
 - `v_eta` feeds `remainingLegS` (S4/S6 time to go, §4.3) and the §14.1 formula: on the walk to a station, and in `TRANSFER` as `remainingM / v_eta` with `remainingM` the planned remaining transfer distance (time-based, `transferTiming`). Constants: `SPEED_EMA_ALPHA` 0.3, `SPEED_DERIVE_MIN_S` 5, `MOVING_MIN_MPS` 0.5, `STATIONARY_MAX_MPS` 0.3, `STATIONARY_HOLD_S` 5, `PACE_FULL_WEIGHT_S` 60 (§19).
 
@@ -295,6 +303,14 @@ s  = C_i + t · ℓ_i                 (along-track progress)
 - **Cost:** `cost = d + SNAP_BACKTRACK_PENALTY · max(0, s_last − s)`, penalty 0.5 per metre. Pick the minimum-cost candidate.
 - **Full search:** if the windowed best `d` exceeds the off-route threshold, search all segments once; accept a jump only if the new candidate holds for 2 consecutive fixes.
 - **Monotonic progress:** `s` may drop by at most `SNAP_BACKTRACK_TOLERANCE_M` (10 m) per fix as GPS noise. Larger sustained drops (≥ 20 m over 10 s while on-route) mean the user is walking backwards: the HUD shows "Turn around / Da la vuelta" and, if it continues for 30 m, the off-route path triggers a reroute.
+
+Implementation notes (slice 5; `snapProgress` / `updateTurnAround` in `engine/progress.ts`):
+
+- The walk progress keeps the **peak** `maxM` (furthest raw snapped `s` of fixes with accuracy ≤ 50 m; a confirmed full-search jump moves it) and `dropM = maxM − s_raw`.
+- **Backward walk:** "sustained" is read as `dropM ≥ TURN_AROUND_DROP_M` (20 m) on **2 consecutive good on-route fixes with the drop still growing** (within 1 m of noise). The "over 10 s" wording cannot be a window (a walker covers 14 m in 10 s), so it is not used as one. The flag clears as soon as the drop shrinks (the user turned).
+- **Wrong way (§6):** with `headingSource = 'gps'`, a raw course > `WRONG_WAY_DEG` (120°) off the route bearing at `s` for `WRONG_WAY_M` (10 m) walked also sets the flag. Usually this fires first (~7 s at 1.4 m/s).
+- **30 m:** `dropM ≥ TURN_AROUND_REROUTE_M` counts as "away" for the §8.1 hold, so the normal off-route rules (4 s, 2 fixes, rate limit) reroute.
+- The flag is `walk.turnAround`; the engine raises `turn_around` on its rising edge; the HUD shows P4 `Da la vuelta` with the U-turn arrow.
 
 ### 4.3 Remaining distance and time
 
@@ -348,7 +364,7 @@ Applied client-side on every new walk leg. The Worker may already do some of thi
 
 - Stages only advance. Each fires at most once per maneuver (stored in `announced` so a restore does not repeat them).
 - If a maneuver becomes "next" already inside a stage (short segment), the engine jumps straight to that stage and does **not** fire the skipped ones.
-- `repeat` (long press, if mapped) re-shows the current stage banner without changing state.
+- `repeat` (long press, if mapped) re-shows the current stage banner without changing state. Slice 5: long press on S4 sends `repeat`; the engine answers with a `repeat` alert naming the next maneuver (none = the arrival) and the HUD shows the full instruction as a P5 banner at `textColor` 4 for 5 s. Elsewhere `repeat` is `ignored`.
 
 **Distance formatting** is owned by [HUD §5](./hud-design.md#5-formats-numbers-time-names): < 100 m → nearest 5 m; 100–999 m → nearest 10 m; 1–9.9 km → one decimal (`1,2km` es / `1.2km` en); ≥ 10 km → integer. At stage `now` (≤ `ANNOUNCE_NOW_M` 15 m or ≤ 5 s) the distance is replaced by `Ahora` / `Now`.
 
@@ -375,6 +391,10 @@ Used when a walk leg has no usable steps.
 4. Apply the merge rules of [§5.2](#52-normalization-and-merging) (vertices < 15 m apart combine into one net turn).
 5. Derived maneuvers have no street name and carry an engine-internal `derived: true` flag; the HUD may show a small "approx." marker.
 
+Implementation notes (slice 5): `deriveManeuvers` / `simplifyIndices` live in `shared/maneuvers.ts` (pure, shared with tests). The engine derives them when the initial `/walk` of a leg without steps fails (`walkError`), or uses a `WalkRoute` the client built with `source: 'derived'`; with no leg geometry at all it falls back to `depart` + `arrive` on a straight line. The flag is `JourneyState.derivedLegs[legIndex]` (per leg, not per maneuver); the HUD prefixes the distance with `~` and leaves the street line empty. A failed **reroute** keeps the old leg and its steps (#10) instead.
+
+**Router steps on the client (slice 5, `adaptWalkSteps`):** every `/walk` answer is normalized again (§5.2, idempotent); its final `arrive` becomes `enter_station` (street = the entrance name) when the leg ends at a station, and on an egress leg's first fetch the first `depart` becomes `exit_station` (api-contract §5.1). The `/walk` target is the chosen entrance on S6, else the planner's `Leg.entrance` of the next SUBWAY leg, else `leg.to` (`walkTarget`).
+
 ---
 
 ## 6. Heading strategy
@@ -389,11 +409,21 @@ The glasses have no compass, and their IMU gives no north-referenced yaw. Headin
 | 2 | **Phone compass** (optional) | User enabled it on the phone (tap required for the iOS permission prompt) and the reading is fresh (< 2 s) with `webkitCompassAccuracy ≤ 25°` when reported | `webkitCompassHeading` (iOS) or `360 − alpha` from an absolute `deviceorientation` event (Android). Reflects where the **phone** points, not the head |
 | 3 | **None → north-up** | Neither available | Minimap north-up; departure cue uses a cardinal direction ("Head north-east on …") |
 
+Row 3 implementation (slice 5 review): in `WALK` with no active heading, while the progress on the leg is ≤ `DEPART_CUE_M` (30 m) and the walker is not off route / turned around, the view sets `departCue` (route bearing at the progress + the street being walked) and the `instr` street line reads `Ve hacia el NE por C/ de Mallorca` / `Head NE on C/ de Mallorca` (`walk.headCardinal`); the runtime shows the P7 `walk.startHint` banner on the same condition unless a GPS banner is up (log `start-hint=1|0`).
+
 - **Switching** needs the new condition to hold `HEADING_SWITCH_S` (3 s) to avoid flapping at walking speed.
 - **Smoothing:** circular EMA on unit vectors, `α = 0.3`; ignore jumps > 90° from a single GPS fix.
 - **Labelled source:** the view model always carries `headingSource: 'gps' | 'compass' | 'none'`; the HUD shows a small indicator so the user knows whether the minimap is heading-up or north-up.
 - **Wrong-way at depart:** while moving with `headingSource = 'gps'` and heading differs from the route bearing by > 120° for 10 m, show "Turn around / Da la vuelta" (no reroute unless off-route).
 - Open check 7: whether `AppLocation.heading` is present while walking, and whether the compass prompt appears inside the Even app.
+
+Implementation notes (slice 5; `engine/heading.ts`, `JourneyState.heading`):
+
+- Fed by the good fixes of the walking states (`headingFromFix`, with `fix.speed` else the pace EMA for the speed test) and by `compass` events in active states (`headingFromCompass`); every tick re-evaluates freshness and pending switches.
+- The 3 s switch hold applies to every change, including the first `none → gps` (no flapping at the start of a walk).
+- `heading=off` (dev) strips `fix.heading`: the course is then derived from smoothed positions ≥ 8 m apart, so the source stays `gps` while walking; north-up shows when standing (< 0.7 m/s) without a compass.
+- **No IMU / head-up mode:** the glasses' IMU has no north reference and is not used for the heading.
+- The view (`glasses/view.ts`) takes `headingSource` and the heading from this state (heading-up minimap, relative bearing arrows), never from the raw fix.
 
 ---
 
@@ -433,6 +463,19 @@ onRoute   ⇐ d ≤ OFFROUTE_RETURN_FACTOR · threshold (0.7) for 2 s     (hyste
 - **While `REROUTING` or after a failure:** the HUD shows "Recalculando… / Recalculating…" and a direct-bearing arrow + straight-line distance to `leg.to` (needs a heading; otherwise cardinal text).
 - **Manual reroute** (menu item 2) skips the 4 s hold but respects `REROUTE_MANUAL_MIN_S` (5 s).
 - Worker cache for `/walk` is 10 min, so identical requests are cheap; a reroute always uses the new origin, so it misses the cache by design.
+
+Implementation notes (slice 5; `engine/offroute.ts`, `journey.ts` #7–#10):
+
+- `d` is the raw fix's cross-track around the snapped progress (§3.2 note); "away" = `d > threshold` or walking back ≥ 30 m (§4.2). Return to on-route needs `OFFROUTE_RETURN_S` (2 s) within 0.7 × threshold. A gap of more than `OFFROUTE_HOLD_S` between good fixes restarts the away run (testing O7). Degraded fixes, the suppression zones and non-walk states are "no evidence" (state unchanged).
+- **#7:** in `WALK`, an off-route state and `now ≥ nextRerouteAt` (last reroute + 15 s; after errors 15 → 30 → 60 s) → `REROUTING` with `fetchWalk(reroute: true, from = smoothed position, to = walkTarget)` and an `off_route` alert; checked on every fix and tick (not while `gps = 'lost'`), so a reroute is retried as soon as the cooldown ends.
+- **#8:** menu item 2 in `WALK` reroutes at once unless within `REROUTE_MANUAL_MIN_S` of the last reroute (then a `reroute_wait` alert, `Recalculando en {n}s`). The re-plan (#8b, P2 `Menú: Recalcular`) is slice 10.
+- **#9:** the answer replaces the leg's geometry and steps, re-times the leg (`start = now`, `end = now + durationS`; `legStartedAt = now`), restarts snapping from the current position and the leg's maneuver stages, clears the off-route state and the failure count, and persists.
+- **#10:** an error or `REROUTE_TIMEOUT_S` (8 s, checked on ticks) → `WALK` on the old leg, `reroute_failed` alert, `failures + 1`; the request id is dropped so a late answer is `ignored`. The P4 `Sin ruta nueva` state (`reroute.failedAt`) ends when back on route and ≥ `REROUTE_FAILED_SHOW_S` (5 s) after the failure.
+- **O5:** an automatic reroute whose user is back on route before the answer returns to `WALK` and drops the request; a manual one is kept.
+- While `REROUTING` the old leg is still snapped (pace, off-route), but stages, arrival and approach wait for the new route.
+- **#12 ends the reroute presentation:** entering `AT_STATION` clears the off-route state, `reroute.failedAt` and the turn-around flag (none of them apply there, §8.1), so S6 never shows the S4 direct-bearing arrow; the view flags `direct` only in `WALK` / `REROUTING`. Entering `WALK` on a new leg clears them too.
+- **A superseded initial `/walk`:** a reroute replaces the leg's pending request id, and the client aborts the initial request (`ABORTED`, ignored). If the reroute then fails, times out or is cancelled (O5) and the leg still has no steps, the §5.5 derived maneuvers are applied as for a failed initial request, so the leg is never left without guidance.
+- **Egress request:** `EXITING` asks `/walk` from the chosen exit; entering `WALK` sends no second request while that one is pending (it would supersede it from `leg.from`); without a pending one, an egress leg's request starts at the exit as well.
 
 ### 8.3 Re-plan (`/plan`) only when the departure is lost
 
@@ -747,6 +790,10 @@ All defaults live in one `engine/config.ts` object (`DEFAULT_CONFIG`) so tests a
 | `SNAP_LOOKAHEAD_M` | 100 | m | §4.2 | Search window |
 | `SNAP_BACKTRACK_PENALTY` | 0.5 | m/m | §4.2 | Prefer forward progress |
 | `SNAP_BACKTRACK_TOLERANCE_M` | 10 | m | §4.2 | GPS noise |
+| `TURN_AROUND_DROP_M` | 20 | m | §4.2 | Backward walk → "Turn around" |
+| `TURN_AROUND_REROUTE_M` | 30 | m | §4.2, §8.1 | Backward walk counts as off-route |
+| `WRONG_WAY_DEG` / `WRONG_WAY_M` | 120 / 10 | °, m | §6 | Wrong-way course → "Turn around" |
+| `KALMAN_Q_M2_PER_S` / `KALMAN_MIN_SIGMA_M` / `SMOOTH_RESET_S` | 2 / 3 / 10 | m²/s, m, s | §3.2 | Kalman-lite |
 | `ANNOUNCE_FAR_M` | 200 | m | §5.3 | Brief |
 | `ANNOUNCE_NEAR_M` | 50 | m | §5.3 | Brief |
 | `ANNOUNCE_NOW_M` | 15 | m | §5.3 | "Now" |
@@ -756,17 +803,24 @@ All defaults live in one `engine/config.ts` object (`DEFAULT_CONFIG`) so tests a
 | `DERIVE_SIMPLIFY_M` | 5 | m | §5.5 | Douglas–Peucker tolerance |
 | `HEADING_GPS_MIN_SPEED_MPS` | 1.0 (exit 0.7) | m/s | §6 | Brief (RealMapCN uses 2 m/s for driving-capable app) |
 | `HEADING_SWITCH_S` | 3 | s | §6 | Anti-flap |
+| `HEADING_MAX_ACCURACY_M` / `HEADING_DERIVE_MIN_M` | 25 / 8 | m | §6.1 | GPS course conditions |
+| `HEADING_EMA_ALPHA` / `HEADING_JUMP_DEG` | 0.3 / 90 | —, ° | §6.1 | Smoothing, single-jump filter |
+| `DEPART_CUE_M` | 30 | m | §6.1 | No heading (source `none`): while the progress on a WALK leg is ≤ this, the first instruction is a cardinal and S4 shows the P7 `Empieza a caminar` hint |
+| `COMPASS_FRESH_S` / `COMPASS_MAX_ACCURACY_DEG` | 2 / 25 | s, ° | §6.1 | Phone compass usable |
 | `MINIMAP_MOVE_PX` | 4 | px | §7 | Brief / RealMapCN |
 | `MINIMAP_HEADING_DEG` | 6 | ° | §7 | Brief / RealMapCN |
 | `MINIMAP_MIN_INTERVAL_S` | 3 | s | §7 | Brief / RealMapCN |
 | `OFFROUTE_MIN_M` | 25 | m | §8.1 | Brief |
 | `OFFROUTE_HOLD_S` | 4 | s | §8.1 | Brief / RealMapCN |
 | `OFFROUTE_RETURN_FACTOR` | 0.7 | × | §8.1 | Hysteresis |
+| `OFFROUTE_RETURN_S` / `OFFROUTE_MIN_FIXES` | 2 / 2 | s, fixes | §8.1 | Hysteresis |
 | `OFFROUTE_SUPPRESS_START_M` | 20 | m | §8.1 | Station exit fuzz |
 | `OFFROUTE_SUPPRESS_END_M` | 30 | m | §8.1 | Entrance fuzz |
 | `REROUTE_MIN_INTERVAL_S` | 15 | s | §8.2 | Brief / RealMapCN |
 | `REROUTE_MANUAL_MIN_S` | 5 | s | §8.2 | Menu spam guard |
 | `REROUTE_TIMEOUT_S` | 8 | s | §8.2 | — |
+| `REROUTE_BACKOFF_MAX_S` | 60 | s | §8.2 | Error back-off 15 → 30 → 60 s |
+| `REROUTE_FAILED_SHOW_S` | 5 | s | §8.2 | `Sin ruta nueva` banner minimum |
 | `REPLAN_MIN_INTERVAL_S` | 60 | s | §8.3 | Worker plan TTL |
 | `REPLAN_MAX_PER_JOURNEY` | 5 | calls | §8.3 | Upstream fair use |
 | `REPLAN_WALK_GROWTH_S` | 300 | s | §8.3 | — |

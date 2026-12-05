@@ -3,7 +3,7 @@
   "title": "S7 Platform L3 (engine)",
   "state": "WAITING",
   "view": {
-    "now": 1796404280000,
+    "now": 1796404281000,
     "eta": 1796405832000,
     "place": "Basílica de la Sagrada Família",
     "banner": null,
@@ -28,6 +28,6 @@
     "stopsToRide": 7,
     "alightStop": "Diagonal",
     "source": "TMB",
-    "updatedAt": 1796404272000
+    "updatedAt": 1796404274000
   }
 }

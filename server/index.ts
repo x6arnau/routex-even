@@ -8,6 +8,7 @@ import { registerHealth } from './routes/health';
 import { registerPlan } from './routes/plan';
 import { registerRealtime } from './routes/realtime';
 import { registerStations } from './routes/stations';
+import { registerWalk } from './routes/walk';
 import type { AppEnv } from './types';
 
 const v1 = new Hono<AppEnv>();
@@ -15,6 +16,7 @@ registerHealth(v1);
 registerPlan(v1);
 registerRealtime(v1);
 registerStations(v1);
+registerWalk(v1);
 
 const app = new Hono<AppEnv>();
 app.use('*', requestContext);

@@ -1,6 +1,8 @@
 // Itinerary post-processing shared by the planner adapters (api-contract §2.8, §4.2, §4.6):
 // deterministic ids, ranking, and entrance/exit attachment from the station's exits.
+import { ENTRANCE_MATCH_M, EXIT_LOOKAHEAD_M, EXIT_TIE_M, pickEntrance, pickExit } from '../../shared/exits';
 import { haversineM } from '../../shared/geo';
+import { decodePolyline } from '../../shared/polyline';
 import type { Itinerary, Leg, Maneuver, StationExit } from '../../shared/types';
 import { normalizeStationName } from './station-index';
 
@@ -66,6 +68,20 @@ export function stationSteps(legs: readonly Leg[], i: number): { enter?: Maneuve
   return { ...(enter ? { enter } : {}), ...(exit ? { exit } : {}) };
 }
 
+/**
+ * The street walk legs of SUBWAY leg `i` whose station access is chosen from the geometry when
+ * the planner gives no ENTER_STATION / EXIT_STATION step (Transitous: MOTIS walk steps are
+ * CONTINUE / STAIRS only): the access walk from a non-transit start, and the egress walk to a
+ * non-transit end. A walk between two SUBWAY legs (a transfer) is left to the client.
+ */
+export function streetAccess(legs: readonly Leg[], i: number): { access?: Leg; egress?: Leg } {
+  const prev = legs[i - 1];
+  const next = legs[i + 1];
+  const access = prev?.mode === 'WALK' && legs[i - 2]?.mode !== 'SUBWAY' ? prev : undefined;
+  const egress = next?.mode === 'WALK' && legs[i + 2]?.mode !== 'SUBWAY' ? next : undefined;
+  return { ...(access ? { access } : {}), ...(egress ? { egress } : {}) };
+}
+
 /** Station ids whose exits are needed to resolve entrances/exits (TMB only until slice 6). */
 export function stationsNeedingExits(itineraries: readonly Itinerary[]): string[] {
   const ids = new Set<string>();
@@ -73,8 +89,9 @@ export function stationsNeedingExits(itineraries: readonly Itinerary[]): string[
     it.legs.forEach((leg, i) => {
       if (leg.mode !== 'SUBWAY') return;
       const { enter, exit } = stationSteps(it.legs, i);
-      if (enter && leg.from.stationId?.startsWith('TMB:')) ids.add(leg.from.stationId);
-      if (exit && leg.to.stationId?.startsWith('TMB:')) ids.add(leg.to.stationId);
+      const { access, egress } = streetAccess(it.legs, i);
+      if ((enter || access) && leg.from.stationId?.startsWith('TMB:')) ids.add(leg.from.stationId);
+      if ((exit || egress) && leg.to.stationId?.startsWith('TMB:')) ids.add(leg.to.stationId);
     });
   }
   return [...ids].sort();
@@ -87,8 +104,21 @@ export function attachExits(itineraries: readonly Itinerary[], exitsByStation: R
     legs: it.legs.map((leg, i) => {
       if (leg.mode !== 'SUBWAY') return leg;
       const { enter, exit } = stationSteps(it.legs, i);
-      const entrance = leg.from.stationId ? matchExit(enter, exitsByStation.get(leg.from.stationId)) : undefined;
-      const leave = leg.to.stationId ? matchExit(exit, exitsByStation.get(leg.to.stationId)) : undefined;
+      const { access, egress } = streetAccess(it.legs, i);
+      const fromExits = leg.from.stationId ? exitsByStation.get(leg.from.stationId) : undefined;
+      const toExits = leg.to.stationId ? exitsByStation.get(leg.to.stationId) : undefined;
+      // The planner's ENTER/EXIT_STATION step names the access; without one (Transitous), the
+      // engine's geometric rule (shared/exits.ts, navigation-engine §9.2 / §13).
+      const entrance = enter
+        ? matchExit(enter, fromExits)
+        : access && fromExits?.length
+          ? pickEntrance(decodePolyline(access.geometry, 6), fromExits, { matchM: ENTRANCE_MATCH_M })
+          : undefined;
+      const leave = exit
+        ? matchExit(exit, toExits)
+        : egress && toExits?.length
+          ? pickExit(decodePolyline(egress.geometry, 6), toExits, { lookaheadM: EXIT_LOOKAHEAD_M, tieM: EXIT_TIE_M, dest: egress.to.location })
+          : undefined;
       return { ...leg, ...(entrance ? { entrance } : {}), ...(leave ? { exit: leave } : {}) };
     }),
   }));

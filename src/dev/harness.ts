@@ -124,6 +124,8 @@ export async function setupDevHarness(bridge: EvenAppBridge, store: Store, lang:
       ...(params.gpsGap ? { gapS: params.gpsGap } : {}),
       headingOff: params.headingOff,
       ...(params.offroute !== undefined ? { offrouteM: params.offroute } : {}),
+      ...(params.offrouteHold !== undefined && params.offrouteHold >= 0 ? { offrouteHoldM: params.offrouteHold } : {}),
+      ...(params.reverse !== undefined ? { reverseM: params.reverse } : {}),
       ...(params.walkSpeed !== undefined && params.walkSpeed > 0 ? { speedMps: params.walkSpeed } : {}),
       ...(trace ? { trace } : {}),
       now: () => clock.now(),

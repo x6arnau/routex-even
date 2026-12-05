@@ -1,0 +1,8 @@
+{
+  "capturedAt": "2026-12-04T23:40:46+01:00",
+  "url": "https://api.transitous.org/api/v6/plan?fromPlace=41.379050,2.139600&toPlace=41.403630,2.174360&time=2026-12-04T22%3A41%3A00Z&arriveBy=false&transitModes=SUBWAY&directModes=WALK",
+  "provider": "transitous",
+  "status": 200,
+  "label": "FT1 Sants Estació → Sagrada Família",
+  "requestTime": "2026-12-04T23:41:00+01:00"
+}

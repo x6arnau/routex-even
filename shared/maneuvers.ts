@@ -265,3 +265,99 @@ export function normalizeManeuvers(input: readonly Maneuver[], geometry?: readon
   }
   return list;
 }
+
+// ─────────────────────────── §5.5 Maneuvers derived from the leg shape ───────────────────────────
+
+/** navigation-engine §19 DERIVE_SIMPLIFY_M: Douglas–Peucker tolerance. */
+export const DERIVE_SIMPLIFY_M = 5;
+
+/** Local equirectangular metres around `origin` (enough for one walk leg). */
+function toXY(origin: LatLon, p: LatLon): [number, number] {
+  const k = (Math.PI / 180) * 6_371_000;
+  return [(p.lon - origin.lon) * k * Math.cos((origin.lat * Math.PI) / 180), (p.lat - origin.lat) * k];
+}
+
+function segmentDistance(p: [number, number], a: [number, number], b: [number, number]): number {
+  const abx = b[0] - a[0];
+  const aby = b[1] - a[1];
+  const len2 = abx * abx + aby * aby;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * abx + (p[1] - a[1]) * aby) / len2));
+  return Math.hypot(p[0] - (a[0] + t * abx), p[1] - (a[1] + t * aby));
+}
+
+/** Douglas–Peucker on a polyline (metres); returns the indices kept (first and last always). */
+export function simplifyIndices(points: readonly LatLon[], toleranceM = DERIVE_SIMPLIFY_M): number[] {
+  if (points.length <= 2) return points.map((_, i) => i);
+  const xy = points.map((p) => toXY(points[0], p));
+  const keep = new Array<boolean>(points.length).fill(false);
+  keep[0] = true;
+  keep[points.length - 1] = true;
+  const stack: Array<[number, number]> = [[0, points.length - 1]];
+  while (stack.length) {
+    const [from, to] = stack.pop() as [number, number];
+    let worst = -1;
+    let worstD = toleranceM;
+    for (let i = from + 1; i < to; i++) {
+      const d = segmentDistance(xy[i], xy[from], xy[to]);
+      if (d > worstD) {
+        worstD = d;
+        worst = i;
+      }
+    }
+    if (worst >= 0) {
+      keep[worst] = true;
+      stack.push([from, worst], [worst, to]);
+    }
+  }
+  return keep.flatMap((k, i) => (k ? [i] : []));
+}
+
+export interface DerivedEnd {
+  /** `arrive` (default) or `enter_station` when the leg ends at a station entrance. */
+  type?: 'arrive' | 'enter_station';
+  /** Entrance name for `enter_station`. */
+  street?: string;
+}
+
+/**
+ * navigation-engine §5.5 / api-contract §5.6 third tier: turns from the polyline bearings when a
+ * walk leg has no usable steps. Simplify (DP, 5 m), measure the bearing change at each kept
+ * vertex over ≥ 10 m each side, classify (< 20° none … > 170° uturn), then the §5.2 merge rules
+ * (< 15 m apart → one net turn). No street names: the HUD marks these distances `~`.
+ */
+export function deriveManeuvers(points: readonly LatLon[], end: DerivedEnd = {}): Maneuver[] {
+  if (points.length === 0) return [];
+  const last = points[points.length - 1];
+  const kept = simplifyIndices(points);
+  const simple = kept.map((i) => points[i]);
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + haversineM(points[i - 1], points[i]));
+  const list: Maneuver[] = [{ type: 'depart', distanceM: 0, location: points[0], geometryIndex: 0 }];
+  for (let k = 1; k < simple.length - 1; k++) {
+    const delta = bearingChange(simple, k, k);
+    const direction = delta === null ? null : classifyTurn(delta);
+    if (!direction) continue;
+    list.push({ type: 'turn', direction, distanceM: 0, location: simple[k], geometryIndex: kept[k] });
+  }
+  list.push({
+    type: end.type ?? 'arrive',
+    distanceM: 0,
+    ...(end.street ? { street: end.street } : {}),
+    location: last,
+    geometryIndex: points.length - 1,
+  });
+  for (let i = 0; i < list.length - 1; i++) {
+    const a = list[i].geometryIndex ?? 0;
+    const b = list[i + 1].geometryIndex ?? points.length - 1;
+    list[i].distanceM = Math.max(0, Math.round(cum[b] - cum[a]));
+  }
+  return normalizeManeuvers(list, points);
+}
+
+/** Straight line `from → to` (no geometry at all, e.g. a reroute while offline): depart + arrive. */
+export function straightLineManeuvers(from: LatLon, to: LatLon, end: DerivedEnd = {}): Maneuver[] {
+  return [
+    { type: 'depart', distanceM: Math.round(haversineM(from, to)), location: from, geometryIndex: 0 },
+    { type: end.type ?? 'arrive', distanceM: 0, ...(end.street ? { street: end.street } : {}), location: to, geometryIndex: 1 },
+  ];
+}

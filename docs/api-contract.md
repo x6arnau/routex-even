@@ -2,7 +2,7 @@
 
 Status: **Draft v0.1 — 2026-12-04**
 
-This file is the source of truth for the HTTP API between the Routex client (phone WebView + glasses HUD) and the Routex Cloudflare Worker, and for the normalized types in `shared/types.ts`. **Implemented so far (slice 3, 2026-12-04):** `/v1/health`, `/v1/plan` (TMB Planner only; the Transitous fallback is slice 5), `/v1/stations/:stationId/exits` and `/transfers` (`server/`), and the client in `src/data/worker-client.ts`. The other routes answer `404 NOT_FOUND` until their slice lands.
+This file is the source of truth for the HTTP API between the Routex client (phone WebView + glasses HUD) and the Routex Cloudflare Worker, and for the normalized types in `shared/types.ts`. **Implemented so far (slices 3–5, 2026-12-04):** `/v1/health`, `/v1/plan` (TMB Planner → Transitous fallback, slice 5), `/v1/walk` (Valhalla → OSRM foot, slice 5), `/v1/realtime/*` (slice 4), `/v1/stations/:stationId/exits` and `/transfers` (`server/`), and the client in `src/data/worker-client.ts`. The other routes answer `404 NOT_FOUND` until their slice lands.
 
 Related docs: [architecture](./architecture.md) (Worker internals, caching, rate limiting, FGC pipeline), [data-sources](./data-sources.md) (upstream facts and licences), [decisions](./decisions.md) (ADR-001 planner choice, ADR-006 metro scope, ADR-008 walking router), [navigation-engine](./navigation-engine.md) (how the client uses these types). Platform rules: [networking](../../../docs/networking.md).
 
@@ -236,7 +236,7 @@ Storage: a per-isolate memory LRU, the Workers Cache API (`caches.default`, only
 | `/alerts` | 60 s | sorted, de-duplicated line list; `lang` | 30 min | — |
 | `/geocode/poi` | 24 h | `q` trimmed, whitespace collapsed, lower-cased, NFC; lat/lon rounded to 0.01° | 7 d | empty result: 24 h |
 
-- **Upstream-error marker:** after an upstream failure the Worker caches a 30 s marker so that a broken upstream is not hammered by every client.
+- **Upstream-error marker:** after an upstream failure the Worker caches a 30 s marker so that a broken upstream is not hammered by every client. A local throttle (the Worker's own 1 req/s spacing, [§2.11](#211-rate-limiting)) is not an upstream failure and writes no marker.
 - **Stale rule:** when the whole provider chain fails and a last-good copy exists, the Worker returns it with `stale: true`, the original `fetchedAt`, and `X-Cache: STALE`. Real-time last-good copies are filtered to arrivals with `at ≥ now − 30 s` before being served.
 - **Caveat:** the Cache API is per Cloudflare data centre, and Cloudflare documents it as a no-op on `*.workers.dev`. **Resolved 2026-12-04:** the Worker skips it there; production must use a custom domain or bind the `ROUTEX_CACHE` KV namespace (exits/transfers fresh + last-good copies). The memory tier works everywhere ([architecture §9.3](./architecture.md#93-caching)).
 
@@ -249,9 +249,9 @@ Storage: a per-isolate memory LRU, the Workers Cache API (`caches.default`, only
 
 | Upstream | Policy | Guard |
 |---|---|---|
-| Valhalla FOSSGIS, OSRM FOSSGIS | ~1 req/s, no heavy use | 1 req/s token bucket per host; a request that would wait > 2 s goes to the next router |
+| Valhalla FOSSGIS, OSRM FOSSGIS | ~1 req/s, no heavy use | 1 request/s per host (`server/lib/upstream-guard.ts`: each request reserves the next 1 s slot and waits for it); the first router waits ≤ 1 s, the last ≤ 2 s (and never past the [§2.12](#212-timeouts-and-retries) chain budget), else it is skipped (log note `valhalla-throttled` / `osrm-throttled`). When every router is skipped this way the answer is `503 UPSTREAM_QUOTA` with `retryAfterS: 2` and **no** 30 s error marker: nothing upstream failed, so the client's retry a second later gets a real attempt |
 | FGC ODS | 5,000 req/day (**Verified**, `x-ratelimit-limit`) | Feed fetched centrally (60 s trip updates, 5 min alerts); never per client request. Below 20 % `x-ratelimit-remaining`, snapshot TTLs double |
-| Transitous | > 720 `/plan` per 24 h = heavy use | Fallback only; every call logged and counted |
+| Transitous | > 720 `/plan` per 24 h = heavy use | Fallback only; same 1 request/s guard; every call logged (`transitous-call`) |
 | Photon | Fair use, throttled when extensive | 24 h cache + 1 req/s bucket |
 | TMB | Unpublished | Cache per TTL table; log every 403/429 |
 
@@ -265,12 +265,13 @@ All Worker → upstream requests send `User-Agent: ${UPSTREAM_USER_AGENT}` (for 
 | Client → Worker, other routes | 6 s |
 | Worker → TMB Planner | 4 s |
 | Worker → Transitous | 5 s |
-| Worker → Valhalla / OSRM | 4 s each |
+| Worker → Valhalla → OSRM (`/walk` chain) | **5 s for the whole chain** (`WALK_BUDGET_MS`, below the client's 6 s): the first router has ≤ 3.5 s from its start (slot wait ≤ 1 s included), so the fallback keeps ≥ 1.5 s; the last router gets the rest (request ≤ 4 s); a router with < 1 s left is skipped (a timeout) |
 | Worker → iMetro | 3 s |
 | Worker → FGC ODS (record + file) | 5 s total |
 | Worker → TMB Transit, ATM, Photon | 4 s |
 
 - The client retries an idempotent `GET` **once** after a network error or `5xx` (1 s backoff), never after a `4xx` other than `429`.
+- `/walk` budgets nest: Worker chain 5 s < client `/walk` timeout 6 s < engine `REROUTE_TIMEOUT_S` 8 s, so an OSRM answer after a hung Valhalla still reaches a reroute (slice 5 review; before, 2 × (2 s slot wait + 4 s) could exceed both).
 - A newer request supersedes an older one of the same kind (reroute, search): the client aborts the old one with an `AbortSignal`.
 
 ### 2.13 Attribution
@@ -777,7 +778,7 @@ Checked with Node's ICU on 2026-12-04:
 
 | TMB / OTP field | Routex field | Notes |
 |---|---|---|
-| `plan.error.noPath`, an OTP no-route message (`PATH_NOT_FOUND`, `NO_TRANSIT_TIMES`, …), or `itineraries: []` with no error (**Observed** for an unreachable point) | `data: []` | Negative cache 60 s. Any other `error` → failure (→ Transitous from slice 5; `502` until then) |
+| `plan.error.noPath`, an OTP no-route message (`PATH_NOT_FOUND`, `NO_TRANSIT_TIMES`, …), or `itineraries: []` with no error (**Observed** for an unreachable point) | `data: []` | Negative cache 60 s. Any other `error` → failure (→ Transitous, §4.7). A no-path answer also asks Transitous before answering `[]` |
 | `itinerary.startTime` / `endTime` | `departure` / `arrival` | epoch ms (Assumption) |
 | `itinerary.duration` | `durationS` | confirmed in `alemuro/tmb` |
 | `itinerary.walkDistance` | `walkDistanceM` (rounded) | confirmed in `alemuro/tmb`; recomputed from WALK legs if absent |
@@ -824,7 +825,7 @@ GET https://api.transitous.org/api/v6/plan
 User-Agent: ${UPSTREAM_USER_AGENT}
 ```
 
-`numItineraries` is ignored outside `timetableView=true` (**Verified**), so the Worker trims to 3 itself.
+`numItineraries` is ignored outside `timetableView=true` (**Verified**), so the Worker trims to 3 itself. The answer also echoes `requestParameters` and `debugOutput` (**Observed**), never read or forwarded (and scrubbed from fixtures).
 
 | Transitous field (**Observed**) | Routex field | Notes |
 |---|---|---|
@@ -834,12 +835,13 @@ User-Agent: ${UPSTREAM_USER_AGENT}
 | `legs[].routeShortName` | `line` | `L1` … `L7`; FGC L6/L7 come back as `SUBWAY` (**Observed**) |
 | `legs[].agencyName` | `agency` | `TMB`, `FGC` |
 | `legs[].headsign` | `headsign` | e.g. `Sarrià` |
-| `legs[].from` / `to` `{ name, stopId, parentId, lat, lon, track }` | `StopRef` | Strip the feed prefix up to the last `_` ([§9](#9-station-identifier-mapping)); `track` → `track`. `START` / `END` → `name: ''` |
+| `legs[].from` / `to` `{ name, stopId, parentId, lat, lon, track, vertexType }` | `StopRef` | Strip the feed prefix up to the last `_` ([§9](#9-station-identifier-mapping)); `track` → `track`. `START` / `END` (`vertexType: NORMAL`) → `name: ''`. **Observed 2026-12-04** (`tests/fixtures/transitous/`): TMB `stopId` `…(Bus-y-Metro)_1.518` (= `<route type>.<iMetro code>`, as in the TMB GTFS; parent `…_P.6660319`) → `byTmbCode('518')` = `TMB:6660319`, `realtimeId: '518'`; FGC `…_GR1` (parent `…_GR`) → `FGC:GR`, `realtimeId: 'GR1'`. Unknown ids: same name within 150 m, else the nearest indexed station serving the line within 150 m |
 | `legs[].legGeometry { points, precision: 6 }` | `geometry` | pass through |
 | `legs[].intermediateStops[]` | `intermediateStops[]` | `arrival` (ISO) → `at` |
 | `legs[].distance` (WALK) | `distanceM` | SUBWAY: computed from the geometry |
 | `legs[].steps` | — | **Dropped**: only `CONTINUE` / `STAIRS` (**Verified**) |
 | `realTime` | — | Ignored; TMB metro is never real time in Transitous (**Verified**) |
+| `direct[]` (walk-only) and itineraries without a SUBWAY leg | — | Dropped: the fallback offers walk + metro only |
 
 ### 4.6 Merge, filter, enrich
 
@@ -847,12 +849,13 @@ User-Agent: ${UPSTREAM_USER_AGENT}
 2. **Decide whether to call Transitous:**
    - TMB failed (timeout, 403, 5xx, malformed) or returned no itinerary after filtering; or
    - TMB is not known to cover FGC (`TMB_PLANNER_HAS_FGC` var ≠ `true`), returned no FGC leg, and `from` or `to` lies within 800 m of an FGC L6/L7/L8/L12 station (static list). Then the Worker also queries Transitous, keeps its itineraries that use FGC lines, and merges. The 800 m radius is a tunable (Assumption). After Open check 1, set `TMB_PLANNER_HAS_FGC=true` or `false` to make this deterministic.
+   - **Slice 5:** Open check 1 answered this (the TMB Planner returns FGC L6/L7/L8/L12 legs with `mode=SUBWAY,WALK`, Verified 2026-12-04), so the merge is **not implemented**: Transitous is called only when TMB fails or returns no v1 itinerary, and `source` is never `merged` today (the client already credits `merged` as `TMB · Transitous`).
 3. **Merge and rank** ([§4.2](#42-response)), dedupe by `Itinerary.id`, keep 3.
 4. **Map stations** to `StationId` / `realtimeId` with the station index ([§9](#9-station-identifier-mapping)). An unmapped station keeps `stationId` undefined; the HUD then hides exits and live arrivals for it.
-5. **Attach `entrance` / `exit`** to SUBWAY legs ([architecture §5.2](./architecture.md#52-planning-a-route)): read the station's exits through the same code as `/stations/:id/exits` (cache first, fetch on miss, 1.5 s budget for the whole step).
-   - `entrance` = the exit closest (straight line) to the **start** of the preceding street WALK leg.
-   - `exit` = the exit closest to the **end** of the following street WALK leg.
-   - Exits not available in time → fields omitted; the client fetches `/exits` later and applies the same rule (shared helper `pickEntrance` / `pickExit`, Assumption).
+5. **Attach `entrance` / `exit`** to SUBWAY legs ([architecture §5.2](./architecture.md#52-planning-a-route)), for every planner (TMB and the Transitous fallback): read the station's exits through the same code as `/stations/:id/exits` (cache first, fetch on miss, 1.5 s budget for the whole step; `attachStationExits` in `server/routes/plan.ts`). TMB stations only until slice 6 (FGC exits).
+   - The planner's `ENTER_STATION` / `EXIT_STATION` step names the access: same name, else the nearest access within 60 m (`matchExit`).
+   - **No such step** (Transitous always: MOTIS walk steps are `CONTINUE` / `STAIRS` only), on the access walk from the origin and the egress walk to the destination (not on a walk between two SUBWAY legs): the engine's geometric rule, shared as `pickEntrance` / `pickExit` in `shared/exits.ts` ([navigation-engine §9.2](./navigation-engine.md), [§13](./navigation-engine.md)): `entrance` = the access nearest the walk route's end if within `ENTRANCE_MATCH_M` (60 m), else the one nearest the walk's start; `exit` = the access nearest the point `EXIT_LOOKAHEAD_M` (80 m) along the following walk (ties within 20 m → closer to its end). *(Slice 5 review: the earlier "closest to the start / end of the street walk" wording is superseded so the Worker and the engine agree.)*
+   - Exits not available in time → fields omitted; the client fetches `/exits` later and applies the same rule (`selectEntrance` / `selectExit` call the same helpers).
 6. Compute `summary` (`' » '`-joined lines), `walkDistanceM` and `id`.
 
 ### 4.7 Cache, failure and fallback
@@ -860,13 +863,14 @@ User-Agent: ${UPSTREAM_USER_AGENT}
 | Situation | Response |
 |---|---|
 | TMB ok | `200`, `source: tmb-planner` (or `merged` if FGC itineraries were added) |
-| TMB fails, Transitous ok | `200`, `source: transitous`; logged as a fallback call (slice 5; until then TMB failures map straight to the rows below) |
-| TMB `noPath` and Transitous empty | `200`, `data: []`; negative cache 60 s |
+| TMB fails, Transitous ok | `200`, `source: transitous`; logged (`transitous-call`, `transitous-fallback-after-error`) |
+| TMB `noPath` (or no v1 itinerary), Transitous ok | `200`, `source: transitous` (`transitous-fallback-after-empty`) |
+| TMB `noPath` and Transitous empty **or failed** | `200`, `data: []`; negative cache 60 s |
 | Both fail | `502 UPSTREAM_ERROR` (or `504 UPSTREAM_TIMEOUT` if both timed out). No stale plans: departures in an old plan may already have left |
 | TMB answers 429 | `503 UPSTREAM_QUOTA` if Transitous also fails |
 | TMB answers 401/403 (bad or missing keys; invalid keys gave **401** on 2026-12-04) | `502 UPSTREAM_ERROR`, logged as `tmb-planner-auth` (a config error). The body never echoes keys |
 
-Cache: 60 s, key = rounded from/to + minute + `arriveBy` ([§2.10](#210-caching-and-staleness)).
+Cache: 60 s, key = rounded from/to + minute + `arriveBy` ([§2.10](#210-caching-and-staleness)), plus the planner chain when the `PLAN_PROVIDERS` var is not the default `tmb-planner,transitous` (`--var PLAN_PROVIDERS:transitous` forces the fallback in a local smoke test without reading the default chain's cache). The client maps the envelope `source` to `Itinerary.planner`-style credit on S3 (`Fuente: Transitous`, [§2.13](#213-attribution)).
 
 ---
 
@@ -886,9 +890,10 @@ Pedestrian route with turn-by-turn maneuvers for one WALK leg or a reroute ([ADR
 
 How the client uses it ([navigation-engine](./navigation-engine.md)):
 
-- On READY, once per WALK leg of the chosen itinerary, one call at a time. Targets: the first leg goes to `entrance.location` of the next SUBWAY leg (not the platform); an egress leg starts at `exit.location`.
+- When a WALK leg without `steps` starts (slice 5: on entering `WALK`, or `EXITING` for the egress leg; the TMB Planner usually supplies steps, so this is rare), one call per leg. Targets: a leg to a station goes to `entrance.location` of the next SUBWAY leg (not the platform; the chosen entrance once on S6); an egress leg starts at `exit.location`. The `EXITING` request is the only one for that leg: confirming the exit before it answers does not send a second one from `leg.from` (it would supersede the exit-origin request).
 - The client then replaces the leg's first step with `exit_station` (egress) and the last step with `enter_station` (access), per the leg invariants in [§3](#3-types-sharedtypests). Station-interior maneuvers come from station data, not from the walking router (ADR-008).
-- On reroute (off-route ≥ 4 s, at most every 15 s): `from` = current fix, `to` = the leg target.
+- On reroute (off-route ≥ 4 s, at most every 15 s; menu item 2 at most every 5 s): `from` = the smoothed position ([navigation-engine §3.2](./navigation-engine.md#32-smoothing)), `to` = the leg target. A newer `/walk` aborts the previous one; `lang` follows the HUD language.
+- A reroute that supersedes (aborts) a still-pending initial `/walk` and then fails, times out or is cancelled leaves the leg with the [§5.5 derived maneuvers](./navigation-engine.md) (`~`), as if the initial request had failed.
 
 ### 5.2 Response
 
@@ -995,13 +1000,15 @@ Applied by the Worker to both routers' output (and by the client to derived mane
 | Situation | Response |
 |---|---|
 | Valhalla ok | `200`, `source: valhalla` |
-| Valhalla fails, times out, or its 1 req/s bucket would wait > 2 s | try OSRM → `200`, `source: osrm-foot` |
+| Valhalla fails (non-2xx, e.g. `400` "no path"), times out, returns garbage or a shape outside Catalunya, or its 1 req/s slot would wait > 2 s | try OSRM → `200`, `source: osrm-foot` (log note `walk-fallback-osrm-foot`) |
 | Both fail, last-good copy for the same key (24 h) | `200`, `stale: true` |
 | Both fail, nothing cached | `502 UPSTREAM_ERROR` / `504 UPSTREAM_TIMEOUT` |
 
 **Third tier, on the client** (ADR-008): on `502`/`504`, or when the Worker is unreachable (no network), the client builds a `WalkRoute` from the itinerary leg's own `geometry`: emit a `turn` at each vertex with |Δbearing| ≥ 30° after ignoring segments < 10 m, direction per [§5.5](#55-post-processing) step 5, no `street`. It wraps the result in a local envelope with `source: 'derived'`. With no leg geometry (reroute while offline) it falls back to a straight line `from → to` with `depart` + `arrive` and a bearing arrow. Walking speed for derived durations: 1.3 m/s (tunable).
 
-Cache: 10 min; key = from/to rounded to 5 decimals + `lang`.
+Cache: 10 min; key = from/to rounded to 5 decimals + `lang` (+ the router chain when the `WALK_ROUTERS` var is not the default `valhalla,osrm-foot`; `--var WALK_ROUTERS:osrm-foot` forces the fallback locally). `Cache-Control: public, max-age=600`.
+
+**Implemented in slice 5** (`server/routes/walk.ts`, `server/providers/{valhalla,osrm-foot}.ts`): the §5.4 tables, `normalizeManeuvers` (§5.5 rules 1, 2, 4 and 5; zig-zags of rule 3 come out of the short-merge rule as a net `straight` that is then dropped), `depart` / `arrive` guaranteed at the ends, geometry re-encoded at precision 6. Validation: `from`/`to` as [§2.6](#26-coordinates), 5 m – 5 km apart, `lang` `es`|`en` (else `400`). **Third tier (client):** implemented in the engine: on a failed initial `/walk` the leg's own geometry gives derived turns ([navigation-engine §5.5](./navigation-engine.md#55-fallback-turns-from-polyline-bearings)); a failed reroute keeps the old leg with the direct-bearing arrow (`Sin ruta nueva · sigue la flecha`). The dev fixture client stands in for the router with recorded routes or a synthetic rejoin of the planned leg.
 
 ---
 

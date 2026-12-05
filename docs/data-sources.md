@@ -325,7 +325,9 @@ Community-run MOTIS 2 instance (Server `MOTIS v2.11.4`). Policy: <https://transi
 | CORS | `*`. Called from the Worker anyway (User-Agent, cache, one code path) | Verified (probe) | same |
 | Policy | Open-source **and non-commercial** clients only; more than 720 `/plan` per 24 h is heavy use (coordinate with maintainers); send a User-Agent (or Referer) with contact; best effort, may be withdrawn; **staging must not be used by apps** | Verified | <https://transitous.org/api/> |
 | Attribution | Link to <https://transitous.org/sources/> and follow OSM attribution guidelines | Verified | <https://transitous.org/api/> |
-| Role | Fallback for `GET /plan` when the TMB Planner errors, times out, or (Open check 1) returns no FGC legs for a trip that needs them | Design | — |
+| Role | Fallback for `GET /plan` when the TMB Planner errors, times out, or returns no v1 itinerary (implemented in slice 5, `server/providers/transitous.ts`). The FGC merge is not needed: the TMB Planner returns FGC L-lines (Open check 1) | Implemented | — |
+| Stop ids | `<feed>_<GTFS stop_id>`: TMB metro `…(Bus-y-Metro)_1.518` (route type `1` + iMetro code; parent `…_P.6660319` = `CODI_GRUP_ESTACIO`), FGC `…_GR1` (parent `…_GR`). The Worker maps them with the bundled station index (`TMB:<grup>` / `FGC:<parent>` + `realtimeId`) | Observed (recorded 2026-12-04 23:40, `tests/fixtures/transitous/plan-{ft1,ft3-gracia}.json`) | live probe |
+| Response extras | Echoes `requestParameters` and `debugOutput` (dropped); `direct[]` walk-only connections (ignored) | Observed | live probe |
 | Cache TTL | 60 s | Design | — |
 
 Consequences: while Transitous is in the stack, Routex must stay non-commercial and its repository must carry an open-source licence. Apply the same v1 line allow-list as for the TMB Planner.
@@ -347,6 +349,7 @@ Both are public servers run by FOSSGIS e.V. on OSM data. They feed `GET /walk` (
 | Policy | Max 1 request/s; best effort; high-traffic sites reportedly not permitted | Unverified (terms page behind a bot wall) | <https://fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen> |
 | Licence / attribution | OSM data: "© OpenStreetMap contributors" | Verified | <https://osmfoundation.org/wiki/Licence/Attribution_Guidelines> |
 | Cache TTL | 10 min | Design | — |
+| Observed output | `type` 1, 3, 4, 6, 9, 10, 15, 23, 24 and 39 (`ElevatorEnter`, at the end of the Hotel → Espanya L3 walk) in the recorded routes; 40 (`StepsEnter`) in the live smoke near Passeig de Gràcia; `begin_shape_index` into the polyline6 shape; `street_names[0]`; `length` in km. Recorded 2026-12-04 (`tests/fixtures/valhalla/route-{provenca-pedrera,espanya-hotel}.json`) | Observed | live probe |
 
 ### OSRM foot (fallback)
 
@@ -358,12 +361,14 @@ Both are public servers run by FOSSGIS e.V. on OSM data. They feed `GET /walk` (
 | CORS | `*`. Called from the Worker | Verified (probe) | `https://routing.openstreetmap.de/routed-foot/route/v1/foot/…` probe 2026-12-04 |
 | Policy | "One request per second max", no scraping, no heavy usage, valid User-Agent and referrer, attribution plus a "fix the map" link | Verified | <https://routing.openstreetmap.de/about.html> |
 | Cache TTL | 10 min | Design | — |
+| Observed output | `code: "Ok"`; steps `depart`, `turn`, `continue`, `end of road`, `arrive` with `modifier` (`uturn`, `slight right` included); unnamed footways have `name: ""`. Recorded 2026-12-04 (`tests/fixtures/osrm/route-*.json`) | Observed | live probe |
 
 Not usable: the public OSRM demo (`router.project-osrm.org`) ignores the `foot` profile and routes by car (Verified probe, <https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server>). OpenRouteService moved to `api.heigit.org` and needs a key (Verified, <https://ask.openrouteservice.org/t/deprecating-api-openrouteservice-org-in-favour-of-api-heigit-org/7912>): keyed backup only, not in v1.
 
 ### Normalization and self-host plan
 
 - The Worker maps both routers to `Maneuver { type, direction, distanceM, street, instruction, location }`, merges consecutive same-street maneuvers, drops turns shorter than ~15 m and collapses keep-left/right noise. HUD text comes from `src/i18n/{es,en}.ts`; the router's `instruction` is only a fallback.
+- **Etiquette (implemented, slice 5):** every call carries `User-Agent: Routex/0.1 (+https://github.com/x6arnau/routex-even)` (no personal data) and goes through a 1 request/s slot per host (`server/lib/upstream-guard.ts`, per isolate until a Durable Object); a request that would wait longer than its share of the 5 s `/walk` chain budget (≤ 1 s for Valhalla, ≤ 2 s for the last router) moves to the next router, and a local throttle is never cached as an upstream error ([api-contract §2.11–2.12](./api-contract.md#211-rate-limiting)). Answers are cached 10 min (24 h last-good). The recorder spaces its calls ≥ 1.1 s.
 - If both routers fail, the client derives turns from bearing changes along the planner's walk-leg geometry (degraded mode).
 - **Before public launch:** self-host Valhalla with a Catalunya extract (same Geofabrik PBF) and point `WalkProvider` at it. The FOSSGIS servers stay as fallback for development and beta. Cost and RAM are estimates to confirm with a test import.
 

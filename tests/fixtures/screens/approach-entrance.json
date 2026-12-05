@@ -3,12 +3,12 @@
   "title": "S6 At the entrance (engine)",
   "state": "AT_STATION",
   "view": {
-    "now": 1796404262000,
-    "remainingM": 39,
+    "now": 1796404260000,
+    "remainingM": 40,
     "remainingS": 28,
     "maneuver": {
       "type": "enter_station",
-      "distanceM": 39,
+      "distanceM": 40,
       "street": "Pl. d'Espanya",
       "stage": "near"
     },
@@ -20,12 +20,12 @@
     "headingSource": "gps",
     "gps": {
       "state": "ok",
-      "accuracyM": 10
+      "accuracyM": 14
     },
     "destination": {
       "relativeDeg": -135,
       "absoluteDeg": 33,
-      "distanceM": 3753
+      "distanceM": 3752
     },
     "minimap": {
       "status": "ready",

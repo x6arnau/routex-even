@@ -1,0 +1,135 @@
+{
+  "data": {
+    "from": {
+      "lat": 41.392806,
+      "lon": 2.158011
+    },
+    "to": {
+      "lat": 41.394919,
+      "lon": 2.161899
+    },
+    "distanceM": 624,
+    "durationS": 499,
+    "geometry": "kil}mAuzubCkUd\\oB{CuEtGeFwHyAyBcIkLa@m@_M}QuKsPwEwG]e@@wIKcAOcAm@e@uBqCkBeCcAqBoA?uBC{CH{CeEyLqQsAqBeHmK}IkMwIwLyCkE`@_BaA_Be@q@sE_IgFmHfCaDdAwA~G{DhIwK`R}VqC{EjJiL",
+    "steps": [
+      {
+        "type": "depart",
+        "distanceM": 56,
+        "street": "Carrer de Balmes",
+        "location": {
+          "lat": 41.392806,
+          "lon": 2.158011
+        },
+        "geometryIndex": 0
+      },
+      {
+        "type": "continue",
+        "direction": "straight",
+        "distanceM": 164,
+        "street": "Carrer del Rosselló",
+        "location": {
+          "lat": 41.393164,
+          "lon": 2.157544
+        },
+        "geometryIndex": 1
+      },
+      {
+        "type": "turn",
+        "direction": "right",
+        "distanceM": 23,
+        "street": "Rambla de Catalunya",
+        "location": {
+          "lat": 41.394201,
+          "lon": 2.158662
+        },
+        "geometryIndex": 10
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 26,
+        "street": "Rambla de Catalunya",
+        "location": {
+          "lat": 41.394229,
+          "lon": 2.158921
+        },
+        "geometryIndex": 14
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 20,
+        "street": "Rambla de Catalunya",
+        "location": {
+          "lat": 41.394399,
+          "lon": 2.159137
+        },
+        "geometryIndex": 18
+      },
+      {
+        "type": "turn",
+        "direction": "right",
+        "distanceM": 143,
+        "street": "Carrer del Rosselló",
+        "location": {
+          "lat": 41.394576,
+          "lon": 2.159134
+        },
+        "geometryIndex": 21
+      },
+      {
+        "type": "continue",
+        "direction": "straight",
+        "distanceM": 48,
+        "street": "Passeig de Gràcia",
+        "location": {
+          "lat": 41.395488,
+          "lon": 2.160338
+        },
+        "geometryIndex": 28
+      },
+      {
+        "type": "turn",
+        "direction": "right",
+        "distanceM": 16,
+        "street": "Passeig de Gràcia (lateral Besòs)",
+        "location": {
+          "lat": 41.395745,
+          "lon": 2.16077
+        },
+        "geometryIndex": 33
+      },
+      {
+        "type": "turn",
+        "direction": "slight_right",
+        "distanceM": 90,
+        "location": {
+          "lat": 41.395642,
+          "lon": 2.160895
+        },
+        "geometryIndex": 35
+      },
+      {
+        "type": "turn",
+        "direction": "left",
+        "distanceM": 39,
+        "location": {
+          "lat": 41.395028,
+          "lon": 2.161576
+        },
+        "geometryIndex": 38
+      },
+      {
+        "type": "arrive",
+        "distanceM": 0,
+        "location": {
+          "lat": 41.394919,
+          "lon": 2.161899
+        },
+        "geometryIndex": 40
+      }
+    ]
+  },
+  "source": "osrm-foot",
+  "fetchedAt": 1796424042000
+}

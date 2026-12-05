@@ -3,8 +3,8 @@
   "title": "S4 Walk: turn ahead (engine)",
   "state": "WALK",
   "view": {
-    "now": 1796403974000,
-    "remainingM": 442,
+    "now": 1796403973000,
+    "remainingM": 441,
     "remainingS": 315,
     "maneuver": {
       "type": "turn",
@@ -26,7 +26,7 @@
     "headingSource": "gps",
     "gps": {
       "state": "ok",
-      "accuracyM": 12
+      "accuracyM": 13
     },
     "destination": {
       "relativeDeg": -101,
