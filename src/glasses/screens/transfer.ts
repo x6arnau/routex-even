@@ -48,7 +48,7 @@ export function renderTransfer(view: TransferView, lang: Lang): HudRenderState {
         : [t(lang, 'platform.scheduled')],
       mainColor: view.stale ? 2 : 4,
       detail: detailCard(view, lang),
-      foot: t(lang, 'transfer.confirm'),
+      foot: t(lang, view.offCheck ? 'onboard.offCheck' : 'transfer.confirm'),
     },
     lang,
   );
@@ -116,6 +116,11 @@ export function VARIANTS(): ScreenVariant<TransferView>[] {
       name: 'steps',
       title: 'S9 Transfer: indoor steps card',
       view: { ...BASE, card: 1, indoorSteps: ['stairsUp', 'lift'] },
+    },
+    {
+      name: 'offCheck',
+      title: 'S9 Transfer: reached without the get-off alert (confirm)',
+      view: { ...BASE, offCheck: true },
     },
   ];
 }

@@ -37,6 +37,18 @@ export function fitLine(value: string, maxPx: number, maxBytes = TEXT_BYTES_CREA
   return truncateBytes(px, maxBytes);
 }
 
+/**
+ * A template line where only `name` may be shortened: `fill(name)` is kept whole when it fits,
+ * otherwise `name` is cut (`...`) so the fixed part, e.g. a `(lift)` label, stays visible.
+ */
+export function fitWithName(fill: (name: string) => string, name: string, maxPx: number): string {
+  const full = fill(name);
+  if (getTextWidth(full) <= maxPx) return truncateBytes(full, TEXT_BYTES_CREATE);
+  const room = maxPx - getTextWidth(fill(''));
+  if (room <= getTextWidth('...')) return fitLine(full, maxPx);
+  return fitLine(fill(pxTruncate(name, room)), maxPx);
+}
+
 /** Pixel + byte truncation (kept under its old name for callers that only had a char cap). */
 export function truncate(value: string, maxPx: number, maxBytes = TEXT_BYTES_CREATE): string {
   return fitLine(value, maxPx, maxBytes);

@@ -2,7 +2,7 @@
 // evt, hdr, banner, title, main, detail, foot; no images. The P1 get-off alert uses the bordered
 // banner layout (rebuild, the flicker is the cue).
 import { t, type Lang } from '../../i18n';
-import { badgeChain } from '../../i18n/format';
+import { badgeChain, formatClock } from '../../i18n/format';
 import { LAYOUT_TRANSIT, LAYOUT_TRANSIT_ALERT } from '../layouts';
 import { menuFor } from '../menu';
 import type { BannerView, HudRenderState, TextColor } from '../types';
@@ -14,6 +14,8 @@ export interface TransitTexts {
   now: number;
   lines: string[];
   eta: number;
+  /** The header arrival time is an estimate (`Lleg. ~18:37`): S8 with boarding assumed, a timetable-only estimate or the get-off check (hud-design S8). */
+  estimated?: boolean;
   alertFlag?: boolean;
   banner: BannerView | null;
   title: string;
@@ -26,7 +28,7 @@ export interface TransitTexts {
 export function renderTransit(input: TransitTexts, lang: Lang): HudRenderState {
   const bordered = input.banner?.bordered === true;
   const layout = bordered ? LAYOUT_TRANSIT_ALERT : LAYOUT_TRANSIT;
-  const right = t(lang, 'nav.eta', { 'hh:mm': { clock: input.eta } });
+  const right = t(lang, 'nav.eta', { 'hh:mm': input.estimated ? `~${formatClock(input.eta)}` : { clock: input.eta } });
   return build({
     screen: input.screen,
     ...(input.variant ? { variant: input.variant } : {}),

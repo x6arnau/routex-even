@@ -2,7 +2,8 @@
 import { t, type Lang } from '../../i18n';
 import { ARROW_GLYPH, arrowKindFor } from '../../map/arrows';
 import type { ExitScreenView, HudRenderState } from '../types';
-import { abbreviateStreet } from '../utils';
+import { LAYOUT_TRANSIT, textBox } from '../layouts';
+import { abbreviateStreet, fitWithName } from '../utils';
 import type { ScreenModule, ScreenVariant } from './common';
 import { sourceLine } from './common';
 import { DEMO, madrid } from './demo';
@@ -11,8 +12,10 @@ import { renderTransit } from './transit';
 
 export function renderExit(view: ExitScreenView, lang: Lang): HudRenderState {
   const m = view.firstManeuver;
-  const title = view.exit
-    ? t(lang, 'exit.via', { name: view.exit.name, kind: exitKindText(lang, view.exit) })
+  const exit = view.exit;
+  // Long OSM names (`Via Augusta-Doctor Roux NE`) are cut, never the `(ascensor)` label.
+  const title = exit
+    ? fitWithName((name) => t(lang, 'exit.via', { name, kind: exitKindText(lang, exit) }), exit.name, textBox(LAYOUT_TRANSIT, 'title').px)
     : t(lang, 'exit.any');
   return renderTransit(
     {
@@ -29,9 +32,10 @@ export function renderExit(view: ExitScreenView, lang: Lang): HudRenderState {
       ],
       detail: [
         view.liftAlt ? t(lang, 'exit.liftAlt', { name: view.liftAlt.name, n: view.liftAlt.extraM }) : t(lang, 'exit.signs'),
-        sourceLine(lang, view.source),
+        // OSM exits (FGC) carry the ODbL credit (api-contract §2.13): `Fuente: © OSM`.
+        sourceLine(lang, view.source === 'OSM' ? '© OSM' : view.source),
       ],
-      foot: t(lang, 'exit.confirm'),
+      foot: t(lang, view.offCheck ? 'onboard.offCheck' : 'exit.confirm'),
     },
     lang,
   );
@@ -67,6 +71,16 @@ export function VARIANTS(): ScreenVariant<ExitScreenView>[] {
         liftAlt: { name: 'Provença', extraM: 60 },
         firstManeuver: { type: 'turn', direction: 'left', street: 'Carrer de Provença' },
       },
+    },
+    {
+      name: 'osmLift',
+      title: 'S10 Exit: FGC lift exit from OSM',
+      view: { ...BASE, line: 'L6', exit: { name: 'Via Augusta', kind: 'elevator', accessible: true }, source: 'OSM', firstManeuver: { type: 'turn', direction: 'right', street: 'Via Augusta' } },
+    },
+    {
+      name: 'offCheck',
+      title: 'S10 Exit: reached without the get-off alert (confirm)',
+      view: { ...BASE, offCheck: true },
     },
     {
       name: 'any',

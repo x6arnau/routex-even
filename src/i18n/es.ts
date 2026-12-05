@@ -129,6 +129,7 @@ export const es: Record<MessageKey, string> = {
   'exit.confirm': 'Clic: ya estoy fuera',
 
   // Alerts (banner)
+  'alert.assumedBoarding': '¿No subiste? Menú: Siguiente tren',
   'alert.getReady': 'Prepárate · bajas en {n} paradas',
   'alert.getOffNext': '▼ Bájate en la próxima: {stop}',
   'alert.getOffNextTransfer': '▼ Bájate en la próxima · cambia a {badge}',
