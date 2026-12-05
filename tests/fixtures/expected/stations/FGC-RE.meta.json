@@ -1,0 +1,6 @@
+{
+  "capturedAt": "2026-12-05T01:05:18Z",
+  "provider": "osm-exits",
+  "synthetic": false,
+  "generator": "tests/worker/lib/osm-exits.test.ts (bundled server/data/osm-exits.json, scripts/data/build-osm-exits.ts)"
+}

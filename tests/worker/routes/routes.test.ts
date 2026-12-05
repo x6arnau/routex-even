@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiError, ExitsResponse, HealthResponse, PlanResponse, TransfersResponse } from '../../../shared/types';
 import app from '../../../server/index';
 import { resetMemoryCache } from '../../../server/lib/cache';
+import { osmExitsFile, stationIndex } from '../../../server/lib/data';
 import { logSink } from '../../../server/lib/log';
 import { json, mockUpstream, plannerMeta, plannerRaw, TEST_ENV } from '../fixtures';
 import { cacheStore } from '../setup';
@@ -235,11 +236,30 @@ describe('GET /v1/stations/:id/exits', () => {
     expect(res.status).toBe(502);
   });
 
-  it('FGC stations answer [] until the OSM extract lands', async () => {
+  it('FGC stations answer from the bundled OSM extract (no upstream call, ODbL source)', async () => {
     const spy = vi.spyOn(globalThis, 'fetch');
-    const body = (await (await get('/v1/stations/FGC%3APR/exits')).json()) as ExitsResponse;
-    expect(body).toMatchObject({ data: [], source: 'osm-exits' });
+    const res = await get('/v1/stations/FGC%3ATT/exits');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('X-Cache')).toBe('BYPASS');
+    const body = (await res.json()) as ExitsResponse;
+    expect(body.source).toBe('osm-exits');
+    expect(body.sourceUpdatedAt).toBe(Date.parse(osmExitsFile.meta.osmBase ?? ''));
+    expect(body.data.length).toBeGreaterThanOrEqual(1);
+    for (const e of body.data) {
+      expect(e).toMatchObject({ stationId: 'FGC:TT', source: 'OSM' });
+      expect(e.id).toMatch(/^OSM:node\/\d+$/);
+      expect(['stairs', 'escalator', 'elevator']).toContain(e.kind);
+    }
+    const names = body.data.map((e) => e.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'ca')));
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('an FGC station with no OSM entrances answers [] (the HUD shows "Exit: any")', async () => {
+    const empty = Object.keys(stationIndex.file.byStationId).find((id) => id.startsWith('FGC:') && !osmExitsFile.byStation[id]);
+    expect(empty).toBeDefined();
+    const body = (await (await get(`/v1/stations/${encodeURIComponent(empty as string)}/exits`)).json()) as ExitsResponse;
+    expect(body).toMatchObject({ data: [], source: 'osm-exits' });
   });
 
   it('404 for unknown stations, 400 for malformed ids', async () => {
@@ -267,6 +287,15 @@ describe('GET /v1/stations/:id/transfers', () => {
     const body = (await res.json()) as TransfersResponse;
     expect(body.source).toBe('curated');
     expect(body.data.find((t) => t.fromLine === 'L3' && t.toLine === 'L5')?.minTransferS).toBe(240);
+  });
+
+  it('Passeig de Gràcia L2 / L3 / L4: every ordered pair in-station, curated change time (TMB down)', async () => {
+    const mock = mockUpstream();
+    mock.transit = () => new Response('down', { status: 500 });
+    const body = (await (await get('/v1/stations/TMB%3A6660213/transfers')).json()) as TransfersResponse;
+    const pairs = body.data.filter((t) => t.toStationId === 'TMB:6660213').map((t) => `${t.fromLine}>${t.toLine}`);
+    for (const p of ['L2>L3', 'L2>L4', 'L3>L2', 'L3>L4', 'L4>L2', 'L4>L3']) expect(pairs).toContain(p);
+    expect(body.data.find((t) => t.fromLine === 'L3' && t.toLine === 'L4')).toMatchObject({ minTransferS: 300, source: 'curated', hint: { en: 'Follow the signs for L4' } });
   });
 
   it('gives FGC stations their curated rows and 180 s defaults', async () => {

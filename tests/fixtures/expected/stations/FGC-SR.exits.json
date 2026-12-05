@@ -1,0 +1,54 @@
+{
+  "data": [
+    {
+      "id": "OSM:node/10793625892",
+      "stationId": "FGC:SR",
+      "name": "Cardenal de Sentmenat",
+      "location": {
+        "lat": 41.39876,
+        "lon": 2.124781
+      },
+      "kind": "stairs",
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/10793638209",
+      "stationId": "FGC:SR",
+      "name": "Via Augusta-Hort de la Vila NW",
+      "location": {
+        "lat": 41.399541,
+        "lon": 2.124493
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/10793638231",
+      "stationId": "FGC:SR",
+      "name": "Via Augusta-Hort de la Vila SE",
+      "location": {
+        "lat": 41.399452,
+        "lon": 2.124608
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/5308280357",
+      "stationId": "FGC:SR",
+      "name": "Via Augusta-Pau Alcover",
+      "location": {
+        "lat": 41.398761,
+        "lon": 2.125536
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    }
+  ],
+  "source": "osm-exits",
+  "fetchedAt": 1796432718000,
+  "sourceUpdatedAt": 1796432718000
+}

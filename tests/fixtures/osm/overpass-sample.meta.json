@@ -1,0 +1,6 @@
+{
+  "capturedAt": "2026-12-05T01:05:18Z",
+  "source": "Overpass API (overpass-api.de), the scripts/data/build-osm-exits.ts query",
+  "subset": "elements within 200 m of FGC:GR, FGC:TT, FGC:AL, FGC:PC",
+  "licence": "ODbL-1.0, © OpenStreetMap contributors"
+}

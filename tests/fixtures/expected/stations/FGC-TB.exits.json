@@ -1,0 +1,30 @@
+{
+  "data": [
+    {
+      "id": "OSM:node/6356669530",
+      "stationId": "FGC:TB",
+      "name": "Plaça Kennedy N",
+      "location": {
+        "lat": 41.409997,
+        "lon": 2.137097
+      },
+      "kind": "stairs",
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/6356113187",
+      "stationId": "FGC:TB",
+      "name": "Plaça Kennedy S",
+      "location": {
+        "lat": 41.409937,
+        "lon": 2.1371
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    }
+  ],
+  "source": "osm-exits",
+  "fetchedAt": 1796432718000,
+  "sourceUpdatedAt": 1796432718000
+}

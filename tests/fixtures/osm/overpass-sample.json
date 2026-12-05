@@ -1,0 +1,429 @@
+{
+ "version": 0.6,
+ "generator": "Overpass API 0.7.62.11 87bfad18",
+ "osm3s": {
+  "timestamp_osm_base": "2026-12-05T01:05:18Z",
+  "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+ },
+ "elements": [
+  {
+   "type": "node",
+   "id": 1238021391,
+   "lat": 41.3853919,
+   "lon": 2.1701538,
+   "tags": {
+    "name": "La Rambla",
+    "name:ca": "La Rambla",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1238021393,
+   "lat": 41.3854523,
+   "lon": 2.1695432,
+   "tags": {
+    "name": "Pelai",
+    "name:ca": "Pelai",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1400468976,
+   "lat": 41.3857655,
+   "lon": 2.1696222,
+   "tags": {
+    "name": "Bergara",
+    "name:ca": "Bergara",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1400468977,
+   "lat": 41.3871719,
+   "lon": 2.1684104,
+   "tags": {
+    "name": "Ronda Universitat",
+    "name:ca": "Ronda Universitat",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 2927944588,
+   "lat": 41.3858307,
+   "lon": 2.167018,
+   "tags": {
+    "name": "Balmes-Pelai",
+    "name:ca": "Balmes-Pelai",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4444242732,
+   "lat": 41.3857171,
+   "lon": 2.1695294,
+   "tags": {
+    "name": "Pelai",
+    "name:ca": "Pelai",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4508721786,
+   "lat": 41.3871138,
+   "lon": 2.168653,
+   "tags": {
+    "access": "yes",
+    "bicycle": "yes",
+    "handrail": "yes",
+    "highway": "elevator",
+    "level": "0;-1",
+    "name": "Ronda Universitat",
+    "name:ca": "Ronda Universitat",
+    "opening_hours": "Mo-Th,PH 05:00-24:00; Fr,PH-1 day 05:00-24:00; Sa 00:00-02:00,05:00-24:00; Su 00:00-24:00; Jun 24,Sep 24,Sep 26,Jan 01 00:00-24:00; Dec 24 05:00-23:00",
+    "operator": "Transports Metropolitans de Barcelona",
+    "operator:short": "TMB",
+    "operator:type": "public",
+    "operator:wikidata": "Q1778212",
+    "railway": "subway_entrance",
+    "surveillance": "indoor",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4508722585,
+   "lat": 41.3859157,
+   "lon": 2.1676466,
+   "tags": {
+    "access": "yes",
+    "bicycle": "yes",
+    "handrail": "yes",
+    "highway": "elevator",
+    "level": "0;-1",
+    "name": "Bergara",
+    "name:ca": "Bergara",
+    "operator": "Ferrocarrils de la Generalitat de Catalunya",
+    "operator:short": "FGC",
+    "operator:type": "public",
+    "operator:wikidata": "Q83819",
+    "railway": "subway_entrance",
+    "surveillance": "indoor",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4582874448,
+   "lat": 41.3854772,
+   "lon": 2.1696898,
+   "tags": {
+    "access": "yes",
+    "bicycle": "yes",
+    "handrail": "yes",
+    "highway": "elevator",
+    "level": "0;-1",
+    "name": "Pelai",
+    "name:ca": "Pelai",
+    "operator": "Ferrocarrils de la Generalitat de Catalunya",
+    "operator:short": "FGC",
+    "operator:type": "public",
+    "operator:wikidata": "Q83819",
+    "railway": "subway_entrance",
+    "surveillance": "indoor",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 5308271841,
+   "lat": 41.3998255,
+   "lon": 2.1521397,
+   "tags": {
+    "highway": "elevator",
+    "name": "Gal·la Placídia",
+    "name:ca": "Gal·la Placídia",
+    "railway": "subway_entrance",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 5485540667,
+   "lat": 41.3996522,
+   "lon": 2.1518628,
+   "tags": {
+    "name": "Via Augusta - Marià Cubí",
+    "name:ca": "Via Augusta - Marià Cubí",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 5485540701,
+   "lat": 41.3998364,
+   "lon": 2.1524271,
+   "tags": {
+    "name": "Gal·la Placídia",
+    "name:ca": "Gal·la Placídia",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 5485540850,
+   "lat": 41.3994173,
+   "lon": 2.1527969,
+   "tags": {
+    "access": "customers",
+    "highway": "elevator"
+   }
+  },
+  {
+   "type": "node",
+   "id": 8937216571,
+   "lat": 41.3861338,
+   "lon": 2.1700224,
+   "tags": {
+    "access": "customers",
+    "bicycle": "yes",
+    "fee": "yes",
+    "handrail": "yes",
+    "highway": "elevator",
+    "indoor": "yes",
+    "level": "-1;-2",
+    "location": "underground",
+    "opening_hours": "Mo-Th,PH 05:00-24:00; Fr,PH-1 day 05:00-24:00; Sa 00:00-02:00,05:00-24:00; Su 00:00-24:00; Jun 24,Sep 24,Sep 26,Jan 01 00:00-24:00; Dec 24 05:00-23:00",
+    "operator": "Transports Metropolitans de Barcelona",
+    "operator:short": "TMB",
+    "operator:type": "public",
+    "operator:wikidata": "Q1778212",
+    "surveillance": "indoor",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 8937279697,
+   "lat": 41.3861354,
+   "lon": 2.1701711,
+   "tags": {
+    "access": "customers",
+    "bicycle": "yes",
+    "fee": "yes",
+    "handrail": "yes",
+    "highway": "elevator",
+    "indoor": "yes",
+    "level": "-1;-2",
+    "location": "underground",
+    "opening_hours": "Mo-Th,PH 05:00-24:00; Fr,PH-1 day 05:00-24:00; Sa 00:00-02:00,05:00-24:00; Su 00:00-24:00; Jun 24,Sep 24,Sep 26,Jan 01 00:00-24:00; Dec 24 05:00-23:00",
+    "operator": "Transports Metropolitans de Barcelona",
+    "operator:short": "TMB",
+    "operator:type": "public",
+    "operator:wikidata": "Q1778212",
+    "surveillance": "indoor",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 9445951494,
+   "lat": 41.3531,
+   "lon": 2.0861396,
+   "tags": {
+    "railway": "subway_entrance"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10793750466,
+   "lat": 41.3995782,
+   "lon": 2.1522172,
+   "tags": {
+    "highway": "elevator",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10881193507,
+   "lat": 41.3976837,
+   "lon": 2.130494,
+   "tags": {
+    "name": "Via Augusta-Doctor Roux",
+    "name:ca": "Via Augusta-Doctor Roux",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10881193508,
+   "lat": 41.3976897,
+   "lon": 2.130991,
+   "tags": {
+    "highway": "elevator",
+    "name": "Via Augusta-Rosari",
+    "name:ca": "Via Augusta-Rosari",
+    "railway": "subway_entrance",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10881984669,
+   "lat": 41.397856,
+   "lon": 2.1304933,
+   "tags": {
+    "level": "-1",
+    "name": "Via Augusta-Doctor Roux",
+    "name:ca": "Via Augusta-Doctor Roux",
+    "railway": "subway_entrance",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 10902111797,
+   "lat": 41.3530631,
+   "lon": 2.0845759,
+   "tags": {
+    "level": "0",
+    "railway": "subway_entrance"
+   }
+  },
+  {
+   "type": "node",
+   "id": 12533877244,
+   "lat": 41.3978587,
+   "lon": 2.1311711,
+   "tags": {
+    "level": "-1",
+    "name": "Via Augusta-Rosari",
+    "name:ca": "Via Augusta-Rosari",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 12533877247,
+   "lat": 41.3976848,
+   "lon": 2.1311686,
+   "tags": {
+    "level": "-1",
+    "name": "Via Augusta-Rosari",
+    "name:ca": "Via Augusta-Rosari",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 13604878723,
+   "lat": 41.386066,
+   "lon": 2.1681184,
+   "tags": {
+    "access": "customers",
+    "bicycle": "yes",
+    "fee": "yes",
+    "handrail": "yes",
+    "highway": "elevator",
+    "indoor": "yes",
+    "level": "-2;-1",
+    "location": "underground",
+    "operator": "Ferrocarrils de la Generalitat de Catalunya",
+    "operator:short": "FGC",
+    "operator:type": "public",
+    "operator:wikidata": "Q83819",
+    "surveillance": "indoor",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 13686846664,
+   "lat": 41.3978558,
+   "lon": 2.13059,
+   "tags": {
+    "highway": "elevator",
+    "name": "Via Augusta-Doctor Roux",
+    "name:ca": "Via Augusta-Doctor Roux",
+    "railway": "subway_entrance",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 13766822573,
+   "lat": 41.3861901,
+   "lon": 2.1680587,
+   "tags": {
+    "access": "no",
+    "name": "Bergara",
+    "name:ca": "Bergara",
+    "note": "en obres",
+    "railway": "subway_entrance",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 14127022489,
+   "lat": 41.3871912,
+   "lon": 2.1684866,
+   "tags": {
+    "access": "customers",
+    "bicycle": "yes",
+    "fee": "yes",
+    "handrail": "yes",
+    "highway": "elevator",
+    "indoor": "yes",
+    "level": "-1;-2",
+    "location": "underground",
+    "opening_hours": "Mo-Th,PH 05:00-24:00; Fr,PH-1 day 05:00-24:00; Sa 00:00-02:00,05:00-24:00; Su 00:00-24:00; Jun 24,Sep 24,Sep 26,Jan 01 00:00-24:00; Dec 24 05:00-23:00",
+    "operator": "Transports Metropolitans de Barcelona",
+    "operator:short": "TMB",
+    "operator:type": "public",
+    "operator:wikidata": "Q1778212",
+    "surveillance": "indoor",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 14127031246,
+   "lat": 41.3855972,
+   "lon": 2.1689498,
+   "tags": {
+    "access": "customers",
+    "bicycle": "yes",
+    "fee": "yes",
+    "handrail": "yes",
+    "highway": "elevator",
+    "indoor": "yes",
+    "level": "-2;-1",
+    "location": "underground",
+    "operator": "Ferrocarrils de la Generalitat de Catalunya",
+    "operator:short": "FGC",
+    "operator:type": "public",
+    "operator:wikidata": "Q83819",
+    "surveillance": "indoor",
+    "wheelchair": "yes"
+   }
+  }
+ ]
+}

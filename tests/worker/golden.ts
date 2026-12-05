@@ -15,6 +15,7 @@ import { mapTmbPlan, MAX_ITINERARIES, type TmbPlanResponse } from '../../server/
 import { grupOf, mapCorresp, mapExits, parseTmbDate, type AccessProps, type CorrespProps, type FeatureCollection, type FisicProps } from '../../server/providers/tmb-transit';
 import { buildFgcSnapshot, fgcArrivals } from '../../server/providers/fgc-gtfsrt';
 import { mapImetro, type ImetroResponse } from '../../server/providers/tmb-imetro';
+import { fgcExits } from '../../server/providers/fgc-exits';
 
 /** Returns a recorded transit fixture by file name (e.g. 'accessos-6660216.json'), or undefined. */
 export type TransitLookup = (file: string) => unknown;
@@ -60,6 +61,12 @@ export function exitsGolden(stationId: StationId, lookup: TransitLookup, capture
   const hit = exitsFromTransit(stationId, lookup);
   if (!hit) return undefined;
   return { data: hit.exits, source: 'tmb-transit', fetchedAt: capturedAt, ...(hit.sourceUpdatedAt !== undefined ? { sourceUpdatedAt: hit.sourceUpdatedAt } : {}) };
+}
+
+/** /stations/FGC:<id>/exits from the bundled OSM extract (fixture client goldens; `fetchedAt` = the OSM date). */
+export function osmExitsGolden(stationId: StationId): ExitsResponse {
+  const r = fgcExits(stationId);
+  return { data: r.exits, source: 'osm-exits', fetchedAt: r.sourceUpdatedAt ?? 0, ...(r.sourceUpdatedAt !== undefined ? { sourceUpdatedAt: r.sourceUpdatedAt } : {}) };
 }
 
 export function transfersGolden(stationId: StationId, lookup: TransitLookup, capturedAt: number, index: StationIndex, curated: CuratedFile): TransfersResponse | undefined {

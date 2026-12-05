@@ -112,12 +112,12 @@ export function attachExits(itineraries: readonly Itinerary[], exitsByStation: R
       const entrance = enter
         ? matchExit(enter, fromExits)
         : access && fromExits?.length
-          ? pickEntrance(decodePolyline(access.geometry, 6), fromExits, { matchM: ENTRANCE_MATCH_M })
+          ? pickEntrance(decodePolyline(access.geometry, 6), fromExits, { matchM: ENTRANCE_MATCH_M, centroid: leg.from.location })
           : undefined;
       const leave = exit
         ? matchExit(exit, toExits)
         : egress && toExits?.length
-          ? pickExit(decodePolyline(egress.geometry, 6), toExits, { lookaheadM: EXIT_LOOKAHEAD_M, tieM: EXIT_TIE_M, dest: egress.to.location })
+          ? pickExit(decodePolyline(egress.geometry, 6), toExits, { lookaheadM: EXIT_LOOKAHEAD_M, tieM: EXIT_TIE_M, dest: it.legs[it.legs.length - 1].to.location })
           : undefined;
       return { ...leg, ...(entrance ? { entrance } : {}), ...(leave ? { exit: leave } : {}) };
     }),

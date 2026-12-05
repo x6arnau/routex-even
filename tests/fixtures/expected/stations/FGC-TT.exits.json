@@ -1,0 +1,78 @@
+{
+  "data": [
+    {
+      "id": "OSM:node/13686846664",
+      "stationId": "FGC:TT",
+      "name": "Via Augusta-Doctor Roux NE",
+      "location": {
+        "lat": 41.397856,
+        "lon": 2.13059
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/10881984669",
+      "stationId": "FGC:TT",
+      "name": "Via Augusta-Doctor Roux NW",
+      "location": {
+        "lat": 41.397856,
+        "lon": 2.130493
+      },
+      "kind": "stairs",
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/10881193507",
+      "stationId": "FGC:TT",
+      "name": "Via Augusta-Doctor Roux S",
+      "location": {
+        "lat": 41.397684,
+        "lon": 2.130494
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/12533877244",
+      "stationId": "FGC:TT",
+      "name": "Via Augusta-Rosari N",
+      "location": {
+        "lat": 41.397859,
+        "lon": 2.131171
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/12533877247",
+      "stationId": "FGC:TT",
+      "name": "Via Augusta-Rosari SE",
+      "location": {
+        "lat": 41.397685,
+        "lon": 2.131169
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/10881193508",
+      "stationId": "FGC:TT",
+      "name": "Via Augusta-Rosari SW",
+      "location": {
+        "lat": 41.39769,
+        "lon": 2.130991
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    }
+  ],
+  "source": "osm-exits",
+  "fetchedAt": 1796432718000,
+  "sourceUpdatedAt": 1796432718000
+}

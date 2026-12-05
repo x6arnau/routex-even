@@ -23,6 +23,7 @@
     "data:tmb": "tsx scripts/data/build-tmb-stations.ts",
     "data:fgc": "tsx scripts/data/build-fgc-index.ts",
     "data:fgc-coverage": "tsx scripts/data/fgc-coverage.ts",
+    "data:osm": "tsx scripts/data/build-osm-exits.ts",
     "deploy:worker": "wrangler deploy",
     "make:icon": "tsx scripts/make-icon.ts",
     "check:prod-bundle": "tsx scripts/check-prod-bundle.ts"

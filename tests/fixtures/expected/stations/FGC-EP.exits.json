@@ -1,0 +1,43 @@
+{
+  "data": [
+    {
+      "id": "OSM:node/6356668682",
+      "stationId": "FGC:EP",
+      "name": "Balmes",
+      "location": {
+        "lat": 41.405658,
+        "lon": 2.139331
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/6356668683",
+      "stationId": "FGC:EP",
+      "name": "Joaquim Folguera E",
+      "location": {
+        "lat": 41.405835,
+        "lon": 2.138946
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/6356668684",
+      "stationId": "FGC:EP",
+      "name": "Joaquim Folguera W",
+      "location": {
+        "lat": 41.405779,
+        "lon": 2.138629
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    }
+  ],
+  "source": "osm-exits",
+  "fetchedAt": 1796432718000,
+  "sourceUpdatedAt": 1796432718000
+}

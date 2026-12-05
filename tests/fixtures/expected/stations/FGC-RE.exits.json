@@ -1,0 +1,41 @@
+{
+  "data": [
+    {
+      "id": "OSM:node/7110703708",
+      "stationId": "FGC:RE",
+      "name": "Duquessa d'Orleans E",
+      "location": {
+        "lat": 41.399122,
+        "lon": 2.119396
+      },
+      "kind": "stairs",
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/7110703707",
+      "stationId": "FGC:RE",
+      "name": "Duquessa d'Orleans W",
+      "location": {
+        "lat": 41.39911,
+        "lon": 2.119336
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/7110703705",
+      "stationId": "FGC:RE",
+      "name": "Josep Vicenç Foix",
+      "location": {
+        "lat": 41.398555,
+        "lon": 2.118478
+      },
+      "kind": "stairs",
+      "source": "OSM"
+    }
+  ],
+  "source": "osm-exits",
+  "fetchedAt": 1796432718000,
+  "sourceUpdatedAt": 1796432718000
+}

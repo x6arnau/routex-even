@@ -1,0 +1,103 @@
+{
+  "data": [
+    {
+      "id": "OSM:node/1457984742",
+      "stationId": "FGC:PR",
+      "name": "Balmes-Provença NE",
+      "location": {
+        "lat": 41.392631,
+        "lon": 2.158555
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/1457984768",
+      "stationId": "FGC:PR",
+      "name": "Balmes-Provença SW",
+      "location": {
+        "lat": 41.392398,
+        "lon": 2.158255
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/10896054542",
+      "stationId": "FGC:PR",
+      "name": "Balmes-Provença W",
+      "location": {
+        "lat": 41.392503,
+        "lon": 2.158259
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/1886635517",
+      "stationId": "FGC:PR",
+      "name": "Balmes-Rosselló Enric Granados N",
+      "location": {
+        "lat": 41.393365,
+        "lon": 2.157126
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/5307608501",
+      "stationId": "FGC:PR",
+      "name": "Balmes-Rosselló Enric Granados S",
+      "location": {
+        "lat": 41.393231,
+        "lon": 2.157118
+      },
+      "kind": "elevator",
+      "accessible": true,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/1457984639",
+      "stationId": "FGC:PR",
+      "name": "Balmes-Rosselló Rambla Catalunya",
+      "location": {
+        "lat": 41.393483,
+        "lon": 2.15729
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/1457984786",
+      "stationId": "FGC:PR",
+      "name": "Rambla Catalunya",
+      "location": {
+        "lat": 41.39442,
+        "lon": 2.159091
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    },
+    {
+      "id": "OSM:node/1457984771",
+      "stationId": "FGC:PR",
+      "name": "Rosselló / FGC",
+      "location": {
+        "lat": 41.394243,
+        "lon": 2.158855
+      },
+      "kind": "stairs",
+      "accessible": false,
+      "source": "OSM"
+    }
+  ],
+  "source": "osm-exits",
+  "fetchedAt": 1796432718000,
+  "sourceUpdatedAt": 1796432718000
+}
