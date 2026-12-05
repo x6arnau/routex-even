@@ -8,7 +8,7 @@ import { monotonicNow } from './clock';
 export const TEXT_INTERVAL_MS = 1_000;
 
 export interface RenderLoopDeps {
-  /** Builds the newest render state (async: dev placeholder maps are drawn on a canvas). */
+  /** Builds the newest render state (map frames are filled in, never awaited: map-frames.ts). */
   compose(): Promise<HudRenderState>;
   render(state: HudRenderState): Promise<void>;
   realNow?: () => number;

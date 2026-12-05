@@ -445,8 +445,9 @@ Called **directly from the WebView** (`src/map/tiles.ts`) for the S4 minimap and
 | Licence | CC BY 4.0 in Catalonia (ICGC data); ODbL elsewhere (OSM) | Verified | same |
 | Attribution | "ContextMaps: Institut Cartogràfic i Geològic de Catalunya \| © OpenMapTiles © OpenStreetMap contributors" | Verified | style JSON <https://geoserveis.icgc.cat/contextmaps/icgc_mapa_base_gris_simplificat.json> |
 | Attribution (verbatim) | Style JSON: "ContextMaps: Institut Cartogràfic i Geològic de Catalunya \| Mapa resta del món: © OpenMapTiles © OpenStreetMap contributors"; Routex uses the shortened form from the brief (row above) | Verified | same style JSON |
-| Decoding | `@mapbox/vector-tile@3` + `pbf@5` (`PbfReader`) | Verified | <https://github.com/mapbox/vector-tile-js> |
-| Cache | IndexedDB LRU, ~200 tiles, 7 d per tile | Design | — |
+| Decoding | `@mapbox/vector-tile@3` + `pbf@5` (`PbfReader`); pinned `3.0.0` / `5.2.1` (slice 9) | Verified | <https://github.com/mapbox/vector-tile-js> |
+| Cache | IndexedDB LRU, 200 tiles, 7 d per tile, `transportation` layer only (a z16 tile: ~19 KB → ~2 KB) | Implemented (slice 9, `map/tiles.ts`) | architecture §7.2 |
+| Probe (slice 9) | `16/33159/24480` (Plaça d'Espanya): 200, `Access-Control-Allow-Origin: *`, gzip 10.9 KB (18.7 KB decoded). Gzip sizes grow fast at low zoom: z15 ~41 KB, z14 ~147 KB, z13 ~400 KB per tile, so the overview draws streets only at display zoom ≥ 13.5 (tiles z14–16) and the route alone below that. `transportation` classes seen in Barcelona: `minor`, `minor_limit` (curb lines, not drawn), `busway`, `service`, `pedestrian`, `sidewalk` (not drawn), `rail` (`brunnel=tunnel` for the metro, not drawn); the ICGC `building` layer holds block outlines | Verified (probe 2026-12-05) | same |
 
 At z16 and 41.4° N one pixel is ~1.79 m, so a 288×144 minimap covers ~516×258 m.
 
@@ -466,7 +467,8 @@ Called **directly from the WebView** when ICGC tiles fail.
 | Policy | Free, no request limits, commercial OK, no SLA, may stop without notice. No automated collection except **user-initiated** offline downloads of ≤ 3,000 tiles / 50 MB, ≤ 4 parallel requests, unique User-Agent | Verified | <https://openfreemap.org/tos/> |
 | Licence | OSM data, ODbL | Verified | same |
 | Attribution | "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" | Verified | TileJSON |
-| Cache | TileJSON 1 h (its `max-age=3600`); tiles in the same IndexedDB LRU, 7 d | Design | — |
+| Cache | TileJSON 1 h (its `max-age=3600`); tiles in the same IndexedDB LRU, 7 d | Implemented (slice 9) | — |
+| Probe (slice 9) | TileJSON 200, CORS `*`, `max-age=3600`; tile path `planet/20261122_124456_pt/{z}/{x}/{y}.pbf`. Routex asks for the z ≤ 14 parent of the wanted tile when ICGC fails or backs off (2 ICGC network failures in a row, cache hits not counted: ICGC skipped for 2 min), never prefetches it; the TileJSON request has the same 8 s timeout as tiles and is shared by concurrent loads; after 2 OpenFreeMap network failures in a row only cached OpenFreeMap tiles are used for 1 min | Verified (probe 2026-12-05) | `https://tiles.openfreemap.org/planet` |
 | v1 rule | No route-corridor prefetch from OpenFreeMap (the WebView cannot set a User-Agent; prefetch would count as an offline download). Prefetch, if any, only from ICGC | Design | — |
 
 ---
@@ -525,7 +527,7 @@ The boot card doubles as the attribution splash ([HUD S12](./hud-design.md#s12-s
 | ES | EN |
 |---|---|
 | `Datos: TMB ({tmbDate}) · FGC · ATM` | `Data: TMB ({tmbDate}) · FGC · ATM` |
-| `Mapa: ICGC · © OpenMapTiles · © OSM` | `Map: ICGC · © OpenMapTiles · © OSM` |
+| `Mapa: ICGC · OpenFreeMap · © OpenMapTiles · © OSM` | `Map: ICGC · OpenFreeMap · © OpenMapTiles · © OSM` |
 | `Rutas a pie: FOSSGIS` | `Walking routes: FOSSGIS` |
 | `Licencias: móvil > Licencias` | `Licences: phone > Licences` |
 
@@ -542,9 +544,11 @@ S5 credit: drawn into `tileSE` (bottom-right) as part of the map image, not as a
 
 The S4 minimap carries no text credit (no room); the splash plus the Licences screen covers it.
 
+Implemented in slice 9 (`map/overview.ts` `creditText`, kept equal to the `overview.credit.*` copy by `tests/unit/map/render.test.ts`): a 7-px bitmap font at grey level 4 on a black knock-out box. `OFM · © OSM` shows when the frame was drawn only from OpenFreeMap tiles.
+
 ### Phone: Licences screen (`src/phone/licences.tsx`)
 
-One entry per provider, with the strings below, a link, and (where required) the last-update date. **Implemented (slice 8, `src/phone/licences-data.ts`):** TMB, FGC, ATM, ICGC geocoder, ICGC ContextMaps, OpenStreetMap, walking routes (FOSSGIS), Transitous and Photon, with these strings. Dates (`src/data/data-dates.ts` `DATA_DATES`, shared with the HUD boot card; `tests/unit/data/data-dates.test.ts` fails when they drift from the data files): TMB `{tmbDate}` = `server/data/stations.json` `meta.tmb.dataDate` (the Transit `DATA` field), also on the HUD boot card; FGC `{fgcDate}` = the FGC GTFS build of `server/data/fgc-patterns.json`; ATM is live data, credited with "time of each request" (its feed has no single static date); the OpenStreetMap entry also names the FGC exits extract and its date (`osm-exits.json` `meta.osmBase`). OpenFreeMap and Nominatim are added when the code uses them (OpenFreeMap with the map slice 9; Nominatim is not implemented in v1). The screen also states the coverage limits and that Routex is not for emergencies.
+One entry per provider, with the strings below, a link, and (where required) the last-update date. **Implemented (slice 8, `src/phone/licences-data.ts`):** TMB, FGC, ATM, ICGC geocoder, ICGC ContextMaps, OpenStreetMap, walking routes (FOSSGIS), Transitous and Photon, with these strings. Dates (`src/data/data-dates.ts` `DATA_DATES`, shared with the HUD boot card; `tests/unit/data/data-dates.test.ts` fails when they drift from the data files): TMB `{tmbDate}` = `server/data/stations.json` `meta.tmb.dataDate` (the Transit `DATA` field), also on the HUD boot card; FGC `{fgcDate}` = the FGC GTFS build of `server/data/fgc-patterns.json`; ATM is live data, credited with "time of each request" (its feed has no single static date); the OpenStreetMap entry also names the FGC exits extract and its date (`osm-exits.json` `meta.osmBase`). OpenFreeMap was added with the map slice (9) (the entry after ICGC ContextMaps, 10 entries); Nominatim is added when the code uses it (not implemented in v1). The screen also states the coverage limits and that Routex is not for emergencies.
 
 | Provider | EN | ES | Link |
 |---|---|---|---|
@@ -568,7 +572,7 @@ The Licences screen also states the coverage limits that affect users: live arri
 
 ## app.json network whitelist
 
-`app.json` declares `location` (slice 2) and `network` (slice 3). Slice 3 whitelists only what the code uses so far: the Worker origin (placeholder `https://routex-api.REPLACE_ME.workers.dev` until the first `wrangler deploy`) and `https://eines.icgc.cat`; the tile origins below are added with the map slice (9). `npm run check:app-json` (run by `build:prod` / `pack`) validates the manifest and **fails while `REPLACE_ME` is present** or when `.env.prod`'s `VITE_WORKER_URL` origin is not whitelisted. Origins are full `https://` origins, no wildcards ([networking](../../../docs/networking.md)). Target once maps land:
+`app.json` declares `location` (slice 2) and `network` (slice 3). Slice 3 whitelisted the Worker origin (placeholder `https://routex-api.REPLACE_ME.workers.dev` until the first `wrangler deploy`) and `https://eines.icgc.cat`; the map slice (9) added `https://geoserveis.icgc.cat` and `https://tiles.openfreemap.org` and the tile wording of `desc`, so `app.json` now matches the target below. `npm run check:app-json` (run by `build:prod` / `pack`) validates the manifest and **fails while `REPLACE_ME` is present** or when `.env.prod`'s `VITE_WORKER_URL` origin is not whitelisted. Origins are full `https://` origins, no wildcards ([networking](../../../docs/networking.md)). Current (since slice 9):
 
 ```json
 "permissions": [

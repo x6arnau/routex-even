@@ -11,7 +11,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { renderScreen } from '../../../src/glasses/screens';
 import { galleryItems } from '../../../src/glasses/screens/catalog';
-import { FIRST_IMAGE_DELAY_MS, HudSession, type BridgeLike } from '../../../src/glasses/session';
+import { FIRST_IMAGE_DELAY_MS, HudSession, IMAGE_CAP_PER_MIN, IMAGE_CAP_WINDOW_MS, type BridgeLike } from '../../../src/glasses/session';
 import type { HudRenderState, HudScreenView, RenderFlags } from '../../../src/glasses/types';
 
 type Call =
@@ -92,8 +92,10 @@ function setup(options: { ignoreImageHealth?: boolean } = {}) {
   const bridge = new FakeBridge(clock);
   const logs: string[] = [];
   const health: boolean[] = [];
+  const timers: { fn: () => void; ms: number }[] = [];
   const session = new HudSession(bridge, {
     ...options,
+    setTimer: (fn, ms) => void timers.push({ fn, ms }),
     now: () => clock.now,
     sleep: async (ms) => {
       clock.now += ms;
@@ -103,7 +105,7 @@ function setup(options: { ignoreImageHealth?: boolean } = {}) {
     warn: (l) => logs.push(`WARN ${l}`),
     onImageHealthChange: (h) => health.push(h),
   });
-  return { clock, bridge, logs, health, session };
+  return { clock, bridge, logs, health, session, timers };
 }
 
 const SPRITES: RenderFlags['sprites'] = { straight: [1, 2, 3], left: [4, 5, 6], enter_station: [7, 8, 9] };
@@ -242,10 +244,37 @@ describe('HudSession', () => {
     expect(session.imageChannelHealthy).toBe(false);
     expect(health).toEqual([false]);
     expect(logs).toContain('image channel healthy=false');
-    // A later success restores it.
+    // A straggler success does not restore it: only a recovery probe does (hud-design §13).
     await session.render(walkState({}, [7]));
-    expect(session.imageChannelHealthy).toBe(true);
-    expect(health).toEqual([false, true]);
+    expect(session.imageChannelHealthy).toBe(false);
+    expect(health).toEqual([false]);
+  });
+
+  it('global cap: at most 30 image sends per minute; the rest is held (latest wins), texts still go', async () => {
+    const { bridge, session, clock, logs, timers } = setup();
+    await session.render(walkState());
+    expect(bridge.of('image')).toHaveLength(2);
+    for (let i = 0; i < IMAGE_CAP_PER_MIN + 5; i++) await session.render(walkState({}, [100 + i]));
+    const sent = bridge.of('image');
+    expect(sent).toHaveLength(IMAGE_CAP_PER_MIN);
+    expect(session.imageSendsLeft()).toBe(0);
+    expect(logs.filter((l) => l.startsWith('image cap held'))).toHaveLength(1);
+    expect(timers).toHaveLength(1);
+    // A text change while held: the upgrade goes, no image.
+    const texts = bridge.of('text').length;
+    await session.render(walkState({ card: 2 } as Partial<HudScreenView>, [999]));
+    expect(bridge.of('text').length).toBeGreaterThan(texts);
+    expect(bridge.of('image')).toHaveLength(IMAGE_CAP_PER_MIN);
+    // The window frees a slot: only the newest held frame goes.
+    clock.now = sent[0].at + IMAGE_CAP_WINDOW_MS + 1;
+    timers.shift()!.fn();
+    await session.whenIdle();
+    const after = bridge.of('image');
+    expect(after).toHaveLength(IMAGE_CAP_PER_MIN + 1);
+    expect(after[after.length - 1].arg.imageData).toEqual([999]);
+    // Never more than 30 in any 60 s window.
+    const at = after.map((c) => c.at);
+    for (let i = 0; i < at.length; i++) expect(at.filter((t) => t >= at[i] && t < at[i] + IMAGE_CAP_WINDOW_MS).length).toBeLessThanOrEqual(IMAGE_CAP_PER_MIN);
   });
 
   it('dev flag imageHealth=ignore keeps the channel healthy', async () => {

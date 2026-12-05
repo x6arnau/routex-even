@@ -30,7 +30,8 @@ tests/
                    resume.test.ts (slice 7: J4–J10, §18.3 per state, #28)
     store/         journey-store.test.ts places.test.ts storage.test.ts
     runtime/       lifecycle.test.ts location-mode.test.ts resume.test.ts (slice 7: hints, watchdog, keep-alive, serialized location calls, cold restore through RoutexApp)
-    map/           quantize.test.ts minimap.test.ts
+    map/           tiles.test.ts render.test.ts thresholds.test.ts (slice 9: decode, LRU, loader fallback, raster + PNG determinism, redraw thresholds, tile diff, pin)
+    runtime/       map-frames.test.ts (slice 9)
     glasses/       page-budget.test.ts menu.test.ts input.test.ts
     i18n/          parity.test.ts
   worker/
@@ -50,6 +51,7 @@ tests/
 | `test:worker` | `vitest run --project worker` (implemented: `tests/worker/{lib,providers,routes}`, `setup.ts` mocks `caches.default` and resets the per-isolate memory tier; KV is a fake `ROUTEX_CACHE` in the cache/route tests) |
 | `test:hud` | `node tests/hud/run-hud.mjs` |
 | `fixtures:record` | `tsx scripts/record-fixtures.ts` (needs `.dev.vars` with TMB keys; see §8.2) |
+| `fixtures:tiles` | `tsx scripts/record-tiles.ts` (map tile fixtures, slice 9; no keys) |
 
 ---
 
@@ -215,7 +217,21 @@ Each `src/glasses/screens/*.ts` exports a pure builder that returns the containe
 - [ ] SDK objects are class instances (`new TextContainerProperty(...)` etc.), not literals
 - [ ] The payload passes the SDK's own `validateEvenHubPageContainer` (z-order, menu, brightness)
 
-Implemented in `tests/unit/glasses/page-budget.test.ts` over every builder × variant (`src/glasses/screens/catalog.ts`) × ES/EN, every walk/overview variant again in text-only mode, and long-content cases (20-item list, long FGC names, oversized alert).
+Implemented in `tests/unit/glasses/page-budget.test.ts` over every builder × variant (`src/glasses/screens/catalog.ts`) × ES/EN, every walk/overview variant again in text-only mode, and long-content cases (20-item list, long FGC names, oversized alert). With real map frames (slice 9), `tests/unit/map/render.test.ts` builds S4 with a rendered minimap and S5 with four rendered tiles, validates both pages with `validateEvenHubPageContainer`, and checks every PNG's size equals its container (288 × 144, 288 × 124).
+
+### 2.10 Map images (slice 9)
+
+| File | Covers |
+|---|---|
+| `tests/unit/map/tiles.test.ts` | `filterTileLayers` keeps only `transportation`, byte for byte, idempotent; decoding the recorded ICGC z16 and OpenFreeMap z14 fixtures; road-class buckets (curbs, sidewalks, tunnels dropped); `LruIndex` / `MemoryTileStore` eviction; `TileLoader`: cache hit without refetch, ICGC errors → OpenFreeMap parent + 2-min back-off, 404 = no data (no fallback), stale tile on refetch failure, prefetch ICGC-only, prefetch + load of one tile = one request, cache hits neither reset nor add to the back-off count, OpenFreeMap back-off, the store as a promise; `httpTileFetcher`: the TileJSON request times out, concurrent loads share one TileJSON request and a failed one is retried |
+| `tests/unit/map/render.test.ts` | 8-bit grey PNG (level × 17); raster primitives; **minimap determinism**: the same input + fixture tiles give identical bytes and a pinned FNV-1a hash (update it deliberately when the style changes); brightness hierarchy (route / marker at 15, streets 1–3, nothing in between); heading-up ▲ at (144, 108), north-up ● at the centre and `N` at the top, hollow marker when frozen, entrance frame; overview fit / zoom tiles, every fitted point on the canvas, 4 × 288 × 124 split, credit pixels and `overview.credit.*` copy parity; page budget with real frames |
+| `tests/unit/map/thresholds.test.ts` | redraw rule: first frame at once, nothing within 3 s, > 4 px / > 6° / scene change after 3 s, wrap-around turns, stationary never, frozen only on a scene change; adaptive interval (3 / 6 / 10 s); scene key; tile diffing; the user's tile first; zoom 1–2 framing (user at a quadrant centre); pinned viewport |
+| `tests/unit/glasses/image-health.test.ts` | 3 failures → text-only; probes only when due and allowed; success → images; back-off 60 → 120 → 240 → 480 → 600 s cap; stragglers ignored while unhealthy; probe timeout keeps the wait; dev `ignore` / `forcedOff`; `suspect` (cancelled exit dialog): text-only, probe due at once, a failed one waits 60 s |
+| `tests/unit/glasses/session.test.ts` (slice 9 part) | the global cap: 30 image sends in any 60 s, held frames latest-wins, texts still go, the queue wakes when a slot frees |
+| `tests/unit/runtime/overview.test.ts` | fake timers + mock GPS through `RoutexApp`: S5 auto-return (moving 20 s, a zoom restarts it; next maneuver near; a P4 `Da la vuelta` that comes up on S5; one already up does not close it; dev `overviewAutoReturn=false`), every opening at zoom 0, S5t swipe = feedback only, a zoom held by the cap; a due probe on S1 renders ≤ 1 frame in 5 s (no 50 ms loop) and starts on S4; a gesture after the exit dialog marks the channel suspect once |
+| `tests/unit/runtime/map-frames.test.ts` (entry) | re-entering S4 or S5 while a draw from the previous visit still runs shows no frame until a frame of this visit lands (the old draw is followed by a `reason=first` one) |
+| `tests/unit/runtime/map-frames.test.ts` | `MapFrames` on real engine walk states: compose never waits, first frame on page entry, frames only past the thresholds (`moved=` / `dtMs=` in the log), page re-entry, frozen = one hollow frame, overview four tiles then ≤ 1 refresh per 10 s with < 4 changed tiles, zoom change, prefetch once per itinerary (ICGC only), no coordinates in logs |
+| `tests/unit/glasses/session.test.ts` | updated: a straggler success no longer restores the channel (probe-only recovery) |
 
 ---
 
@@ -294,7 +310,9 @@ Measured with `npm run sim:smoke` (`?smoke=1`, `src/dev/smoke.ts` + `tests/hud/s
 | Location | `getAppLocation` **throws** (unknown method). The SDK wrapper must catch it; the simulator always uses the mock. |
 | Storage | Browser `localStorage` started empty on the 2026-12-04 smoke launch; `getLocalStorage` returns `''`. **But it can survive a relaunch** (slice 7, 2026-12-05: a journey saved at `SYSTEM_EXIT` by one scenario was found by the next launch), so the HUD runner always adds `reset=1` and every seed is applied after it. Seed state with URL params, never rely on persistence (or its absence) between runs. |
 | Lifecycle events | Opening the contextual menu sends `FOREGROUND_ENTER` (event type 4), closing it `FOREGROUND_EXIT` (5). `SYSTEM_EXIT` / `ABNORMAL_EXIT` are never sent (dev `sysExitAfter=` injects one through the app's handler). |
+| Exit dialog (slice 9, 2026-12-05) | After `shutDownPageContainer(1)` the simulator shows no dialog and delivers **no** further input (`POST /api/input` `down` produced no `EvenHub event`). The cancelled-dialog trigger (hud-design §13) cannot be exercised here: unit tests + hardware. |
 | Console API | `GET /api/console` entries are `{id, level, message, ts}`; Vite's own `debug` lines appear first. |
+| Image grey levels (slice 9, 2026-12-05) | A 16-band test image (level 0…15) in the minimap container reads back as alpha 0, 96, 131, 157, 179, 197, 214, 230, 244, then 255 for every level ≥ 9 (the same steep curve as `textColor`). The map palette therefore keeps context at levels 1–3 and the route / markers at 15. 8-bit greyscale PNGs (colour type 0) render. |
 | WebView (slice 8, 2026-12-05) | `GET /api/screenshot/webview` returns an RGB PNG of the phone page, 900×1170 (a ~600×780 CSS px viewport at 1.5×). The page's DOM can be driven from page code only (the API has no WebView input), hence `phoneScript=`. A `location.replace()` reload works: the bridge comes back, `createStartUpPageContainer` succeeds again and localStorage survives it (`phone-settings`). `DeviceOrientationEvent` exists without `requestPermission` (no prompt, no events). |
 
 ### 4.1 Mock GPS replay (dev only)
@@ -333,6 +351,16 @@ Slice 8 adds (dev only):
 | `geocode` | `fixtures` | Phone search from the recorded ICGC + Photon answers (`tests/fixtures/{icgc,photon}`, `src/dev/fixture-geocode.ts`; default with `fixtures=client` or a scenario); `live` = ICGC direct + the Worker. `fail=icgc:OFFLINE` / `poi:…` / `geocode:…` fail one side or both |
 | `phoneRoute` | `licences` | Open that phone screen at launch (`search`, `places`, `route`, `settings`, `licences`) |
 | `phoneScript` | `search` | Drive the phone UI through the DOM (`src/dev/phone-script.ts`): `search`, `places`, `settings` (+ `settings-verify` after its reload), `licences`, `tour`; it logs `phone shot=<name>` and holds 1.8 s for each WebView capture |
+
+Slice 9 adds (dev only):
+
+| Param | Example | Meaning |
+|---|---|---|
+| `tiles` | `fixtures` | Map tiles from `tests/fixtures/tiles` (`src/dev/fixture-tiles.ts`; unrecorded tile = "no tile", never a network call; default with `fixtures=client` or a scenario) or `live` |
+| `images` | `fail` | `off` = text-only layouts from the start, no probes; `fail` = image sends fail with `imageException` without reaching the bridge (`src/dev/image-fail.ts`, `dev image fail n=`) |
+| `imagesFailN` | `4` | With `images=fail`: only the first N sends fail |
+| `imageProbeS` | `6` | First recovery-probe wait (s; default 60, doubles per failed probe) |
+| `overviewReturn` | `off` | S5 never auto-returns to S4/S6 (`map-overview`, `map-fallback` hold S5 while walking) |
 
 The same parameters work in the QR sideload through the **Settings dev panel** (dev builds only): it saves them under `routex.devParams` and they apply, under the URL's, at the next launch (`reset`, `smoke`, `gallery`, `phoneScript` are never taken from storage). The panel has one field per setting-like parameter `parseDevParams` reads (a unit test keeps the list complete) plus an "Other params" field; stored keys without a field of their own show there and survive a save.
 
@@ -376,13 +404,16 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | **S10 lift** (`s10-lift`, slice 6) | `checkpoint=exit&preferLift=1` | `exit name=Provença kind=elevator lift=1 source=TMB pref=1`: S10 `Sal por: Provença (ascensor)` |
 | **FGC exit from OSM** (`fgc-ft3-exit`, slice 6) | `scenario=ft3-gracia&mockGps=route&speed=12`: start the journey, `click` on S6 and S7 | A live FT3 journey on L6: `entrance … source=OSM` at Gràcia (S6), `exit … source=OSM` at Les Tres Torres (S10 `Fuente: © OSM`), then the final walk (S4) reached **by itself**: the mock GPS surfaces at the chosen OSM exit and `surfaced by=fix` (#25) must appear within 15 s, with no click (a click or the 180 s `EXIT_TIMEOUT_S` fails the scenario) |
 | **Recorded plans** (`rec-<set>-<state>`, implemented in slice 3) | `scenario=<set>&checkpoint=<STATE>` for the recorded TMB goldens (`espanya-sagrada-rec` READY / WALK / AT_STATION / TRANSFER / EXITING, `ft3` READY, `l8-probe` ON_BOARD); fixture client, no Worker | The engine reaches the state on real planner data and the screen renders lit with real station, exit and line names (ES and EN) |
-| **Gallery** (`gallery`, implemented) | `gallery=1`, `click` per item | Every builder variant plus the engine-produced `<checkpoint>:engine` views (`tests/fixtures/screens/*.json`) render lit |
+| **Gallery** (`gallery`, implemented) | `gallery=1`, `click` per item | Every builder variant plus the engine-produced `<checkpoint>:engine` views (`tests/fixtures/screens/*.json`) render lit; since slice 9 the S4 / S6 minimaps and S5 tiles are real frames from the espanya-sagrada plan and the recorded tiles (`src/dev/gallery-maps.ts`) |
 | Boot | — | No console errors; something lit; `screen=S1`; first-run copy on S12 if no Home saved |
-| Root exit | `double_click` on S1 | `shutDownPageContainer(1)` called (console) |
+| Root exit | `double_click` on S1 | `shutDownPageContainer(1)` called (console). Simulator 0.9.5 delivers no input after it (checked in slice 9), so the cancelled-dialog trigger (`exit-dialog cancelled`, `image channel healthy=false reason=suspect`) is covered by `tests/unit/runtime/overview.test.ts` and hardware only |
 | Destinations | `click` "Saved places" → `down`×2 → `click` | S2 → S3 with ≤ 3 options |
 | Route options | `down` → `click` | S4 (walk) or S6 depending on start position |
-| Walk | replay trace | Turn arrow + distance update; minimap region lit (bottom-right 288×144); upgrade cadence ≤ 1/s in log |
-| Overview | `click` in S4 | S5: all four image quadrants eventually lit; header shows ETA |
+| **Map minimap** (`map-minimap`, slice 9) | `scenario=espanya-sagrada&mockGps=route&speed=4&seedPlaces=demo` (recorded tiles): start the walk, walk ~12 s, reach S6 | Minimap rectangle (288,144 288×144) lit (> 1500 px), full-brightness route / marker pixels (> 150), the marker at its anchor ((432,252) heading-up, (432,216) north-up); S6 frames carry the entrance (`entrance=1`); from the `minimap frame` logs every frame after the first is ≥ 3 s after the previous one with `moved` > 4 / `turned` > 6 / a scene change; ≥ 4 S4 frames |
+| **Map still** (`map-still`, slice 9) | `mockGps=static&speed=1`: start the walk and stand still | One north-up frame (● at (432,216)), then no `minimap frame` and no minimap send for 12 s |
+| **Map overview** (`map-overview`, slice 9) | as `map-minimap` + `overviewReturn=off`: S4 `click` → S5, `up`, wait, `click` | Zoom 0: four tile sends, the user's tile first (`first=`), the map lit; `up` → `overview zoom=1`, every quadrant lit (z15 streets); a live refresh ≥ 10 s later (`dtMs`) resends exactly the tiles its `changed=` names, fewer than four; `click` → S4 with a fresh minimap |
+| **Map overview auto-return** (`map-overview-return`, slice 9) | as `map-minimap`: S4 `click` → S5, then nothing | `overview auto-return reason=moving|maneuver|alert` with no gesture, `screen=walk` with a fresh (`reason=first`) minimap, lit; S5 opens again at zoom 0 |
+| **Map fallback** (`map-fallback`, slice 9) | `…&images=fail&imagesFailN=4&imageProbeS=6&overviewReturn=off` (no `imageHealth=ignore`): start the walk, `click` on S4t, `click` back | `image channel healthy=false` after 3 failed sends → `screen=walk:text` (instr + foot lit), S5t (`overview:text`, leg list lit), back; probe 1 (`waitS=6`) fails → `nextInS=12`, S4t again; probe 2 → `image channel healthy=true`, `screen=walk`, minimap lit; exactly 4 `dev image fail`, no image sends while text-only |
 | Off-route | see `offroute` / `offroute-fail` above (mock GPS excursion instead of a trace) | `REROUTING` logged once per reroute; next reroute ≥ 15 s later |
 | Approach | trace reaches < 300 m of entrance | S6 with entrance name and arrivals (fixture); "only just" banner with a tight `now` |
 | Platform → on board | `click` ("I'm here") | S7 → S8; stops-remaining countdown; "Get off at next stop" at the right fake time |
@@ -402,7 +433,7 @@ Assertions use the RGBA framebuffer (lit pixel = alpha > 0; never convert to RGB
 | **Lifecycle** (`lifecycle`, slice 7) | `seedJourney=transfer-diagonal&sysExitAfter=5`: after the resume, `context_menu` twice (open, close without picking) | `lifecycle hint=foregroundEnter … rearm=0`, `lifecycle hint=foregroundExit saved=1`, `journey saved reason=foregroundExit state=TRANSFER`; no `state=` line and no rebuild (`screen=… gen=` unchanged) across the menu; `dev sysExit armed inS=5` on the menu close, 5 s later `dev inject sysEvent=SYSTEM_EXIT` → `journey saved reason=systemExit`, `lifecycle exit=system saved=1`, `keep-alive=0`, then no more activity |
 | Cold restore (other states) | — | `WALK`, `AT_STATION`, `WAITING`, `EXITING` restores and the suspension gap (#28) are unit-tested only (`tests/unit/engine/resume.test.ts`); the simulator has no background lifecycle |
 | Offline | Worker stopped mid-route | S12 "no network" banner; navigation continues on cached route |
-| Image fallback | Force image send failure (dev flag) | Text-only HUD still usable |
+| Image fallback | see `map-fallback` above | Text-only HUD still usable, probes bring images back |
 
 Also run every scenario once with `lang=es` and once with `lang=en` (or the app setting), and save glasses screenshots per screen as store-screenshot candidates.
 

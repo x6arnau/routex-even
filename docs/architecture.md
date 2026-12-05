@@ -61,7 +61,7 @@ Scope reminders:
 - **Two outbound paths:**
   1. Everything that needs a key, has no usable CORS, has a strict quota, or benefits from shared caching goes through the **Routex Worker**.
   2. The ICGC geocoder and map tiles (no key, CORS `*`, high request volume per user) are called **directly** from the WebView.
-- `app.json` `network.whitelist` at implementation time: the Worker origin (e.g. `https://routex-api.<sub>.workers.dev`), `https://eines.icgc.cat`, `https://geoserveis.icgc.cat`, `https://tiles.openfreemap.org`. Plus the `location` permission. Today `permissions: []` (scaffold).
+- `app.json` `network.whitelist` at implementation time: the Worker origin (e.g. `https://routex-api.<sub>.workers.dev`), `https://eines.icgc.cat`, `https://geoserveis.icgc.cat`, `https://tiles.openfreemap.org`. Plus the `location` permission. All four origins are in `app.json` since slice 9 (the Worker one is still the `REPLACE_ME` placeholder until deploy).
 
 ---
 
@@ -72,7 +72,7 @@ Scope reminders:
 | Phone UI | `src/main.tsx`, `src/App.tsx`, `src/phone/` | WebView, React mounted | `store/`, `data/`, `i18n/` | Destination search, saved places, route preview, settings, licences. Optional during a journey |
 | Glasses HUD | `src/glasses-main.ts`, `src/glasses/`, `src/runtime/` | WebView, no React | SDK, `engine/`, `map/`, `store/`, `location/`, `i18n/` | `glasses-main.ts` bootstraps the bridge; `runtime/` runs the journey loop (ticker, effect runner, render loop); `glasses/` turns state into containers and maps input |
 | Navigation engine | `src/engine/` | Anywhere (pure TS) | `shared/types.ts` only | Journey state machine, progress, off-route, heading choice, alerts, timing. **No SDK, DOM, `fetch` or storage imports**, so it is unit-testable under Node |
-| Map renderer | `src/map/` | WebView | `data/` (tile URLs), IndexedDB | Fetch and cache vector tiles, draw minimap/overview on an OffscreenCanvas, convert to greyscale PNG bytes |
+| Map renderer | `src/map/` (+ `src/runtime/map-frames.ts`) | WebView | `engine/` (route geometry, progress), IndexedDB | Fetch and cache vector tiles, rasterise minimap/overview in 16 grey levels (software raster, no canvas), encode greyscale PNG bytes |
 | Data providers | `src/data/` | WebView | `shared/types.ts`, `fetch` | Typed provider interfaces, Worker client, direct ICGC geocoder client |
 | Store | `src/store/` | WebView | `localStorage` | Typed persistence: active journey, places, recents, settings, tile-cache metadata |
 | Location | `src/location/` | WebView | SDK | Location stream (SDK), dev mock/replay |
@@ -89,7 +89,7 @@ Scope reminders:
 | Search | `src/phone/search.tsx` | Destination search: ICGC autocomplete (direct) + Worker POIs (Photon), merged (`src/data/geocode.ts`): ≥ 3 characters, 300 ms debounce, stale answers dropped, the first source shown as soon as it answers, complete answers cached for the session, Retry on error, a notice when one source failed. Picking a result plans the route on the glasses and opens Route; "Save" stores it as Home, Work or a favourite. `?save=home\|work\|favourite` makes it the Places picker. With an empty box it lists your places |
 | Places | `src/phone/places.tsx` | Home, Work, up to 8 favourites; last 10 recents (set / change through the picker, remove, clear). These are what S1/S2 show on the glasses |
 | RoutePreview | `src/phone/route-preview.tsx` | Mirrors the glasses: PLANNING (Cancel), READY with ≤ 3 itineraries (lines, walk, changes, times, service alerts, source credit) and "Start on glasses", the active journey with "End route" (confirmed), planning errors with Retry |
-| Settings | `src/phone/settings.tsx` | Language (Phone / Español / English), lift preference, phone compass opt-in (asks the iOS motion permission in the tap); Licences link; dev-only panel (`src/dev/dev-panel.tsx`) mirroring the dev URL params. Minimap on/off and keep-awake are not settings in v1 (keep-alive runs during a journey, runtime/lifecycle.ts; the minimap arrives with slice 9) |
+| Settings | `src/phone/settings.tsx` | Language (Phone / Español / English), lift preference, phone compass opt-in (asks the iOS motion permission in the tap); Licences link; dev-only panel (`src/dev/dev-panel.tsx`) mirroring the dev URL params. Minimap on/off and keep-awake are not settings in v1 (keep-alive runs during a journey, runtime/lifecycle.ts; the minimap is always on since slice 9; the S4 `walk.noMinimap` layout is ready for a future setting) |
 | Licences | `src/phone/licences.tsx` (+ `licences-data.ts`) | MIT, attributions per NOTICE provider (TMB + update date, FGC CC BY 4.0 + date, ATM, ICGC geocoder and ContextMaps, OpenStreetMap ODbL, FOSSGIS Valhalla/OSRM, Transitous, Photon), coverage limits, not-for-emergencies |
 
 The phone UI never talks to the SDK directly. It writes the shared store (`store/app-store.ts`: places, recents, settings) and sends commands on the in-page **phone bus** (`store/phone-bus.ts`): `plan` (a Place), `choose` (an itinerary id), `cancel`, `end`, `placesChanged`, `settingsChanged`. On the glasses side `runtime/phone-link.ts` hands them to `RoutexApp.handlePhone`, which uses the HUD's own engine events (`destinationSelected` through the same fresh-fix / gpsWait path as S2, `routeChosen` with the stored prefs, `back`, menu 5), re-reads places, switches the HUD language and starts or stops the compass listener. After every engine step the runtime publishes a small snapshot (state, destination, READY options with their source and fetch time, error, service alerts, search bias rounded to 3 decimals, and `compassBlocked` when an iOS compass stays silent after a restart); the bus drops unchanged snapshots, so the phone re-renders on changes, not ticks. The glasses must keep working with only glasses/ring input after the phone locks (review rule), so nothing on the journey path depends on React being mounted: with no phone UI the bus simply has no listeners.
@@ -104,7 +104,7 @@ The phone UI never talks to the SDK directly. It writes the shared store (`store
 ### 2.3 Engine (pure TS)
 
 - Signature: `step(state, event) → { state, effects, view, alerts }`; every event carries `now` ([navigation engine §1.1](./navigation-engine.md#11-what-the-engine-is)). The engine never reads `Date.now()`, so tests and mock GPS can drive a fake clock.
-- Effects: `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` ([engine §1.3](./navigation-engine.md#13-outputs)). They are plain data; `src/runtime/runner.ts` executes them and feeds results back as engine events stamped with the injected clock (`src/runtime/clock.ts`; dev: `src/dev/fake-clock.ts`).
+- Effects: `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` ([engine §1.3](./navigation-engine.md#13-outputs)). `redrawMinimap` stays declared but unused: since slice 9 the runtime decides map redraws at compose time (`runtime/map-frames.ts`, thresholds in §6.5), so the engine stays free of rendering cadence. They are plain data; `src/runtime/runner.ts` executes them and feeds results back as engine events stamped with the injected clock (`src/runtime/clock.ts`; dev: `src/dev/fake-clock.ts`).
 
 ### 2.4 Map renderer
 
@@ -116,19 +116,34 @@ Turns vector tiles + route geometry + user position into images:
 
 It runs only when a screen needs an image, and always behind the image queue (section 6.4).
 
+**Pipeline (implemented in slice 9).**
+
+```
+JourneyState ──▶ runtime/map-frames.ts ──▶ map/minimap.ts / map/overview.ts ──▶ map/render.ts ──▶ PNG number[] ──▶ view.minimap / view.tiles ──▶ HudSession image lane
+                 (scene from the state,      (scene → viewport, tiles needed,     (GreyRaster: 16 levels,
+                  redraw policy, logs)         redraw thresholds, tile diff)        capsule lines, 8-bit grey PNG)
+                        │
+                        └──▶ map/tiles.ts TileLoader ──▶ IndexedDB LRU ──▶ ICGC (z16) ─┬─▶ OpenFreeMap (z ≤ 14) on ICGC errors
+                                                                                      └─▶ (dev) tests/fixtures/tiles
+```
+
+- `RoutexApp.compose` calls `MapFrames.fill(view, state, zoom)` when the frame is not text-only. `fill` never waits: it returns the newest finished frame (`null` until the first one) and, when the redraw policy says so, starts one background draw (tiles → raster → PNG) that asks the render loop for an urgent frame when done (past the 1 s text throttle; frames come at most every 3 s). One minimap and one overview draw at a time.
+- The scene comes from the engine state: the snapped position on route (the smoothed fix when off route or rerouting), the active heading (`heading-up` / north-up), the current walk leg's geometry from the progress point on (passed route not drawn), the next maneuver point, the S6 entrance (`entrancePoint`), and the frozen flag (GPS lost). The overview takes every remaining leg.
+- Map code depends on the engine (geometry helpers), never the reverse; logs carry counts and reasons only, never coordinates or tile x/y.
+
 ### 2.5 Data providers, store, location, i18n
 
 These are described in sections 4, 7 and 3. i18n is a typed key map (`en.ts` is the key source; `es.ts` must satisfy `typeof en`). Station and street names are never translated (official, usually Catalan, form).
 
 ---
 
-## 3. Source layout (canonical; slices 0–8 implemented, the rest planned)
+## 3. Source layout (canonical; slices 0–9 implemented, the rest planned)
 
 File names follow the monorepo rule (kebab-case TypeScript files). Files marked *(proposed)* are not in the brief's canonical tree; add them only if the module grows.
 
 ```
 apps/routex/
-├── app.json                      manifest: `location` + `network` (Worker origin placeholder until deploy, ICGC)
+├── app.json                      manifest: `location` + `network` (Worker origin placeholder until deploy, ICGC geocoder, ICGC + OpenFreeMap tiles)
 ├── LICENSE, NOTICE               MIT; data sources and their licences
 ├── wrangler.toml                 Worker config: main = server/index.ts, nodejs_compat, observability, [vars]
 ├── .dev.vars.example             TMB_APP_ID / TMB_APP_KEY placeholders (real .dev.vars is gitignored)
@@ -203,12 +218,13 @@ apps/routex/
 │   │   ├── timing.ts             departure targeting, "only just / run", on-board dead-reckoning, ETAs
 │   │   └── config.ts             tunables (navigation engine §19)
 │   ├── map/
-│   │   ├── tiles.ts              tile math, fetch MVT (ICGC z≤16 → OpenFreeMap z≤14 fallback), IndexedDB LRU
-│   │   ├── render.ts             decode MVT (@mapbox/vector-tile + pbf) and draw on OffscreenCanvas
-│   │   ├── quantize.ts           BT.601 greyscale, clamp to 16 levels (no dithering), PNG bytes
+│   │   ├── mercator.ts           Web Mercator world pixels (256-px tiles, z16 base), tile ranges
+│   │   ├── tiles.ts              MVT layer filter (transportation only), decode (@mapbox/vector-tile + pbf), road classes, LRU index, IndexedDB / memory stores, http fetcher (ICGC URL, OpenFreeMap TileJSON), TileLoader (ICGC z≤16 → OpenFreeMap z≤14 fallback; back-off counted on network answers only, for both sources; raw fetches shared by prefetch and loads; TileJSON under the 8 s fetch timeout, one request shared; the store may be a promise so the IndexedDB open never delays the boot)
+│   │   ├── render.ts             GreyRaster software rasteriser (16 levels, capsule lines, dashes, polygons, 7-px font), 8-bit grey PNG encoder (fflate), street palettes, markers
+│   │   ├── quantize.ts           BT.601 greyscale, clamp to 16 levels (no dithering), PNG bytes from a canvas (arrow sprites)
 │   │   ├── arrows.ts             13 pre-rendered 64×64 maneuver arrow sprites + text-glyph fallback
-│   │   ├── minimap.ts            288×144 heading-up frame, redraw thresholds
-│   │   └── overview.ts           576×248 north-up frame split into 4 tiles of 288×124, changed-tile detection
+│   │   ├── minimap.ts            288×144 frame (heading-up / north-up), scene key, redraw thresholds, adaptive interval
+│   │   └── overview.ts           576×248 north-up frame (3 zooms, pinned viewport) split into 4 tiles of 288×124, credit, changed-tile diff
 │   ├── data/
 │   │   ├── providers.ts          provider interfaces (section 4), Providers bag, ProviderError, unavailable placeholder
 │   │   ├── worker-client.ts      Worker HTTP client: ISO time from the injected clock, timeouts, one retry, supersede, ApiError → ProviderError; `poi` (/geocode/poi, bias rounded 0.01° and dropped outside the bbox, no retry)
@@ -229,7 +245,10 @@ apps/routex/
 │   │   └── compass.ts            phone compass (F17 opt-in): permission in the user's tap, DeviceOrientation → heading, throttled
 │   ├── dev/                      dev-only (DEV_SENTINEL; reached via `if (import.meta.env.DEV) await import(...)`)
 │   │   ├── harness.ts            reads the dev params, returns the runtime overrides (clock, mock GPS, fixture providers, checkpoint)
-│   │   ├── params.ts, smoke.ts, gallery.ts, placeholder-map.ts
+│   │   ├── params.ts, smoke.ts, gallery.ts
+│   │   ├── gallery-maps.ts       real map frames for the gallery (espanya-sagrada plan + recorded tiles)
+│   │   ├── fixture-tiles.ts      `tiles=fixtures`: TileFetcher over tests/fixtures/tiles (import.meta.glob `?url`)
+│   │   ├── image-fail.ts         `images=fail`: bridge wrapper whose image sends fail (first `imagesFailN`)
 │   │   ├── fake-clock.ts         start (now / scenario) + speed; 0 freezes; never patches Date or timers
 │   │   ├── prng.ts               stateless seeded noise (mock GPS, synthetic data)
 │   │   ├── seed.ts               seedPlaces=demo
@@ -294,6 +313,7 @@ apps/routex/
 │       └── arrivals.ts           real-time post-processing (≥ now − 30 s, ≤ 3 per line+headsign, ≤ 12, sorted)
 ├── scripts/
 │   ├── check-bundle.ts, check-prod-bundle.ts, check-app-json.ts   build guards (dev code / secrets / local Worker URL in dist; manifest rules, Worker placeholder, workers.dev cache warning)
+│   ├── record-tiles.ts           records the map tile fixtures (tests/fixtures/tiles: ICGC z15/z16 around the HUD scenario walks + one OpenFreeMap z14 tile; transportation layer only; prunes unwanted tiles)
 │   ├── record-fixtures.ts        records TMB responses (scrubbed) and regenerates goldens + fixture scenarios; `--realtime` records iMetro, the FGC feed and the `rt` plan sets; `--walk` / `--transitous` record the FOSSGIS routers and Transitous (≥ 1.1 s apart, Routex User-Agent, no keys)
 │   ├── data/                     build-tmb-stations.ts, build-fgc-index.ts, fgc-coverage.ts (manual live probe of FGC line coverage), build-osm-exits.ts (one Overpass query → osm-exits.json)
 │   └── lib/                      dev-vars.ts (reads .dev.vars, redacts), scrub.ts
@@ -501,7 +521,7 @@ Key points:
   - `leg.exit`: the exit closest to the end of the following walk leg.
 
   The first walk leg then routes to `entrance.location`, not to the station centroid. *Assumption:* a straight-line heuristic is good enough for v1; how well TMB `accessos` match planner station IDs is Open check 2.
-- **Prefetch on READY:** transfer info for each transfer station, alerts for all lines in the itinerary, and map tiles along the walk legs (ICGC only; section 7.3).
+- **Prefetch on READY:** transfer info for each transfer station, alerts for all lines in the itinerary, and map tiles along the walk legs (ICGC only; section 7.3; implemented when the journey enters WALK, see 7.3).
 
 ### 5.3 Walking update tick
 
@@ -526,9 +546,10 @@ sequenceDiagram
   R->>V: requestRender()
   V->>S: HudRenderState (text: header, instruction, distance/ETA)
   S->>S: textContainerUpgrade for changed containers only (~1 s cadence)
-  alt moved > 4 px or heading Δ > 6°, and ≥ ~3 s since last frame
-    R->>M: renderMinimap(position, heading, route)
-    M-->>S: enqueue image (latest frame per container wins)
+  alt moved > 4 px or heading Δ > 6° (or a scene change), and ≥ 3 s since last frame
+    R->>M: MapFrames.fill → background draw (tiles, raster, PNG)
+    M-->>R: frame ready → requestRender()
+    R->>S: HudRenderState with the new minimap bytes (latest frame per container wins)
   end
 ```
 
@@ -622,7 +643,7 @@ settings / i18n ────────┘   (pure)      {screen, …}      ren
 | Stage | Type | Pure? | Contents |
 |---|---|---|---|
 | View state | `HudViewState` | yes | `screen: ScreenId` (S1…S12), journey snapshot, UI state (list cursor, overview open, active banner, image channel healthy), `now`, language |
-| Render state | `HudRenderState` | yes | `layout` (`key`, text descriptors, image descriptors), `textContents` by container name, `images` (per image container: encoded PNG bytes or `null`; slice 9 may turn this into a lazy producer for the minimap), `menu?` (items for the contextual menu) |
+| Render state | `HudRenderState` | yes | `layout` (`key`, text descriptors, image descriptors), `textContents` by container name, `images` (per image container: encoded PNG bytes or `null` = nothing to send yet; slice 9 kept encoded frames: `runtime/map-frames.ts` draws in the background and the newest finished frame rides in the view), `imagePriority?` (containers sent first: the S5 tile under the user), `menu?` (items for the contextual menu) |
 | Session | `HudSession` | no | What is currently on the glasses: page created?, active layout key, last text per container, menu signature, image generation |
 
 This extends the scaffold's existing `HudViewState → toHudRenderState → HudSession.render` split. `HudRenderState` gains `images` and `menu`.
@@ -662,21 +683,23 @@ Constraints enforced in `screens/*` and `utils.ts`:
 Image lane behaviour:
 
 - **Coalescing:** one pending entry per image container. A newer frame replaces the queued one.
-- **Latest frame:** an entry holds the newest encoded frame for its container (FNV-1a dedupe against the last frame sent). Slice 1 queues encoded frames; a lazy producer can replace them when the minimap renderer lands (slice 9).
+- **Latest frame:** an entry holds the newest encoded frame for its container (FNV-1a dedupe against the last frame sent). The map frames are drawn off the render path (`runtime/map-frames.ts`), so the queue still only ever holds finished PNG bytes.
 - **Generation check:** entries carry the layout generation. Entries from a previous layout are dropped after a rebuild.
-- **Order:** `arrow` → `minimap`; overview: tile containing the user first, then least-recently-refreshed (RealMapCN pattern). Overview tiles go changed-only.
-- **Result handling:** `ImageRawDataUpdateResult` other than success counts as a failure. After 3 consecutive failures the session sets `imageChannelHealthy = false` and S4/S6 rebuild into **S4t** (no image containers; arrow as a text glyph in `instr`), S5 into **S5t** (text leg list). Recovery: after 60 s rebuild with images and send `arrow` as a probe; on failure double the wait up to 10 min ([HUD §13](./hud-design.md#13-text-only-fallback-mode)). The *Minimap off* setting is different: it removes only `minimap`. A known host bug can break the image channel after the exit dialog is cancelled, so the text fallback is mandatory.
+- **Order:** `arrow` → `minimap`; overview: the tile containing the user first (`HudRenderState.imagePriority`), then the others in layout order. Overview tiles go changed-only: the session's FNV dedupe skips unchanged bytes, and `map/overview.ts` pins the viewport so a live refresh only changes the tiles where the marker was and is (the `overview frame … changed=` log names them).
+- **Result handling:** `ImageRawDataUpdateResult` other than success (or a send slower than 3 s) counts as a failure. Health lives in `glasses/image-health.ts` (one `ImageHealth` shared by the session, which records results, and the runtime, which reads it): after 3 consecutive failures `imageChannelHealthy = false` and S4/S6 rebuild into **S4t** (no image containers; arrow as a text glyph in `instr`), S5 into **S5t** (text leg list). Recovery: after 60 s (checked in `RoutexApp` compose; a one-shot timer wakes the render loop when the probe falls due, none while it is due but not allowed, so a blocked probe never polls) rebuild with images; the first send (the `arrow`) is the probe; on failure double the wait up to 10 min ([HUD §13](./hud-design.md#13-text-only-fallback-mode)). Probes only on S4/S6 with no P1–P4 banner up. While unhealthy, straggler results are ignored (only a probe restores images); a probe that gets no result within 15 s (page changed) times out without doubling. The *Minimap off* setting is different: it removes only `minimap`. A known host bug can break the image channel after the exit dialog is cancelled, so the text fallback is mandatory: any gesture after `shutDownPageContainer(1)` means the dialog was cancelled, and `ImageHealth.suspect()` makes the channel text-only until a probe (due at once) succeeds (unit-tested in `tests/unit/runtime/overview.test.ts`; simulator 0.9.5 delivers no input event after `shutDownPageContainer(1)`, so it cannot exercise this; the dialog, the host bug and the recovery probe are a hardware check). Global cap: at most 30 `updateImageRawData` calls in any 60 s (`HudSession`, sliding window); held frames wait in the queue (latest wins) and never block texts or rebuilds.
+- **Logs:** `image container=<name> ok=<0|1> ms=<n>` per send; `image channel healthy=<bool>`, `image probe inS=`, `image probe start waitS=`, `image probe ok`, `image probe failed nextInS=`, `image probe timeout`.
 - **Success means "accepted", not "lit".** No UI logic assumes the frame is visible.
 
 ### 6.5 Images: format and cost
 
 | Image | Container(s) | Frame | Redraw policy | Approx. cost |
 |---|---|---|---|---|
-| Minimap (S4) | 1 × 288×144, bottom-right | Heading-up, z16 (~1.79 m/px → ~516×258 m), streets as thin lines, route dotted, user ▲ | moved > 4 px or heading Δ > 6°, max once per ~3 s; never when stationary | ~185 ms + 100 ms hold |
-| Overview (S5) | 4 × 288×124 (2×2, y 40–288) | North-up, fit remaining route, destination ◎ | On open; then ≤ 1 changed tile per 10 s while moving | ~800 ms full refresh |
+| Minimap (S4) | 1 × 288×144, bottom-right | Heading-up, z16 (~1.79 m/px → ~516×258 m), streets as thin lines, route dotted, user ▲ | first frame on page entry; then moved > 4 px or heading Δ > 6° (or a scene change: route, heading mode, frozen marker, entrance, next maneuver), and ≥ 3 s since the last frame (6 s / 10 s when the median send is > 600 ms / > 1.5 s); never when stationary; GPS lost → one hollow-marker frame | ~185 ms + 100 ms hold |
+| Overview (S5) | 4 × 288×124 (2×2, y 40–288) | North-up, fit remaining route (zoom 0) or z15 / z16 around the user, destination ◎ | On open and on a zoom / route change; then ≤ 1 refresh per 10 s while moving (none when the median send is > 1.5 s), only changed tiles sent | ~800 ms full refresh |
 | Arrow (S4, S6) | 1 × 64×64 at (16,214) | pre-rendered PNG sprite | on maneuver type/direction change, ≤ 6/min | ~112 ms |
 
-- **Pixel pipeline:** OffscreenCanvas (fallback: detached `<canvas>`) → BT.601 greyscale on black → clamp to a few of the 16 levels, **no dithering** (the host's 4-bit conversion does better) → PNG bytes → `number[]`.
+- **Pixel pipeline (maps, slice 9):** `map/render.ts` rasterises straight into 16 grey levels on black (capsule lines, dashes, scanline polygons, a 7-px bitmap font for `N`, `M` and the credit), **no anti-aliasing and no dithering**, then encodes an 8-bit greyscale PNG (sample = level × 17, zlib via `fflate`) → `number[]`. *Deviation from the canvas plan:* the output is byte-identical in every WebView and in Node, so tests hash it, and no canvas anti-aliasing noise reaches the host's 4-bit conversion. The arrow sprites keep the canvas path (`quantize.ts`: BT.601 → 16 levels → `canvas.toBlob` PNG).
+- **Brightness:** simulator 0.9.5 maps image levels 1–8 to alpha 96 / 131 / 157 / 179 / 197 / 214 / 230 / 244 and every level ≥ 9 to 255 ([testing §4.0](./testing.md#40-simulator-095-verified-behaviour-smoke-test-2026-12-04)), so context sits at levels 1–3 (streets and the heading cone; the overview credit at 4) and what matters at 15 (route, markers). Real glasses brightness is a hardware check.
 - Frames are always exactly the container size (raw buffers of the wrong size return `imageSizeInvalid`).
 - The S5 header is a normal text row (y 4–39) above the tiles; nothing overlaps map pixels ([HUD S5](./hud-design.md#s5-overview-overview-map)).
 
@@ -710,7 +733,6 @@ All values are JSON with a schema version field (`v`). `store/storage.ts` is the
 | `routex.recents` | `places.ts` | Last 10 destinations (most recent first, deduplicated within ~50 m) | When a journey starts | small |
 | `routex.settings` | `settings.ts` | `language` (`auto` \| `es` \| `en`), `compass` opt-in (F17), `preferLift` (slice 6, read at routeChosen); unknown fields kept | On change (phone Settings) | small |
 | `routex.devParams` | `dev/param-store.ts` (dev builds only) | `query`: dev URL params saved by the Settings dev panel, merged under the page URL's at launch (QR sideload) | On "Save and reload" | small |
-| `routex.tileCache` | `map/tiles.ts` | Tile-cache metadata: schema, source, count, approximate bytes, last prune time (no tile data) | After cache writes / prunes | small |
 
 - **Why localStorage:** it survives suspend, kill and app updates and is cleared on uninstall (monorepo guide). Phone UI and HUD share the same WebView and the same `Store` instance (`store/app-store.ts`), so both see the same values; the phone re-reads it whenever the runtime publishes a snapshot.
 - **Bridge storage** (`bridge.setLocalStorage`) is not used in v1.
@@ -718,17 +740,20 @@ All values are JSON with a schema version field (`v`). `store/storage.ts` is the
 
 ### 7.2 IndexedDB tile cache
 
-- Database `routex-tiles`, object store `tiles`.
+Implemented in `map/tiles.ts` (slice 9):
+
+- Database `routex-tiles`, object store `tiles` (keyPath `key`, index `lastUsedAt`).
 - Key: `${source}/${z}/${x}/${y}` (`source` ∈ `icgc` | `ofm`).
-- Value: `{ data: ArrayBuffer, fetchedAt, lastUsedAt }`.
-- **LRU limit ~200 tiles.** A z16 ICGC tile is ~13 KB gzip, so this is a few MB.
-- Evict by `lastUsedAt` when over the limit. *Assumption:* tiles older than 30 days are refetched.
-- A failure to open IndexedDB disables the disk cache. The minimap then uses an in-memory cache only (last ~30 tiles).
+- Value: `{ key, data: ArrayBuffer, fetchedAt, lastUsedAt }`. Only the `transportation` layer is stored (`filterTileLayers` copies that layer's bytes verbatim): a z16 ICGC tile drops from ~19 KB to ~2 KB, a z15 one from ~84 KB to ~9 KB.
+- **LRU limit 200 tiles** (well under 2 MB). The LRU index is built at open from a key cursor on `lastUsedAt` (no tile bytes loaded); a read refreshes `lastUsedAt` at most once a minute. Evictions go in the same transaction as the write that overflows.
+- **7 days per tile** (data-sources); a stale tile is refetched, and kept in use when the refetch fails. The `routex.tileCache` localStorage metadata key of the original design is not needed (IndexedDB holds everything) and was dropped.
+- IndexedDB unusable, or slower than 1.5 s to open → in-memory LRU of 30 tiles (`MemoryTileStore`). Dev `tiles=fixtures` always uses a 200-tile memory store.
+- Decoded tiles are memoised (48) and concurrent loads of one tile share a fetch.
 
 ### 7.3 Tile prefetch
 
-- On READY the runtime prefetches **ICGC** tiles covering a ~150 m corridor around the walk legs, at most 4 in parallel.
-- OpenFreeMap tiles are never prefetched automatically: its terms require offline downloads to be user-initiated. They are fetched on demand as a fallback only.
+- When a chosen itinerary enters WALK (or AT_STATION), `runtime/map-frames.ts` prefetches the **ICGC** z16 tiles within ±200 px (~360 m) of its walk legs, capped at 60 tiles, at most 4 in parallel, into the cache only (not decoded); once per itinerary; it stops while ICGC backs off. (The design said "on READY"; READY lists up to three options, so the prefetch waits for the chosen one.)
+- OpenFreeMap tiles are never prefetched automatically: its terms require offline downloads to be user-initiated. They are fetched on demand as a fallback only: the z ≤ 14 parent of the wanted tile; after 2 ICGC network failures in a row ICGC is skipped for 2 min; a 404 is "no data", never a fallback.
 
 ### 7.4 Journey restore (≤ 4 h)
 
@@ -999,9 +1024,10 @@ FGC data is reported to be 1.5–2 min old anyway (Unverified; the header was 11
 | `data:fgc-coverage` | `tsx scripts/data/fgc-coverage.ts` | Manual live probe of FGC GTFS-RT line coverage (2 ODS requests; refuses below 20 % quota without `--force`) |
 | `data:osm` | `tsx scripts/data/build-osm-exits.ts` | Rebuild `server/data/osm-exits.json` with ONE Overpass query (`--offline` from `.cache/osm/overpass.json`, `--print-query`); prints the FGC exit coverage |
 | `check:app-json` | `tsx scripts/check-app-json.ts` | Manifest rules; fails while the Worker origin is `REPLACE_ME` |
+| `fixtures:tiles` | `tsx scripts/record-tiles.ts` | Record (once) / prune the map tile fixtures in `tests/fixtures/tiles` (ICGC + one OpenFreeMap tile, 250 ms apart, identifying User-Agent) |
 | `deploy:worker` | `wrangler deploy` | Production Worker (secrets via `wrangler secret put`) |
 
-- **Dependencies added in slice 3:** `hono`; dev: `wrangler`, `@cloudflare/workers-types`, `concurrently`, `fflate` (FGC GTFS unzip at build time). Slice 8 dev (exact pins): `jsdom@31.0.1`, `@testing-library/react@16.3.3`, `@testing-library/dom@10.4.2`. Map rendering (slice 9) adds `@mapbox/vector-tile@3` + `pbf`.
+- **Dependencies added in slice 3:** `hono`; dev: `wrangler`, `@cloudflare/workers-types`, `concurrently`, `fflate` (FGC GTFS unzip at build time). Slice 8 dev (exact pins): `jsdom@31.0.1`, `@testing-library/react@16.3.3`, `@testing-library/dom@10.4.2`. Map rendering (slice 9, exact pins): `@mapbox/vector-tile@3.0.0`, `pbf@5.2.1`, and `fflate@0.8.3` moves to `dependencies` (the map PNG encoder's zlib).
 - Check current versions with `npm view` before pinning. The SDK stays an exact pin (`0.0.16`).
 
 ---|---|---|
@@ -1048,6 +1074,11 @@ Active only when `import.meta.env.DEV` is true: `glasses-main.ts` reaches `src/d
 | `geocode` | Phone search answers: `fixtures` (recorded ICGC + Photon answers in `tests/fixtures/{icgc,photon}`, `src/dev/fixture-geocode.ts`; default with `fixtures=client` or a scenario) or `live`. `fail=icgc:<CODE>` / `poi:<CODE>` / `geocode:<CODE>` fail one side or both |
 | `phoneRoute` | Open a phone screen at launch: `search`, `places`, `route`, `settings`, `licences` (`src/dev/phone-dev.ts`) |
 | `phoneScript` | Drive the phone UI through the DOM for the HUD scenarios (`src/dev/phone-script.ts`: `search`, `places`, `settings`, `licences`, `tour`); logs `phone shot=<name>` before each WebView capture |
+| `tiles` | Map tiles (slice 9): `fixtures` = `tests/fixtures/tiles` (`src/dev/fixture-tiles.ts`; a tile not recorded is "no tile", never a network call; the default with `fixtures=client` or a scenario, so HUD runs never hit ICGC or OpenFreeMap) or `live` |
+| `images` | `off` = text-only layouts from the start, no probes; `fail` = image sends fail with `imageException` without reaching the bridge (`src/dev/image-fail.ts`, logs `dev image fail n=`), so the real health machine runs |
+| `imagesFailN` | With `images=fail`: only the first N sends fail (the `map-fallback` scenario uses 4: three to go text-only, one failed probe) |
+| `imageProbeS` | First recovery-probe wait in seconds (default 60; doubles on each failed probe) |
+| `imageHealth` | `ignore` = the health machine never leaves healthy (gallery and most HUD scenarios) |
 
 The same set is listed in [testing §4.1](./testing.md#41-mock-gps-replay-dev-only). (Simple Transit's `ff` is called `speed` here.)
 
@@ -1095,7 +1126,7 @@ Following the [simulator](../../../docs/simulator.md) doc:
 |---|---|---|---|
 | Origin/destination for `/plan`, current position for `/walk` | Worker → TMB / Transitous / Valhalla / OSRM | As needed for routing | Not stored by Routex. Worker cache keys are hashed and expire per the TTL table in §9.3 (walk last-good copies up to 24 h, POI up to 7 d) |
 | Search text + focus point | ICGC (direct); Worker → Photon (POIs); Nominatim (explicit-submit fallback, text only; not implemented in v1) | ICGC focus rounded to 3 decimals (~100 m); Photon bias to 0.01° (~1 km); the search box text is never logged | POI cache 24 h, hashed key |
-| Map tiles | ICGC / OpenFreeMap | Tile coordinates (≈ area) | Device-only tile cache |
+| Map tiles | ICGC / OpenFreeMap | Tile coordinates (≈ area: a z16 tile is ~460 m wide; no identifier is added, the WebView sends its normal headers) | Device-only tile cache (IndexedDB, ≤ 200 tiles, 7 days, transportation layer only) |
 | Saved places, recents, active journey | Nowhere | — | Device `localStorage` only |
 
 - No accounts, analytics or device identifiers.

@@ -632,6 +632,8 @@ Why the image is worth it: the arrow is the one element read at a glance while w
 
 **Minimap.** z16 (≈ 1.79 m/px → ≈ 516 × 258 m). Heading-up when the engine reports `headingSource` `gps` or `compass`, north-up when `none` (priority: GPS course at ≥ 1 m/s → opt-in phone compass → north-up; [navigation engine §6](./navigation-engine.md#6-heading-strategy)). The `N` tick on the edge shows which: fixed at the top = north-up. User `▲` at (144, 108) so ~70 % of the view is ahead when heading-up; a `●` dot at the centre when north-up. Route ahead dotted at full brightness, passed route not drawn, streets as thin dim lines, next maneuver point as a small ring. No labels (unreadable at this size; streets are named in text). Redraw only when the user moved > 4 px or the heading changed > 6°, at most once per 3 s.
 
+*Implemented (slice 9, `map/minimap.ts`, `runtime/map-frames.ts`):* streets from the ICGC `transportation` layer at grey levels 1–3 (major / busway 3 px at 3, minor 2 px at 2, paths 1 px at 1; curb lines, sidewalks and tunnels not drawn), a dim heading cone (level 1, ±24°, 44 px) ahead of the `▲`, the route ahead as 5 px dashes at level 15 with a black halo (dashes anchored to the ground, so they do not crawl as the user walks), the next maneuver as a ring, the S6 entrance as a framed `M`, the `N` tick at level 6 where north meets the edge. Simulator 0.9.5 shows image levels ≥ 9 at full alpha and level 1 at alpha 96, so the hierarchy uses levels 1–3 for context and 15 for the route and markers. The first frame of a visit is drawn at once; later frames follow the rule above, or a scene change (route, heading mode, frozen marker, entrance, next maneuver), and never when stationary. GPS lost: one frame with the hollow marker, then no sends.
+
 **Updates.**
 
 | Element | Trigger | Mechanism |
@@ -726,11 +728,15 @@ Totals: 4 image + 2 text/list = 6 containers (`containerTotalNum: 6`); `zOrderIn
 
 **Header.** Walk-only trip: `Lleg. {hh:mm}  {distance}  {duration}`. Multimodal trip: `Lleg. {hh:mm}  {duration}`.
 
-**Rendering.** North-up, fitted to the remaining route plus the user (zoom level 0), z15 or z16 centred on the user (levels 1–2). Walk legs dotted (as in the reference), metro legs solid 2 px with `○` at transfer stations, user `▲`/`▼` pointing along the course (dot when no heading), destination `◎`. Rendered as one 576 × 248 canvas, split into four tiles.
+**Rendering.** North-up, fitted to the remaining route plus the user (zoom level 0), z15 or z16 around the user (levels 1–2). Walk legs dotted (as in the reference), metro legs solid 2 px with `○` at transfer stations, user `▲`/`▼` pointing along the course (dot when no heading), destination `◎`. Rendered as one 576 × 248 canvas, split into four tiles.
+
+*Implemented (slice 9, `map/overview.ts`):* streets are drawn only at a display zoom ≥ 13.5 (tiles z14–16; lower zooms would fetch ICGC tiles of 150–400 KB each), so a whole multimodal trip at zoom 0 shows the route alone and swipe up adds the streets. At levels 1–2 the user sits at the centre of the quadrant that faces the route ahead, not at the canvas centre: the centre is the corner of all four tiles, so every step would change all four. The viewport is pinned while the user stays inside the canvas (zoom 0) or ≥ 40 / 24 px from its edges (zoom 1–2), so a live refresh changes only the tiles where the marker was and is; it refits on a zoom or route change, on page entry, or when the user nears the edge.
 
 **Map credit.** `tileSE` carries the OSM/ICGC credit drawn into its bottom-right corner (small pixel text, ~8 px high, mid grey): `ICGC · © OSM` (`overview.credit.icgc`), or `OFM · © OSM` when OpenFreeMap tiles are in use (`overview.credit.ofm`). It is part of the tile image, not a text container, so no text sits on map pixels. Full credits: the boot card ([S12](#s12-system-system-states) `boot` variant, the attribution splash) and the phone Licences screen.
 
 **Updates.** On open: 4 sends, tile containing the user first (~0.8 s total). While moving: only the tile(s) where the user marker was and is, ≤ 1 tile per 10 s (engine cadence for the overview), least-recently-refreshed first; stationary: none. Zoom: 4 sends. `hdr`: upgrade.
+
+*Implemented (slice 9):* a refresh ≥ 10 s after the last frame when the marker moved > 4 screen px or turned > 6°; the changed tiles go (the `overview frame … changed=` log names them, the session's FNV dedupe skips the rest), the user's tile first (`imagePriority`); none when the median image send is > 1.5 s. Swipe up / down zooms (`overview zoom=<n>`, ≤ 1 per 2 s, with the click feedback while the new tiles are drawn; a swipe at the limit, too soon, or when the global image cap (§12) has no room for the 4 tile sends gives the click feedback only: `overview zoom held reason=cap`). Every opening of S5 starts at zoom 0. On S5t swipes only give the click feedback (nothing to zoom). The edge-state auto-return below is implemented in `RoutexApp.syncOverview` (log `overview auto-return reason=<alert|maneuver|moving>`): a P1–P4 banner or a next maneuver within `ANNOUNCE_NEAR_M` (50 m) that comes up *while S5 is open* (one already up when S5 was opened does not close it), or 20 s of engine time since the opening or the last zoom with a speed ≥ 1 m/s. An engine state change (S4 → S6, REROUTING) also closes S5. Dev `overviewReturn=off` disables the auto-return (HUD scenarios that hold S5 while walking).
 
 | Gesture | Result |
 |---|---|
@@ -1258,7 +1264,7 @@ Totals: 0 image + 5 text/list = 5 containers (`containerTotalNum: 5`); `zOrderIn
 
 | Variant | Trigger | `title` / `main` | Click | Double-tap |
 |---|---|---|---|---|
-| `boot` (doubles as the attribution `splash`) | Startup page (only `createStartUpPageContainer` call) | `Routex` / 4 credit lines at `textColor` 1 (`sys.splash.data`, `sys.splash.map`, `sys.splash.walk`, `sys.splash.licences`): `Datos: TMB ({tmbDate}) · FGC · ATM` / `Mapa: ICGC · © OpenMapTiles · © OSM` / `Rutas a pie: FOSSGIS` / `Licencias: móvil > Licencias`; `foot` `Cargando...` (`common.loading`). Shown until the first click or 5 s, then rebuilt into S1, `firstRun` or `resuming` | Skip the rest of the 5 s | Exit dialog (root) |
+| `boot` (doubles as the attribution `splash`) | Startup page (only `createStartUpPageContainer` call) | `Routex` / 4 credit lines at `textColor` 1 (`sys.splash.data`, `sys.splash.map`, `sys.splash.walk`, `sys.splash.licences`): `Datos: TMB ({tmbDate}) · FGC · ATM` / `Mapa: ICGC · OpenFreeMap · © OpenMapTiles · © OSM` / `Rutas a pie: FOSSGIS` / `Licencias: móvil > Licencias`; `foot` `Cargando...` (`common.loading`). Shown until the first click or 5 s, then rebuilt into S1, `firstRun` or `resuming` | Skip the rest of the 5 s | Exit dialog (root) |
 | `firstRun` | Launch with no saved places and no recents (until one exists; never shown again after setup) | `Bienvenido a Routex` / `Abre Routex en el móvil para guardar Casa y tus lugares. Después elige destino aquí.` | S1 | Exit dialog (root) |
 | `searchHint` | S1 `▷ Buscar en el móvil` | `Busca en el móvil` / `Abre Routex en el móvil y elige el destino. La ruta aparecerá aquí.` | Feedback only | S1 |
 | `resuming` | Cold start with a saved journey ≤ 4 h old (engine `PAUSED`), after the boot card (5 s or the first click); skipped if the engine already reconciled under the splash (then the reconciled screen, with the held `Ruta reanudada` banner) | `Retomando ruta...` / `→ {place}` + `Esperando GPS...`; `foot` `Doble: atrás` | — (feedback only; moves on by itself after the first fresh good fix or 10 s) | S1 (journey keeps running: `▶ Continuar` comes back here) |
@@ -1366,7 +1372,7 @@ Walking pace ≈ 1.4 m/s; 4 px at z16 ≈ 7 m.
 | S7–S10 | 0 | 0 (no meaningful position underground) | 0 | 0 |
 | S11, S12 | 0 | 0 | 0 | 0 |
 
-Global cap: **30 image sends/min** (≈ 10 % of channel time at ~185 ms). Typical walking minute on S4: ~13 sends ≈ 2.5 s of channel time. Text upgrades are ≤ 1/s per container, deduplicated (only changed strings are sent), ≈ 83 ms each. Rebuilds happen only on screen changes and P1 alerts.
+Global cap: **30 image sends/min** (≈ 10 % of channel time at ~185 ms). *Implemented (slice 9, `HudSession`):* a sliding 60 s window over the `updateImageRawData` calls; at the cap the queued frames are held (latest wins per container; texts and rebuilds still go) and the queue wakes when a slot frees (log `image cap held pending= inMs=`); `imageSendsLeft()` lets the runtime refuse an S5 zoom that would not fit. Typical walking minute on S4: ~13 sends ≈ 2.5 s of channel time. Text upgrades are ≤ 1/s per container, deduplicated (only changed strings are sent), ≈ 83 ms each. Rebuilds happen only on screen changes and P1 alerts.
 
 ### Scheduler rules
 
@@ -1374,8 +1380,8 @@ Global cap: **30 image sends/min** (≈ 10 % of channel time at ~185 ms). Typica
 2. Images are latest-wins per container: a newer frame replaces a queued one.
 3. After a rebuild, send in this order: `arrow` → `minimap` (S4/S6); on S5, the tile containing the user first, then least-recently-refreshed.
 4. Drop queued images whose container is not on the current page. Never send during `createStartUpPageContainer`.
-5. Arrow sprites are pre-rendered and PNG-encoded once; the minimap and tiles render on an `OffscreenCanvas` in greyscale on black, no dithering.
-6. Adaptive cadence: median of the last 5 sends > 600 ms → minimap interval 6 s; > 1.5 s → 10 s and S5 stops live refresh (static after open).
+5. Arrow sprites are pre-rendered and PNG-encoded once; the minimap and tiles are rasterised in 16 grey levels on black (slice 9: a software raster in `map/render.ts`, byte-identical everywhere, no anti-aliasing, no dithering) and encoded as 8-bit greyscale PNG.
+6. Adaptive cadence: median of the last 5 sends > 600 ms → minimap interval 6 s; > 1.5 s → 10 s and S5 stops live refresh (static after open). (Implemented in slice 9: `HudSession.medianImageSendMs`, `minimapIntervalMs`.)
 7. Text never waits for images: a text upgrade queued behind an image goes next, and a minimap frame is skipped (not queued) if the previous send has not completed.
 8. A successful result means "accepted", not "lit": no code depends on the image being visible.
 9. Rebuild-or-upgrade is decided against the newest page requested (queued rebuild, else the rebuild in flight, else the page shown), never against the shown page alone. A render for the page being built waits and is diffed in once the rebuild lands (no second rebuild); a render for any other page, including the one being left, queues a rebuild (its texts are never upgraded into the page in flight).
@@ -1398,6 +1404,7 @@ The phone setting *Minimap* off is not text-only mode: it removes the minimap an
 - S1–S3 and S7–S12 are unchanged (no images).
 - `foot` (or `hdr`) shows `modo texto` so the user knows the map is off on purpose.
 - Recovery: after 60 s, rebuild into the image layout and send the `arrow` as a probe; on failure go back and double the wait (60 s → 2 → 4 → 8 → max 10 min). Probes happen only on S4/S6 while no P1–P4 alert is showing, so a probe flicker never hides an alert.
+- *Implemented (slice 9, `glasses/image-health.ts`):* the cancelled-exit-dialog trigger is any gesture after `shutDownPageContainer(1)` was called (log `exit-dialog cancelled`, then `image channel healthy=false reason=suspect`); its probe is due at once (the first S4/S6 frame), a failed one waits 60 s and doubles from there. A probe that is due while the screen may not probe arms no timer: the next screen or banner change re-checks. The first image result after the probe rebuild decides it (`image probe ok` / `image probe failed nextInS=`); while text-only, late results of sends queued before the switch are ignored (one lucky send must not flip the layout back and forth); a probe with no result within 15 s (the page changed first) times out to the same wait. No image is drawn or sent in text-only mode. Dev: `images=fail&imagesFailN=&imageProbeS=` and `images=off` (testing §4.1); HUD scenario `map-fallback`.
 
 S4t (text-only walk):
 
@@ -1674,7 +1681,7 @@ Keys map to `src/i18n/es.ts` and `src/i18n/en.ts`. `{…}` are placeholders. HUD
 | `sys.noRoutes.body` | Prueba otro destino u otra hora. | Try another destination or time. |
 | `sys.outOfArea` | Routex solo funciona en Catalunya | Routex only works in Catalunya |
 | `sys.splash.data` | Datos: TMB ({tmbDate}) · FGC · ATM | Data: TMB ({tmbDate}) · FGC · ATM |
-| `sys.splash.map` | Mapa: ICGC · © OpenMapTiles · © OSM | Map: ICGC · © OpenMapTiles · © OSM |
+| `sys.splash.map` | Mapa: ICGC · OpenFreeMap · © OpenMapTiles · © OSM | Map: ICGC · OpenFreeMap · © OpenMapTiles · © OSM |
 | `sys.splash.walk` | Rutas a pie: FOSSGIS | Walking routes: FOSSGIS |
 | `sys.splash.licences` | Licencias: móvil > Licencias | Licences: phone > Licences |
 | `overview.credit.icgc` | ICGC · © OSM | ICGC · © OSM |

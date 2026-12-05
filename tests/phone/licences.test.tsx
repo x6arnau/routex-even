@@ -20,7 +20,7 @@ describe('phone Licences', () => {
     expect(screen.getByText(/scheduled-only on some lines/)).toBeTruthy();
   });
 
-  it('has an entry for every NOTICE provider (TMB, FGC, ATM, ICGC, OSM/ODbL, Transitous, FOSSGIS, Photon)', () => {
+  it('has an entry for every NOTICE provider (TMB, FGC, ATM, ICGC, OpenFreeMap, OSM/ODbL, Transitous, FOSSGIS, Photon)', () => {
     renderScreen(<LicencesScreen />, '/licences');
     const list = screen.getByTestId('licence-list');
     for (const [provider, re] of [
@@ -28,6 +28,8 @@ describe('phone Licences', () => {
       ['FGC', /Ferrocarrils de la Generalitat de Catalunya \(FGC\), CC BY 4\.0/],
       ['ATM', /Autoritat del Transport Metropolità \(ATM\)/],
       ['ICGC', /Institut Cartogràfic i Geològic de Catalunya \(ICGC\) Geocoder, CC BY 4\.0/],
+      ['ContextMaps', /ContextMaps: Institut Cartogràfic i Geològic de Catalunya \| © OpenMapTiles/],
+      ['OpenFreeMap', /OpenFreeMap © OpenMapTiles Data from OpenStreetMap/],
       ['OpenStreetMap', /© OpenStreetMap contributors\. Data available under the Open Database Licence \(ODbL\)/],
       ['Transitous', /Fallback itineraries: Transitous/],
       ['FOSSGIS', /FOSSGIS e\.V\. routing servers \(Valhalla, OSRM\)/],

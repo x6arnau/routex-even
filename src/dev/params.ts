@@ -33,6 +33,10 @@ export interface DevParams {
   netOffline: boolean;
   fail?: { route: string; code: string };
   alertsDemo: boolean;
+  /**
+   * Map tiles from tests/fixtures/tiles (`tiles=fixtures`, slice 9; the default with
+   * fixtures=client or a scenario, so HUD runs never hit ICGC) or live (`tiles=live`).
+   */
   tilesFixtures: boolean;
   scenario?: string;
   checkpoint?: string;
@@ -48,8 +52,15 @@ export interface DevParams {
   lang?: 'es' | 'en';
   gallery: boolean;
   galleryItem?: string;
+  /** `off`: text-only from the start, no probes; `fail`: image sends fail (see imagesFailN). */
   images: 'on' | 'off' | 'fail';
+  /** With images=fail: only the first N image sends fail (default: all). */
+  imagesFailN?: number;
+  /** First recovery-probe wait in seconds (default 60, doubles on each failed probe). */
+  imageProbeS?: number;
   imageHealthIgnore: boolean;
+  /** `overviewReturn=off`: S5 never auto-returns to S4/S6 (HUD scenarios that hold S5 while walking). */
+  overviewReturn: boolean;
   smoke: boolean;
   /** Phone UI screen to open at launch (`search`, `places`, `route`, `settings`, `licences`). */
   phoneRoute?: string;
@@ -113,7 +124,7 @@ export function parseDevParams(search: string): DevParams {
     netOffline: q.get('net') === 'offline',
     fail: failRaw ? { route: failRaw[1], code: failRaw[2] } : undefined,
     alertsDemo: q.get('alerts') === 'demo',
-    tilesFixtures: q.get('tiles') === 'fixtures',
+    tilesFixtures: q.get('tiles') === 'fixtures' || (q.get('tiles') !== 'live' && (q.get('fixtures') === 'client' || (!!scenario && q.get('fixtures') !== 'off'))),
     scenario,
     checkpoint: q.get('checkpoint') ?? undefined,
     seedPlaces: q.get('seedPlaces') ?? undefined,
@@ -124,7 +135,10 @@ export function parseDevParams(search: string): DevParams {
     gallery: flag(q, 'gallery'),
     galleryItem: q.get('item') ?? undefined,
     images: imagesRaw === 'off' || imagesRaw === 'fail' ? imagesRaw : 'on',
+    imagesFailN: num(q.get('imagesFailN')),
+    imageProbeS: num(q.get('imageProbeS')),
     imageHealthIgnore: q.get('imageHealth') === 'ignore',
+    overviewReturn: q.get('overviewReturn') !== 'off',
     smoke: flag(q, 'smoke'),
     phoneRoute: q.get('phoneRoute') ?? undefined,
     geocode: q.get('geocode') === 'live' ? 'live' : q.get('geocode') === 'fixtures' ? 'fixtures' : q.get('fixtures') === 'client' || scenario ? 'fixtures' : 'live',
@@ -141,7 +155,7 @@ export function parseDevParams(search: string): DevParams {
 export const PANEL_PARAMS = [
   'scenario', 'mockGps', 'speed', 'fixtures', 'geocode', 'seedPlaces', 'seedJourney', 'checkpoint', 'lang',
   'lat', 'lng', 'acc', 'now', 'gpsGap', 'offroute', 'offrouteHold', 'reverse', 'walkSpeed', 'seed', 'hold',
-  'latency', 'net', 'fail', 'alerts', 'tiles', 'heading', 'images', 'imageHealth', 'preferLift', 'sysExitAfter', 'phoneRoute',
+  'latency', 'net', 'fail', 'alerts', 'tiles', 'heading', 'images', 'imagesFailN', 'imageProbeS', 'imageHealth', 'overviewReturn', 'preferLift', 'sysExitAfter', 'phoneRoute',
 ] as const;
 
 const PANEL_SET = new Set<string>(PANEL_PARAMS);

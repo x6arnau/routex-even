@@ -183,7 +183,7 @@ export const es: Record<MessageKey, string> = {
   'sys.error.upstream': 'El servicio de rutas no responde.',
   'sys.error.generic': 'Inténtalo de nuevo en un momento.',
   'sys.splash.data': 'Datos: TMB ({tmbDate}) · FGC · ATM',
-  'sys.splash.map': 'Mapa: ICGC · © OpenMapTiles · © OSM',
+  'sys.splash.map': 'Mapa: ICGC · OpenFreeMap · © OpenMapTiles · © OSM',
   'sys.splash.walk': 'Rutas a pie: FOSSGIS',
   'sys.splash.licences': 'Licencias: móvil > Licencias',
   'overview.credit.icgc': 'ICGC · © OSM',

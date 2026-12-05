@@ -182,7 +182,7 @@ export const en = {
   'sys.error.upstream': 'The route service is not responding.',
   'sys.error.generic': 'Try again in a moment.',
   'sys.splash.data': 'Data: TMB ({tmbDate}) · FGC · ATM',
-  'sys.splash.map': 'Map: ICGC · © OpenMapTiles · © OSM',
+  'sys.splash.map': 'Map: ICGC · OpenFreeMap · © OpenMapTiles · © OSM',
   'sys.splash.walk': 'Walking routes: FOSSGIS',
   'sys.splash.licences': 'Licences: phone > Licences',
   'overview.credit.icgc': 'ICGC · © OSM',

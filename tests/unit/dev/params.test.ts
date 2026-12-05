@@ -32,6 +32,18 @@ describe('dev URL params', () => {
     expect(parseDevParams('?mockGps=ft1-sants-sagrada').mockGps).toEqual({ trace: 'ft1-sants-sagrada' });
   });
 
+  it('parses the slice 9 map params (tiles, images, imagesFailN, imageProbeS)', () => {
+    expect(parseDevParams('').tilesFixtures).toBe(false);
+    expect(parseDevParams('?scenario=espanya-sagrada').tilesFixtures).toBe(true);
+    expect(parseDevParams('?scenario=espanya-sagrada&tiles=live').tilesFixtures).toBe(false);
+    expect(parseDevParams('?tiles=fixtures').tilesFixtures).toBe(true);
+    const p = parseDevParams('?images=fail&imagesFailN=4&imageProbeS=6');
+    expect(p).toMatchObject({ images: 'fail', imagesFailN: 4, imageProbeS: 6 });
+    expect(parseDevParams('?images=off').images).toBe('off');
+    expect(parseDevParams('').overviewReturn).toBe(true);
+    expect(parseDevParams('?overviewReturn=off').overviewReturn).toBe(false);
+  });
+
   it('parses the slice 7 seeds (seedJourney, sysExitAfter)', () => {
     const p = parseDevParams('?scenario=espanya-sagrada&seedJourney=onboard-l5&sysExitAfter=25');
     expect(p).toMatchObject({ seedJourney: 'onboard-l5', sysExitAfter: 25 });

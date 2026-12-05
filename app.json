@@ -12,10 +12,12 @@
     },
     {
       "name": "network",
-      "desc": "Loads routes, metro arrivals and alerts from the Routex server, and place search from ICGC.",
+      "desc": "Loads routes, metro arrivals and alerts from the Routex server, place search from ICGC, and map tiles from ICGC and OpenFreeMap.",
       "whitelist": [
         "https://routex-api.REPLACE_ME.workers.dev",
-        "https://eines.icgc.cat"
+        "https://eines.icgc.cat",
+        "https://geoserveis.icgc.cat",
+        "https://tiles.openfreemap.org"
       ]
     }
   ],

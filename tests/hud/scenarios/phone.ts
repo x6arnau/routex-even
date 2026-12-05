@@ -156,7 +156,7 @@ export const phoneLicences: Scenario = {
     await sim.waitForLog(READY, 60_000);
     const at = await phoneShot(sim, ctx, 'licences');
     const n = await sim.waitForLog(/\[routex\] phone licences entries=(\d+)/, 10_000, at);
-    if (Number(n[1]) !== 9) throw new Error(`expected 9 licence entries, got ${n[1]}`);
+    if (Number(n[1]) !== 10) throw new Error(`expected 10 licence entries, got ${n[1]}`);
     await phoneShot(sim, ctx, 'licences-end', at);
     await sim.waitForLog(/\[routex\] phone script=licences done/, 10_000);
   },

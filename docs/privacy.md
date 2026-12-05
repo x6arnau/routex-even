@@ -37,7 +37,7 @@ Routex is developed by **[developer name]**, [city, country]. Contact: **[contac
 | Active journey (chosen route, progress, time started, your last known position) | During a route | Resume your trip if the phone closes the app in the background | Only on your phone; deleted when you arrive or end the route, and discarded when it was last updated more than 4 hours ago or the trip is over |
 | Settings (language, lift preference, phone compass on/off) | When you change them | Remember your choices | Only on your phone |
 | Phone compass direction (optional) | Only if you turn it on in the app | Point the direction arrow when you are walking slowly or standing still | Used on your phone only; never sent anywhere |
-| Map tiles | While a map is shown | Draw the small map and overview | May be cached on your phone to save data |
+| Map tiles (street lines of the areas around your walking route) | While a map is shown, and once when a route starts (the walking parts) | Draw the small map and overview | Kept on your phone (up to 200 tiles, about 2 MB, each for up to 7 days) to save data; nothing about you is stored with them |
 
 Routex does **not** collect your name, email, phone number, contacts, photos, microphone audio or camera images, and does not ask you to create an account.
 
@@ -64,8 +64,8 @@ Most requests go through a small server we run on **Cloudflare Workers** (`[rout
 | Service | Operator | What is sent | Purpose |
 |---|---|---|---|
 | ICGC geocoder (`eines.icgc.cat`) | Institut Cartogràfic i Geològic de Catalunya | Search text and an approximate location (rounded to about 100 m) to rank nearby results | Address search |
-| ICGC map tiles (`geoserveis.icgc.cat`) | Institut Cartogràfic i Geològic de Catalunya | Which map tiles are needed (this reveals the area being shown) | Map drawing |
-| OpenFreeMap (`tiles.openfreemap.org`) | OpenFreeMap | Which map tiles are needed (backup) | Map drawing |
+| ICGC map tiles (`geoserveis.icgc.cat`) | Institut Cartogràfic i Geològic de Catalunya | Which map tiles are needed: squares of about 460 m around your position and your walking route (this reveals the area, not your exact position) | Map drawing |
+| OpenFreeMap (`tiles.openfreemap.org`) | OpenFreeMap | Which map tiles are needed (larger squares, about 2 km), only when the ICGC tiles cannot be loaded | Map drawing (backup) |
 
 When your phone contacts these services directly, they also receive your IP address and standard browser information, as with any website. Their own privacy policies apply.
 
@@ -77,7 +77,7 @@ We never send your saved places, recent destinations or settings to any service.
 
 ## 5. How long data is kept
 
-- **On your phone:** saved places, recents and settings stay until you delete them in the app or uninstall Routex. The active journey is deleted on arrival or when you end the route, and is discarded after 4 hours.
+- **On your phone:** saved places, recents and settings stay until you delete them in the app or uninstall Routex. The active journey is deleted on arrival or when you end the route, and is discarded after 4 hours. Cached map tiles (street lines only) are replaced after 7 days, at most 200 are kept (the least recently used go first), and uninstalling Routex removes them.
 - **On the Routex server:** the server keeps no user accounts, no profiles and no user identifiers. To reduce load on the public services, it caches responses for a short time, keyed by the request (for example a pair of coordinates). The cache is shared by all users and does not record who asked:
 
   | Response | Kept for |
@@ -140,6 +140,7 @@ Commitments the implementation must honour for the text above to be true:
 - [ ] Location updates start only on the glasses navigation flow and stop when the route ends or the app closes (`stopAppLocationUpdates`).
 - [x] The phone compass is opt-in (user tap; iOS motion permission requested in that tap; after a restart iOS needs that tap again, so Settings offers "Re-enable compass" instead of listening silently) and its readings never leave the device or reach the logs (slice 8: `src/location/compass.ts`, `runtime/phone-link.ts`; the listener runs only while the setting is on).
 - [ ] Active journey in `localStorage` is cleared on arrival / end route and ignored after 4 h.
+- [x] Map tiles (slice 9, `src/map/tiles.ts`): the requests carry only the tile path (z/x/y: a z16 tile is ~460 m wide, OpenFreeMap parents at z14 ~1.8 km), no identifier, no coordinates; prefetch asks ICGC for the tiles around the chosen route's walk legs once (never OpenFreeMap). The IndexedDB cache `routex-tiles` holds only the `transportation` layer, ≤ 200 tiles, 7 days each, LRU; logs never contain tile x/y or coordinates (`minimap frame` / `overview frame` / `tiles` lines carry counts and reasons only).
 - [ ] Dev-only features (mock GPS, trace recording, fixture mode) are excluded from production builds (see [testing](./testing.md)).
 - [ ] Spanish translation published alongside the English text; the listing links to the hosted policy URL.
 - [ ] Attributions (TMB, FGC, ATM, ICGC, OpenStreetMap, OpenMapTiles, Transitous, FOSSGIS) live in the in-app Licences screen, not in this policy.

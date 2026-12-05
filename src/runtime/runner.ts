@@ -151,7 +151,7 @@ export class EffectRunner {
         void deps.location.rearm().then((ok) => deps.log(`location rearmed=${ok ? 1 : 0}`));
         return;
       case 'redrawMinimap':
-        // Map rendering arrives in slice 9.
+        // Unused: map redraws are decided at compose time by runtime/map-frames.ts (slice 9).
         return;
     }
   }

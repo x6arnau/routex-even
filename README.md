@@ -83,7 +83,7 @@ The phone is optional during a trip: the glasses keep guiding you with the phone
 | **Glasses HUD** | Raw `@evenrealities/even_hub_sdk` 0.0.16 (TypeScript). Direct container rendering, no framework. Text measured with `@evenrealities/pretext` |
 | **Phone UI** | React 19 + Vite + Tailwind CSS + [`even-toolkit`](https://github.com/fabioglimb/even-toolkit): search, saved places, route preview, settings, licences |
 | **Navigation engine** | Plain-TS journey state machine (`IDLE → … → WALK → AT_STATION → WAITING → ON_BOARD → … → ARRIVED`), route snapping, off-route detection, heading, alerts and timing (`src/engine/`) |
-| **Map rendering** | [ICGC ContextMaps](https://www.icgc.cat/en/Tools-and-viewers/Viewers/ContextMaps) vector tiles (OpenFreeMap fallback), decoded with `@mapbox/vector-tile` + `pbf`, drawn on an OffscreenCanvas and quantized to 4-bit greyscale for 288×144 image containers (planned, `src/map/`) |
+| **Map rendering** | [ICGC ContextMaps](https://www.icgc.cat/en/Tools-and-viewers/Viewers/ContextMaps) vector tiles (OpenFreeMap fallback), decoded with `@mapbox/vector-tile` + `pbf`, cached in IndexedDB (200 tiles, street layer only), rasterised straight into 16 grey levels (a small software rasteriser, byte-identical everywhere) and sent as 8-bit greyscale PNG to the 288×144 minimap and the 2×2 overview containers (`src/map/`, `src/runtime/map-frames.ts`) |
 | **Backend proxy** | [Hono](https://hono.dev/) on Cloudflare Workers. It holds the TMB keys, caches responses and normalizes every provider into one API (`server/`; `/v1/health`, `/v1/plan`, `/v1/stations/:id/exits` and `/transfers` so far) |
 | **Data sources** | TMB API (Planner, iMetro, Transit), FGC open data (GTFS + GTFS-RT), ATM T-mobilitat alerts, Transitous (fallback planner), Valhalla / OSRM (walking), ICGC geocoder, Photon (POIs) |
 | **Build tool** | Vite 8 + TypeScript 5.7 |
@@ -91,7 +91,7 @@ The phone is optional during a trip: the glasses keep guiding you with the phone
 
 ## Project status
 
-Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3), live arrivals and "only just" (4), walking guidance with rerouting: smoothing, off-route detection, turn-around, heading, the Valhalla → OSRM `/v1/walk` route and the Transitous `/v1/plan` fallback (5), and stations and transit (6): entrance and exit choice (approach side, optional lift preference), FGC exits from OpenStreetMap, the underground heuristic, assumed boarding with undo, on-board corrections, the get-off alert and in-station vs street transfers, resume and lifecycle (7): the active journey saved eagerly, restored after a cold start (≤ 4 h) with a "Resuming route" card and a stop check on the metro, foreground/exit events, a location watchdog and keep-alive during a journey, and the phone UI (8): search (ICGC + Photon POIs through `/v1/geocode/poi`), places, route preview with "Start on glasses", settings (language, lift preference, compass opt-in) and licences. Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
+Routex is **in implementation** (v1, validated in the Even Hub simulator with mocked GPS). Done so far: tooling and simulator facts (slice 0), the HUD shell with every screen (1), the navigation engine and runtime on the happy path (2), the Cloudflare Worker with the TMB planner, station exits/transfers, station index and recorded fixtures (3), live arrivals and "only just" (4), walking guidance with rerouting: smoothing, off-route detection, turn-around, heading, the Valhalla → OSRM `/v1/walk` route and the Transitous `/v1/plan` fallback (5), and stations and transit (6): entrance and exit choice (approach side, optional lift preference), FGC exits from OpenStreetMap, the underground heuristic, assumed boarding with undo, on-board corrections, the get-off alert and in-station vs street transfers, resume and lifecycle (7): the active journey saved eagerly, restored after a cold start (≤ 4 h) with a "Resuming route" card and a stop check on the metro, foreground/exit events, a location watchdog and keep-alive during a journey, and the phone UI (8): search (ICGC + Photon POIs through `/v1/geocode/poi`), places, route preview with "Start on glasses", settings (language, lift preference, compass opt-in) and licences, and map images (9): the heading-up minimap on S4/S6 and the S5 overview (three zoom levels) from ICGC vector tiles with the OpenFreeMap fallback, an IndexedDB tile cache, redraws only past the 4 px / 6° / 3 s thresholds, only changed overview tiles resent, and the text-only fallback (S4t/S5t) with recovery probes when image sends fail. Start at **[docs/README.md](docs/README.md)**; decisions are in [docs/decisions.md](docs/decisions.md).
 
 Open checks 1–5 were answered on 2026-12-04 with the TMB keys ([results](docs/data-sources.md#results-2026-12-04)): the planner returns FGC L6/L7/L8/L12 legs with `mode=SUBWAY,WALK` and full OTP walking `steps`; `accessos`/`fisics` match planner stops; iMetro has no L9/L10 trains; TMB metro alerts are in the ATM feed; FGC GTFS-RT covers both networks. Still open (hardware, beta build):
 
@@ -129,7 +129,7 @@ routex/
 │   │   └── input.ts        # Gesture normalization
 │   ├── phone/              # Search, Places, RoutePreview, Settings, Licences
 │   ├── engine/             # Journey state machine, progress, alerts, timing (off-route, heading planned)
-│   ├── map/                # planned: tile fetch + cache, render, 4-bit quantize, minimap, overview
+│   ├── map/                # tiles (fetch, decode, IndexedDB LRU), render (16-level raster + PNG), minimap, overview, arrows
 │   ├── data/               # Provider interfaces, Worker client, ICGC geocoder + phone search
 │   ├── store/              # localStorage wrapper, places, settings, journey store, phone bus
 │   ├── location/           # SDK location wrapper, phone compass, mock GPS for dev
@@ -139,7 +139,7 @@ routex/
 │   └── config.ts           # Worker URL (VITE_WORKER_URL / dev proxy)
 ├── shared/                 # Wire types, polyline6, line names, maneuvers (client + Worker)
 ├── server/                 # Cloudflare Worker (Hono): routes/, providers/, lib/, data/
-├── scripts/                # check-bundle, check-app-json, record-fixtures, data/ (station index)
+├── scripts/                # check-bundle, check-app-json, record-fixtures, record-tiles, data/ (station index)
 ├── tests/                  # unit/, phone/ (jsdom), worker/, hud/ (simulator), fixtures/
 ├── wrangler.toml           # Worker config (secrets in .dev.vars / wrangler secret)
 ├── .dev.vars.example
@@ -176,6 +176,8 @@ npm run test:worker    # Worker adapters, routes, cache (recorded fixtures, no n
 npm run test:hud -- --scenario happy-path --lang es,en   # simulator scenarios
 npm run test:hud -- --scenario phone-search,phone-places,phone-settings,phone-licences --lang es,en
                        # phone UI + HUD together (WebView screenshots: tests/hud/out/phone-*/)
+npm run test:hud -- --scenario map-minimap,map-still,map-overview,map-overview-return,map-fallback --lang es,en
+                       # map images: minimap thresholds, overview tiles, text-only fallback + probes
 
 # 6. Builds
 npm run build          # dev-mode check build + bundle check
@@ -183,7 +185,7 @@ npm run pack           # build:prod + evenhub pack → routex.ehpk (needs .env.p
                        # Worker origin in app.json; refuses the REPLACE_ME placeholder)
 ```
 
-Data scripts (need `.dev.vars` for TMB; output is redacted): `npm run data:tmb` and `npm run data:fgc` rebuild `server/data/stations.json` and `server/data/fgc-patterns.json`; `npm run fixtures:record` re-records the TMB fixtures and goldens under `tests/fixtures/` (`-- --realtime` records the iMetro and FGC GTFS-RT samples and the plan sets recorded with them); `npm run data:fgc-coverage` is a manual live probe of the FGC line inference (two FGC open-data requests).
+Data scripts (need `.dev.vars` for TMB; output is redacted): `npm run data:tmb` and `npm run data:fgc` rebuild `server/data/stations.json` and `server/data/fgc-patterns.json`; `npm run fixtures:record` re-records the TMB fixtures and goldens under `tests/fixtures/` (`-- --realtime` records the iMetro and FGC GTFS-RT samples and the plan sets recorded with them); `npm run data:fgc-coverage` is a manual live probe of the FGC line inference (two FGC open-data requests). `npm run fixtures:tiles` records (once) and prunes the map tile fixtures in `tests/fixtures/tiles` (no keys; dev runs with a scenario use them through `tiles=fixtures`, so the simulator never hits ICGC or OpenFreeMap).
 
 ### Worker secrets
 
@@ -222,7 +224,7 @@ Later / considered (not in v1): step-free / accessible routing, best carriage or
 ## Releasing
 
 - The SDK is pinned to an exact version (`0.0.16`). When you upgrade it, update `min_sdk_version` in `app.json` and `--sdk-ver` in the `pack` script to match.
-- Declare every permission the app uses in `app.json` (an array of `{ name, desc }`, plus `whitelist` for `network`). Routex will need `location`, and `network` whitelisting the Worker origin, `https://eines.icgc.cat`, `https://geoserveis.icgc.cat` and `https://tiles.openfreemap.org`. The privacy policy must cover location and every third-party endpoint.
+- Declare every permission the app uses in `app.json` (an array of `{ name, desc }`, plus `whitelist` for `network`). Routex declares `location`, and `network` whitelisting the Worker origin, `https://eines.icgc.cat`, `https://geoserveis.icgc.cat` and `https://tiles.openfreemap.org`. The privacy policy must cover location and every third-party endpoint.
 - Add a 24×24 monochrome icon at `public/icon.png` before publishing.
 - Upload with `evenhub create routex.ehpk --name "Routex" --tagline "..." --icon public/icon.png` for the first build, then `evenhub upload routex.ehpk -m "..."`.
 - Test the locked-phone behaviour with a beta build (phone locked for 5 minutes) before submitting.
