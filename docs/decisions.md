@@ -172,7 +172,7 @@ Related docs: [data-sources.md](./data-sources.md) (endpoints, licences, limits)
 ### Consequences
 
 - The HUD stays glanceable and responsive, and text never waits behind an image send.
-- The minimap costs map tile fetching, MVT decoding, OffscreenCanvas rendering and 4-bit quantization in the WebView (`src/map/`). It is the most expensive part of v1, and features don't depend on it.
+- The minimap costs map tile fetching, MVT decoding, rasterising and PNG encoding in the WebView (`src/map/`; slice 9 uses a software rasteriser instead of an OffscreenCanvas, see ADR-005 "Tiles"). It is the most expensive part of v1, and features don't depend on it.
 - Every screen needs a text-only variant, which is extra design and test work.
 - Real image timings on SDK 0.0.16 are unknown until hardware testing.
 
@@ -273,6 +273,7 @@ Heading-source priority, evaluated on every location update:
 - **Tiles:**
   - ICGC ContextMaps at z16 is the primary source. OpenFreeMap (z ≤ 14, overzoomed) is the fallback.
   - Tiles are decoded with `@mapbox/vector-tile@3` + `pbf@5`, rendered on an OffscreenCanvas and quantized to 4-bit (see [ADR-003](#adr-003-text-first-hud-with-a-sparse-image-minimap)).
+  - *Implemented (slice 9), one change:* not an OffscreenCanvas but a small software rasteriser (`src/map/render.ts`) that draws straight into 16 grey levels and encodes an 8-bit greyscale PNG with `fflate`. Same result on the glasses (no anti-aliasing, no dithering), but byte-identical in every WebView and in Node, so the frames are unit-tested by hash and need no canvas. Only the `transportation` layer is kept in the IndexedDB cache (200 tiles, 7 days); the overview draws streets only at a display zoom ≥ 13.5 (ICGC tiles below z15 weigh 150–400 KB each). Fixtures: `tests/fixtures/tiles` (`npm run fixtures:tiles`).
   - Tiles are cached client-side.
   - **Overpass is never called at runtime.** (Build time is fine: slice 6 builds the FGC exit extract with one Overpass query per run, `npm run data:osm`; see ADR-006 "Exits".)
 - **Attribution:**

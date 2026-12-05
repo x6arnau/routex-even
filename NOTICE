@@ -30,12 +30,29 @@ Autoritat del Transport Metropolità (ATM) / T-mobilitat
   Credit: "Source: ATM / T-mobilitat" plus the update date.
 
 Institut Cartogràfic i Geològic de Catalunya (ICGC)
-  Geocoder (https://eines.icgc.cat) and ContextMaps vector tiles. Licence: CC BY 4.0 for
-  Catalonia; tiles include © OpenMapTiles © OpenStreetMap contributors (ODbL) outside it.
+  Geocoder (https://eines.icgc.cat) and ContextMaps vector tiles
+  (https://geoserveis.icgc.cat/vector-tiles/contextmaps/{z}/{x}/{y}.pbf, "map as a service").
+  Licence: CC BY 4.0 for Catalonia; tiles include © OpenMapTiles © OpenStreetMap contributors
+  (ODbL) outside it.
   tests/fixtures/icgc/autocompletar-sagrada-familia.json is an unmodified geocoder answer
   (recorded 2026-12-05) used by the tests and the dev fixture geocoder. Credit shown on the
   phone Licences screen: "Search: Institut Cartogràfic i Geològic de Catalunya (ICGC)
   Geocoder, CC BY 4.0."
+  tests/fixtures/tiles/icgc/** are ContextMaps tiles recorded 2026-12-05
+  (scripts/record-tiles.ts, sources and list in tests/fixtures/tiles/meta.json), adapted: only
+  the `transportation` layer is kept. Used by the tests and the dev `tiles=fixtures` mode.
+  The app draws the minimap and the overview from these tiles; credit: the boot card
+  ("Map: ICGC · OpenFreeMap · © OpenMapTiles · © OSM"), "ICGC · © OSM" in the overview image
+  and "ContextMaps: Institut Cartogràfic i Geològic de Catalunya | © OpenMapTiles
+  © OpenStreetMap contributors" on the phone Licences screen.
+
+OpenFreeMap
+  Vector tiles (https://tiles.openfreemap.org, OpenMapTiles schema, OSM data under the ODbL),
+  the map fallback when ICGC tiles fail. Terms: https://openfreemap.org/tos/ (fetched on
+  demand only; no automated bulk download). Credit: "OpenFreeMap © OpenMapTiles Data from
+  OpenStreetMap" (phone Licences screen) and "OFM · © OSM" in the overview image while its
+  tiles are shown. tests/fixtures/tiles/ofm/** is one tile recorded 2026-12-05, adapted
+  (transportation layer only), for the decoder tests.
 
 OpenStreetMap
   © OpenStreetMap contributors. Data available under the Open Database Licence (ODbL 1.0),

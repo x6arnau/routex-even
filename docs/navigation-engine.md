@@ -46,7 +46,7 @@ Related docs: [architecture](./architecture.md) · [data sources](./data-sources
 | `JourneyState` | `store/journey-store.ts` (persistence), phone UI | Serializable; see [§18](#18-persistence-and-resume) |
 | `HudViewModel` | `glasses/view.ts` + `glasses/screens/*.ts` | Locale-neutral: message keys + params; `i18n/es.ts` / `en.ts` resolve the strings. The view diffs it and sends only changed containers |
 | `EngineAlert[]` | `glasses/screens/*` banner slot | Visual only (no speaker on G2, no push notifications) |
-| `Effect[]` | Effect runner `src/runtime/runner.ts` (results come back as engine events stamped with the injected clock; location modes via `src/runtime/location-mode.ts`) | `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` |
+| `Effect[]` | Effect runner `src/runtime/runner.ts` (results come back as engine events stamped with the injected clock; location modes via `src/runtime/location-mode.ts`) | `fetchWalk`, `fetchPlan`, `fetchStationData`, `startRealtime`, `stopRealtime`, `pollAlerts`, `setLocationMode`, `persist`, `redrawMinimap` (declared, never emitted: map redraws are decided by `src/runtime/map-frames.ts` at compose time, slice 9) |
 
 ### 1.4 What the engine does not do
 
